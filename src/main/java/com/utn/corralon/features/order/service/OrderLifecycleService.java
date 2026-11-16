@@ -130,6 +130,12 @@ public class OrderLifecycleService implements IOrderLifecycleService {
             return;
         }
 
+        // Mismo orden de bloqueo que el checkout: evita deadlocks cuando una
+        // cancelacion y una compra tocan las mismas variantes a la vez.
+        stockService.lockVariantsForUpdate(items.stream()
+                .map(item -> item.getProductVariant().getExternalId())
+                .toList());
+
         for (OrderItemEntity item : items) {
             stockService.restoreStock(
                     item.getProductVariant().getExternalId(),

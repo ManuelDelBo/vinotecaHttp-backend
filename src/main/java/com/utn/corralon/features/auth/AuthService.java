@@ -20,10 +20,17 @@ public class AuthService {
                         input.password()
                 )
         );
-        return
-                credentialsRepository.findByUsername(input.username()).orElseThrow(
-                        () -> new UsernameNotFoundException("Usuario no encontrado")
-                        );
+        return loadByUsername(input.username());
+    }
+
+    /**
+     * Credenciales de un usuario ya verificado (login correcto o cuenta
+     * recien registrada), para emitir su token.
+     */
+    public UserDetails loadByUsername(String username) {
+        return credentialsRepository.findByUsername(username).orElseThrow(
+                () -> new UsernameNotFoundException("Usuario no encontrado")
+        );
     }
 
 }

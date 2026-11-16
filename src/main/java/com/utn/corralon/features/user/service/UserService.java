@@ -74,7 +74,7 @@ public class UserService implements IUserService {
 
     @Override
     @Transactional
-    public UserResponseDTO register(UserRequestDTO dto) {
+    public UserResponseDTO register(RegisterRequestDTO dto) {
 
         UserRequestDTO customerDto = UserRequestDTO.builder()
                 .email(dto.getEmail())

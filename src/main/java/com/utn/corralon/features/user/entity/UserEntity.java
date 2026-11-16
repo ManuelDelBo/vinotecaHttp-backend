@@ -1,6 +1,7 @@
 package com.utn.corralon.features.user.entity;
 
 import com.utn.corralon.features.address.entity.AddressEntity;
+import com.utn.corralon.features.user.dto.UserValidationRules;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import lombok.*;
@@ -28,7 +29,7 @@ public class UserEntity {
     private UUID externalId;
 
     @Column(name = "email", nullable = false, unique = true)
-    @Email(message = "Email is not valid", regexp = "^[a-zA-Z0-9_!#$%&'*+/=?`{|}~^-]+@[a-zA-Z0-9.-]+$")
+    @Email(message = "Email is not valid", regexp = UserValidationRules.EMAIL_REGEX)
     private String email;
 
     @Column(name = "name", nullable = false)

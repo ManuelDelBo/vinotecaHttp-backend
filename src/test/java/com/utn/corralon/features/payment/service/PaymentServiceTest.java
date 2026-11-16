@@ -22,10 +22,13 @@ import com.utn.corralon.features.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -161,7 +164,7 @@ class PaymentServiceTest {
         when(paymentRepository.save(any(PaymentEntity.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         when(userRepository.findByEmail(USERNAME)).thenReturn(Optional.of(user));
-        doReturn(PaymentStatus.REJECTED).when(paymentService).simulateCard(any());
+        doReturn(PaymentStatus.REJECTED).when(paymentService).simulatePayment(any());
 
         PaymentResponseDTO response = paymentService.pay(request, USERNAME, false);
 
@@ -186,7 +189,7 @@ class PaymentServiceTest {
                 .thenReturn(Optional.of(order));
         when(paymentRepository.save(any(PaymentEntity.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
-        doReturn(PaymentStatus.APPROVED).when(paymentService).simulateCard(any());
+        doReturn(PaymentStatus.APPROVED).when(paymentService).simulatePayment(any());
 
         PaymentResponseDTO response = paymentService.pay(request, USERNAME, false);
 
@@ -222,6 +225,60 @@ class PaymentServiceTest {
 
         verify(paymentRepository, never()).save(any(PaymentEntity.class));
         verifyNoInteractions(orderLifecycleService);
+    }
+
+    // Sin fijar el resultado: comportamiento real de la simulacion.
+    @ParameterizedTest
+    @EnumSource(PaymentMethod.class)
+    void pay_byDefault_shouldApproveEveryPaymentMethod(PaymentMethod method) {
+        OrderEntity order = order(OrderStatus.PENDING_PAYMENT,
+                LocalDateTime.now().plusMinutes(10));
+        PaymentRequestDTO request = PaymentRequestDTO.builder()
+                .orderId(order.getExternalId())
+                .paymentMethod(method)
+                .build();
+
+        when(orderRepository.findByExternalIdForUpdate(order.getExternalId()))
+                .thenReturn(Optional.of(order));
+        when(paymentRepository.save(any(PaymentEntity.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // Varias corridas: antes el 30 % se rechazaba al azar.
+        for (int attempt = 0; attempt < 50; attempt++) {
+            order.setStatus(OrderStatus.PENDING_PAYMENT);
+
+            PaymentResponseDTO response = paymentService.pay(request, USERNAME, false);
+
+            assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
+            assertThat(response.paymentMethod()).isEqualTo(method);
+            assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+        }
+
+        verifyNoInteractions(orderLifecycleService);
+    }
+
+    @Test
+    void pay_whenRejectionIsForcedForControlledTests_shouldRejectAndCancelTheOrder() {
+        ReflectionTestUtils.setField(paymentService, "forceRejection", true);
+
+        OrderEntity order = order(OrderStatus.PENDING_PAYMENT,
+                LocalDateTime.now().plusMinutes(10));
+        PaymentRequestDTO request = requestFor(order);
+
+        when(orderRepository.findByExternalIdForUpdate(order.getExternalId()))
+                .thenReturn(Optional.of(order));
+        when(paymentRepository.save(any(PaymentEntity.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(userRepository.findByEmail(USERNAME)).thenReturn(Optional.of(user));
+
+        PaymentResponseDTO response = paymentService.pay(request, USERNAME, false);
+
+        assertThat(response.status()).isEqualTo(PaymentStatus.REJECTED);
+        verify(orderLifecycleService).cancelLockedOrder(
+                order,
+                CancellationReason.PAYMENT_REJECTED,
+                USER_ID
+        );
     }
 
     private OrderEntity order(OrderStatus status, LocalDateTime expiresAt) {

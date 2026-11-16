@@ -1,0 +1,178 @@
+package com.utn.corralon.integration;
+
+import com.utn.corralon.features.brand.entity.BrandEntity;
+import com.utn.corralon.features.brand.repository.BrandRepository;
+import com.utn.corralon.features.cart.entity.CartEntity;
+import com.utn.corralon.features.cart.repository.CartRepository;
+import com.utn.corralon.features.cart_item.entity.CartItemEntity;
+import com.utn.corralon.features.category.entity.CategoryEntity;
+import com.utn.corralon.features.category.repository.CategoryRepository;
+import com.utn.corralon.features.notifications.service.IEmailService;
+import com.utn.corralon.features.product.entity.ProductEntity;
+import com.utn.corralon.features.product.repository.ProductRepository;
+import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
+import com.utn.corralon.features.productVariant.repository.ProductVariantRepository;
+import com.utn.corralon.features.stockMovement.entity.StockMovementEntity;
+import com.utn.corralon.features.stockMovement.repository.StockMovementRepository;
+import com.utn.corralon.features.supplier.entity.SupplierEntity;
+import com.utn.corralon.features.supplier.repository.SupplierRepository;
+import com.utn.corralon.features.user.entity.UserEntity;
+import com.utn.corralon.features.user.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mysql.MySQLContainer;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Base de los tests de integracion que necesitan un MySQL real (locks de
+ * InnoDB, aislamiento REPEATABLE READ).
+ *
+ * Levanta un MySQL 8.0 descartable con Testcontainers y deja que Hibernate
+ * cree el esquema ahi. Nunca se conecta a la base de desarrollo. Si Docker no
+ * esta disponible, los tests se saltean.
+ */
+@SpringBootTest(properties = {
+        "spring.docker.compose.enabled=false",
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "app.orders.expiration.enabled=false",
+        "jwt.secret=integration-test-secret-key-only-for-tests-0123456789-abcdefghij",
+        "jwt.expiration=3600000"
+})
+@Testcontainers(disabledWithoutDocker = true)
+public abstract class AbstractMySqlIntegrationTest {
+
+    // Un unico contenedor para toda la corrida: el contexto de Spring se
+    // cachea entre clases y debe seguir apuntando a la misma base.
+    private static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.0");
+
+    @DynamicPropertySource
+    static void mysqlProperties(DynamicPropertyRegistry registry) {
+        MYSQL.start();
+        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        registry.add("spring.datasource.username", MYSQL::getUsername);
+        registry.add("spring.datasource.password", MYSQL::getPassword);
+    }
+
+    // Evita enviar mails reales durante los tests.
+    @MockitoBean
+    protected IEmailService emailService;
+
+    @Autowired
+    protected PlatformTransactionManager transactionManager;
+
+    @Autowired
+    protected SupplierRepository supplierRepository;
+
+    @Autowired
+    protected CategoryRepository categoryRepository;
+
+    @Autowired
+    protected BrandRepository brandRepository;
+
+    @Autowired
+    protected ProductRepository productRepository;
+
+    @Autowired
+    protected ProductVariantRepository productVariantRepository;
+
+    @Autowired
+    protected UserRepository userRepository;
+
+    @Autowired
+    protected CartRepository cartRepository;
+
+    @Autowired
+    protected StockMovementRepository stockMovementRepository;
+
+    protected TransactionTemplate transaction() {
+        return new TransactionTemplate(transactionManager);
+    }
+
+    /** Crea un producto activo con una unica variante activa y el stock indicado. */
+    protected ProductVariantEntity createVariant(int stock) {
+        return transaction().execute(status -> {
+            String suffix = UUID.randomUUID().toString();
+
+            SupplierEntity supplier = supplierRepository.save(SupplierEntity.builder()
+                    .name("Proveedor " + suffix)
+                    .contact("contacto")
+                    .active(true)
+                    .build());
+
+            CategoryEntity category = categoryRepository.save(CategoryEntity.builder()
+                    .name("Categoria " + suffix)
+                    .active(true)
+                    .build());
+
+            BrandEntity brand = brandRepository.save(BrandEntity.builder()
+                    .name("Marca " + suffix)
+                    .active(true)
+                    .build());
+
+            ProductEntity product = productRepository.save(ProductEntity.builder()
+                    .name("Producto " + suffix)
+                    .active(true)
+                    .supplier(supplier)
+                    .category(category)
+                    .brand(brand)
+                    .build());
+
+            return productVariantRepository.save(ProductVariantEntity.builder()
+                    .attribute("750 ml")
+                    .price(new BigDecimal("100.00"))
+                    .stock(stock)
+                    .active(true)
+                    .product(product)
+                    .build());
+        });
+    }
+
+    /** Crea un cliente activo con un carrito que contiene la variante indicada. */
+    protected UserEntity createBuyerWithCart(ProductVariantEntity variant, int quantity) {
+        return transaction().execute(status -> {
+            UserEntity user = userRepository.save(UserEntity.builder()
+                    .email("buyer-" + UUID.randomUUID() + "@test.com")
+                    .name("Comprador")
+                    .lastName("Test")
+                    .password("no-se-usa")
+                    .active(true)
+                    .createdAt(LocalDateTime.now())
+                    .build());
+
+            CartEntity cart = CartEntity.builder()
+                    .user(user)
+                    .cartItems(new ArrayList<>())
+                    .build();
+
+            cart.addCartItem(CartItemEntity.builder()
+                    .productVariant(productVariantRepository.getReferenceById(variant.getId()))
+                    .quantity(quantity)
+                    .build());
+
+            cartRepository.save(cart);
+            return user;
+        });
+    }
+
+    /** Stock confirmado en la base, leido en una transaccion nueva. */
+    protected int currentStock(ProductVariantEntity variant) {
+        return transaction().execute(status ->
+                productVariantRepository.findById(variant.getId()).orElseThrow().getStock());
+    }
+
+    protected List<StockMovementEntity> movementsOf(ProductVariantEntity variant) {
+        return transaction().execute(status ->
+                List.copyOf(stockMovementRepository.findByVariantExternalId(variant.getExternalId())));
+    }
+}

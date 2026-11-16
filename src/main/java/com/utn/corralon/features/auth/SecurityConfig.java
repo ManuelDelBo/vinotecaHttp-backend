@@ -51,7 +51,9 @@ public class SecurityConfig {
                         .requestMatchers("/uploads/**").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/products/search",
-                                "/api/products/*"
+                                "/api/products/*",
+                                // Filtros y variantes del catalogo para visitantes.
+                                "/api/catalog/**"
                         ).permitAll()
                         .anyRequest().authenticated())
                 .securityContext(ctx -> ctx.requireExplicitSave(false))

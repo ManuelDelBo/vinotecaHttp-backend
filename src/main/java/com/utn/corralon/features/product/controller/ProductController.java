@@ -61,6 +61,7 @@ public class ProductController {
     })
     public ResponseEntity<ProductResponseDTO> update(
             @Parameter(description = "ID externo del producto") @PathVariable UUID externalId,
+            @Valid
             @RequestBody ProductRequestDTO productRequestDTO) {
         return ResponseEntity
                 .status(HttpStatus.CREATED)
