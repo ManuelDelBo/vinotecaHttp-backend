@@ -10,6 +10,13 @@ public final class OrderExpirationPolicy {
 
     public static final Duration PAYMENT_WINDOW = Duration.ofMinutes(60);
 
+    /**
+     * Cantidad maxima de pedidos pendientes de pago que un cliente puede
+     * tener a la vez. Cada uno retiene stock hasta que se paga, se cancela o
+     * vence.
+     */
+    public static final int MAX_PENDING_ORDERS = 2;
+
     private OrderExpirationPolicy() {
     }
 

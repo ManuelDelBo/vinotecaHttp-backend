@@ -136,15 +136,4 @@ class PublicCatalogIntegrationTest extends AbstractHttpIntegrationTest {
 
         return JsonPath.read(body, "$[*].externalId");
     }
-
-    /** Producto de la variante, con sus relaciones ya cargadas. */
-    private ProductEntity productOf(ProductVariantEntity variant) {
-        return transaction().execute(status -> {
-            ProductEntity product = productVariantRepository.findById(variant.getId()).orElseThrow().getProduct();
-            product.getCategory().getName();
-            product.getBrand().getName();
-            product.getSupplier().getName();
-            return product;
-        });
-    }
 }

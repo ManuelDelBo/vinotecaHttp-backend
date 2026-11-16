@@ -31,6 +31,15 @@ public class OrderItemMapper {
                 entity.getProductVariant().getExternalId()
         );
 
+        // Se usa la copia guardada en el pedido. Los pedidos anteriores a esa
+        // copia toman el nombre actual de la variante.
+        dto.setProductName(entity.getProductNameSnapshot() != null
+                ? entity.getProductNameSnapshot()
+                : entity.getProductVariant().getProduct().getName());
+        dto.setVariantAttribute(entity.getVariantAttributeSnapshot() != null
+                ? entity.getVariantAttributeSnapshot()
+                : entity.getProductVariant().getAttribute());
+
         return dto;
     }
 

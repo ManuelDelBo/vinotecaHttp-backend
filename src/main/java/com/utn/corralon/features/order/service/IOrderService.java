@@ -30,6 +30,12 @@ public interface IOrderService {
 
     List<OrderSummaryDTO> getOrdersByUser(String username);
 
+    /**
+     * Pedidos del cliente que estan pendientes de pago y todavia se pueden
+     * pagar, con su detalle completo, del mas reciente al mas antiguo.
+     */
+    List<OrderResponseDTO> getPendingOrdersByUser(String username);
+
     OrderAdminResponseDTO getAdminOrder(UUID externalId);
 
     void cancelOrder(UUID externalId, String username);

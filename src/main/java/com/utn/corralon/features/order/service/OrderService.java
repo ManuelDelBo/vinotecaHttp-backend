@@ -14,6 +14,7 @@ import com.utn.corralon.features.notifications.service.IEmailService;
 import com.utn.corralon.features.order.dto.OrderAdminResponseDTO;
 import com.utn.corralon.features.order.enums.CancellationReason;
 import com.utn.corralon.features.order.enums.DeliveryType;
+import com.utn.corralon.features.order.enums.OrderStatus;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.order.dto.OrderSummaryDTO;
 import com.utn.corralon.features.order.entity.OrderEntity;
@@ -31,6 +32,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -245,6 +247,20 @@ public class OrderService implements IOrderService {
                 .findByUser_ExternalId(user.getExternalId())
                 .stream()
                 .map(orderMapper::toSummary)
+                .toList();
+    }
+
+    @Override
+    public List<OrderResponseDTO> getPendingOrdersByUser(String username) {
+
+        UserEntity user = userRepository.findByEmail(username)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("User not found", username));
+
+        return orderRepository
+                .findPayableByUser(user, OrderStatus.PENDING_PAYMENT, LocalDateTime.now())
+                .stream()
+                .map(orderMapper::toResponseDTO)
                 .toList();
     }
 

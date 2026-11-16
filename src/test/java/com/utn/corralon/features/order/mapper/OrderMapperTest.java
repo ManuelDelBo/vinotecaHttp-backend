@@ -13,7 +13,7 @@ class OrderMapperTest {
 
     @Test
     void toEntity_shouldCreatePendingPaymentOrderThatExpiresInSixtyMinutes() {
-        OrderMapper mapper = new OrderMapper(null, null);
+        OrderMapper mapper = new OrderMapper(null, null, null);
         UserEntity user = UserEntity.builder().id(1L).build();
 
         OrderEntity order = mapper.toEntity(user, null, DeliveryType.PICKUP);

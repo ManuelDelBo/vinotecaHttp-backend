@@ -4,6 +4,7 @@ import com.utn.corralon.features.product.entity.ProductEntity;
 import com.utn.corralon.features.stockMovement.entity.StockMovementEntity;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UuidGenerator;
 
 import java.math.BigDecimal;
@@ -16,6 +17,11 @@ import java.util.UUID;
 @NoArgsConstructor
 @Builder
 @Entity
+// Cada UPDATE escribe solo las columnas que cambiaron. Sin esto, guardar una
+// variante (por ejemplo al cambiarle el precio o desactivarla) reescribe
+// tambien el stock con el valor que se habia leido, y pisa una venta
+// confirmada entre la lectura y el guardado.
+@DynamicUpdate
 @Table(name = "productVariants")
 public class ProductVariantEntity {
 

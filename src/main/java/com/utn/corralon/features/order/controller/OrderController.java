@@ -80,6 +80,18 @@ public class OrderController {
         );
     }
 
+    @GetMapping("/user/pending")
+    @PreAuthorize("hasAuthority('ORDER_READ_BY_USER')")
+    @Operation(summary = "Obtener ordenes pendientes de pago del usuario",
+            description = "Retorna, con su detalle, las órdenes del usuario autenticado que están pendientes de pago y dentro del plazo")
+    public ResponseEntity<List<OrderResponseDTO>> getPendingOrdersByUser(
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                orderService.getPendingOrdersByUser(authentication.getName())
+        );
+    }
+
     @GetMapping("/admin/{externalId}")
     @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
     @Operation(summary = "Obtener orden detalle (Admin)", description = "Retorna el detalle completo de una orden. Solo admin y empleado.")

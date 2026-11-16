@@ -138,6 +138,39 @@ public abstract class AbstractMySqlIntegrationTest {
         });
     }
 
+    /** Agrega otra variante al producto de una variante existente. */
+    protected ProductVariantEntity addVariant(ProductVariantEntity sibling, String attribute,
+                                              String price, int stock, boolean active) {
+        return transaction().execute(status -> {
+            ProductEntity product = productVariantRepository.findById(sibling.getId()).orElseThrow().getProduct();
+
+            return productVariantRepository.save(ProductVariantEntity.builder()
+                    .attribute(attribute)
+                    .price(new BigDecimal(price))
+                    .stock(stock)
+                    .active(active)
+                    .product(product)
+                    .build());
+        });
+    }
+
+    /** Producto de la variante, con categoria, marca y proveedor ya cargados. */
+    protected ProductEntity productOf(ProductVariantEntity variant) {
+        return transaction().execute(status -> {
+            ProductEntity product = productVariantRepository.findById(variant.getId()).orElseThrow().getProduct();
+            product.getName();
+            product.getCategory().getName();
+            product.getBrand().getName();
+            product.getSupplier().getName();
+            return product;
+        });
+    }
+
+    protected ProductVariantEntity reload(ProductVariantEntity variant) {
+        return transaction().execute(status ->
+                productVariantRepository.findById(variant.getId()).orElseThrow());
+    }
+
     /** Crea un cliente activo con un carrito que contiene la variante indicada. */
     protected UserEntity createBuyerWithCart(ProductVariantEntity variant, int quantity) {
         return transaction().execute(status -> {

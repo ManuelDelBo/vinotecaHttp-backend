@@ -1,5 +1,6 @@
 package com.utn.corralon.features.product.service;
 
+import com.utn.corralon.features.stockMovement.service.IStockService;
 import com.utn.corralon.features.product.entity.ProductEntity;
 import com.utn.corralon.features.product.repository.ProductRepository;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
@@ -19,6 +20,7 @@ import java.util.UUID;
 public class ProductCascadeService {
 
     private final ProductRepository productRepository;
+    private final IStockService stockService;
 
     public long countByCategory(UUID categoryExternalId) {
         return productRepository.countByCategory_ExternalId(categoryExternalId);
@@ -48,6 +50,14 @@ public class ProductCascadeService {
     }
 
     private void deactivate(List<ProductEntity> products) {
+        // Mismo orden de bloqueo que el checkout y las cancelaciones: evita un
+        // interbloqueo si alguien esta comprando estas variantes ahora mismo.
+        stockService.lockVariantsForUpdate(products.stream()
+                .filter(product -> product.getProductVariants() != null)
+                .flatMap(product -> product.getProductVariants().stream())
+                .map(ProductVariantEntity::getExternalId)
+                .toList());
+
         for (ProductEntity product : products) {
             product.setActive(false);
 

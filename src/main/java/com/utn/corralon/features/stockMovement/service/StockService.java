@@ -83,8 +83,26 @@ public class StockService implements IStockService {
                                                    Integer quantityDelta,
                                                    String reason,
                                                    Long createdByUserId) {
+        return registerAdjustment(variantExternalId, quantityDelta, reason, createdByUserId, null);
+    }
+
+    @Override
+    @Transactional
+    public ProductVariantEntity registerAdjustment(UUID variantExternalId,
+                                                   Integer quantityDelta,
+                                                   String reason,
+                                                   Long createdByUserId,
+                                                   Integer expectedStock) {
         int delta = requireNonZero(quantityDelta, "Adjustment quantity");
         ProductVariantEntity variant = getActiveVariantForUpdate(variantExternalId);
+
+        // Con el lock tomado y el stock real leido: si no es el que el usuario
+        // veia, la diferencia que calculo ya no lleva al valor que queria.
+        if (expectedStock != null && !expectedStock.equals(variant.getStock())) {
+            throw new BusinessRuleException(
+                    "El stock cambió mientras preparabas el ajuste: ahora es "
+                            + variant.getStock() + ". Revisá el valor y confirmá de nuevo.");
+        }
 
         return applyMovement(variant, delta, delta, StockMovementType.ADJUSTMENT,
                 reason, null, null, createdByUserId);

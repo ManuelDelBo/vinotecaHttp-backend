@@ -1,7 +1,9 @@
 package com.utn.corralon.features.productVariant.dto;
 
+import com.utn.corralon.validation.StrictIntegerDeserializer;
 import jakarta.validation.constraints.*;
 import lombok.*;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -26,6 +28,8 @@ public class ProductVariantRequestDTO {
     @Digits(integer = 8, fraction = 2, message = "Price must have at most 8 integer digits and 2 decimals")
     private BigDecimal price;
 
+    // Solo enteros: 2.5 se rechaza en lugar de truncarse.
+    @JsonDeserialize(using = StrictIntegerDeserializer.class)
     @NotNull(message = "Stock is required")
     @Min(value = 0, message = "Stock cannot be negative")
     @Max(value = MAX_UNITS, message = "Stock cannot be greater than 1000000")
@@ -35,6 +39,7 @@ public class ProductVariantRequestDTO {
     @Digits(integer = 8, fraction = 2, message = "Wholesale price must have at most 8 integer digits and 2 decimals")
     private BigDecimal wholesalePrice;
 
+    @JsonDeserialize(using = StrictIntegerDeserializer.class)
     @Min(value = 1, message = "Wholesale minimum quantity must be at least 1")
     @Max(value = MAX_UNITS, message = "Wholesale minimum quantity cannot be greater than 1000000")
     private Integer wholesaleMinQty;

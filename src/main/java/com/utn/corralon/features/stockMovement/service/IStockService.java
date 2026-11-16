@@ -36,6 +36,19 @@ public interface IStockService {
                                             Long createdByUserId);
 
     /**
+     * Ajuste que solo se aplica si el stock actual coincide con el que el
+     * usuario estaba viendo. Si otro movimiento lo cambio mientras tanto, se
+     * rechaza para que se confirme de nuevo con el valor actual.
+     *
+     * @param expectedStock stock esperado, o null para no comprobarlo
+     */
+    ProductVariantEntity registerAdjustment(UUID variantExternalId,
+                                            Integer quantityDelta,
+                                            String reason,
+                                            Long createdByUserId,
+                                            Integer expectedStock);
+
+    /**
      * Bloquea las variantes indicadas en orden deterministico (para evitar
      * deadlocks entre operaciones concurrentes) y deja su estado en memoria
      * igual al confirmado en la base. Debe llamarse dentro de una transaccion,

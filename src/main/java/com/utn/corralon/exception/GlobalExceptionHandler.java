@@ -1,5 +1,6 @@
 package com.utn.corralon.exception;
 
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -70,6 +71,16 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.TOO_MANY_REQUESTS)
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
                 .body(ex.getMessage());
+    }
+
+    // Dos operaciones compitieron por las mismas filas y la base corto una
+    // (interbloqueo o espera agotada). No se aplico ningun cambio: se puede
+    // reintentar.
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<String> handleLockingFailure(PessimisticLockingFailureException ex) {
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body("La operación coincidió con otra en curso y no se aplicó. Volvé a intentarlo.");
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

@@ -88,8 +88,10 @@ public class ProductController {
     @Operation(summary = "Activar producto", description = "Activa un producto previamente desactivado")
     @ApiResponse(responseCode = "204", description = "Producto activado")
     public ResponseEntity<Void> activate(
-            @Parameter(description = "ID externo del producto") @PathVariable UUID externalId) {
-        productService.activate(externalId);
+            @Parameter(description = "ID externo del producto") @PathVariable UUID externalId,
+            @Parameter(description = "Reactivar tambien las variantes inactivas del producto")
+            @RequestParam(defaultValue = "false") boolean activateVariants) {
+        productService.activate(externalId, activateVariants);
         return ResponseEntity
                 .status(HttpStatus.NO_CONTENT)
                 .build();

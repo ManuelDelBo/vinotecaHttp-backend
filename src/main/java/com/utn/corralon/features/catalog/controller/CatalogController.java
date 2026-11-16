@@ -3,6 +3,7 @@ package com.utn.corralon.features.catalog.controller;
 import com.utn.corralon.features.brand.service.IBrandService;
 import com.utn.corralon.features.catalog.dto.CatalogOptionDTO;
 import com.utn.corralon.features.category.service.ICategoryService;
+import com.utn.corralon.features.product.dto.ProductResponseDTO;
 import com.utn.corralon.features.product.service.IProductService;
 import com.utn.corralon.features.productVariant.dto.ProductVariantResponseDTO;
 import com.utn.corralon.features.productVariant.service.IProductVariantService;
@@ -17,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -63,6 +65,18 @@ public class CatalogController {
         return ResponseEntity.ok(supplierService.getAll().stream()
                 .map(supplier -> new CatalogOptionDTO(supplier.getExternalId(), supplier.getName()))
                 .toList());
+    }
+
+    @GetMapping("/products")
+    @Operation(summary = "Productos del catalogo",
+            description = "Productos activos con al menos una variante activa. Primero los que tienen stock; "
+                    + "los que no, al final e identificados con available=false")
+    public ResponseEntity<List<ProductResponseDTO>> getProducts(
+            @Parameter(description = "Nombre del producto (busqueda parcial)") @RequestParam(required = false) String name,
+            @Parameter(description = "ID del proveedor") @RequestParam(required = false) UUID supplierId,
+            @Parameter(description = "ID de la categoria") @RequestParam(required = false) UUID categoryId,
+            @Parameter(description = "ID de la marca") @RequestParam(required = false) UUID brandId) {
+        return ResponseEntity.ok(productService.searchCatalog(name, supplierId, categoryId, brandId));
     }
 
     @GetMapping("/products/{productId}/variants")

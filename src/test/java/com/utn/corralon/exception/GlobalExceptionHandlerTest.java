@@ -32,6 +32,17 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void handleLockingFailure_shouldMapDeadlocksTo409WithARetryMessage() {
+        ResponseEntity<String> response = handler.handleLockingFailure(
+                new org.springframework.dao.CannotAcquireLockException("Deadlock found when trying to get lock"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).contains("Volvé a intentarlo");
+        // No se filtra el detalle tecnico de la base.
+        assertThat(response.getBody()).doesNotContain("Deadlock");
+    }
+
+    @Test
     void handleResourceNotFound_shouldMapMissingCartItemTo404() {
         UUID variantId = UUID.randomUUID();
 
