@@ -1,5 +1,6 @@
 package com.utn.corralon.features.user.service;
 
+import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.EmailAlreadyExistsException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.features.auth.*;
@@ -215,21 +216,63 @@ public class UserService implements IUserService {
 
     @Override
     @Transactional
-    public void delete(UUID externalId) {
+    public void delete(UUID externalId, String actorUsername) {
         UserEntity entity = userRepository.findByExternalId(externalId)
                 .filter(UserEntity::getActive)
                 .orElseThrow(() -> new ResourceNotFoundException("Cannot be deleted. User not found wit ID: ", externalId));
+
+        if (actorUsername != null && actorUsername.equalsIgnoreCase(entity.getEmail())) {
+            throw new BusinessRuleException("No podés deshabilitar tu propia cuenta.");
+        }
+
         CredentialsEntity credentials =
                 credentialsRepository.findByUsername(entity.getEmail())
                         .orElseThrow(() ->
                                 new RuntimeException("Credentials not found")
                         );
 
+        if (hasRole(credentials, Roles.ROLE_ADMIN)) {
+            ensureAnotherActiveAdminRemains(credentials, externalId);
+        }
+
         entity.setActive(false);
         credentials.setEnabled(false);
 
         userRepository.save(entity);    
         credentialsRepository.save(credentials);
+    }
+
+    private boolean hasRole(CredentialsEntity credentials, Roles role) {
+        return credentials.getRoles() != null
+                && credentials.getRoles().stream().anyMatch(r -> r.getRole() == role);
+    }
+
+    /**
+     * El sistema no puede quedarse sin administradores activos.
+     *
+     * La comprobacion se hace con una lectura con lock sobre TODOS los
+     * administradores habilitados: dos bajas simultaneas quedan en fila, y la
+     * segunda ve el resultado confirmado de la primera. Sin el lock, dos
+     * administradores podrian deshabilitarse entre si al mismo tiempo, cada
+     * uno creyendo que todavia quedaba el otro.
+     */
+    private void ensureAnotherActiveAdminRemains(CredentialsEntity target, UUID targetExternalId) {
+        List<CredentialsEntity> activeAdmins =
+                credentialsRepository.findEnabledByRoleForUpdate(Roles.ROLE_ADMIN);
+
+        boolean targetStillActive = activeAdmins.stream()
+                .anyMatch(admin -> admin.getId().equals(target.getId()));
+
+        if (!targetStillActive) {
+            // Otra operacion lo deshabilito mientras esperabamos el lock.
+            throw new ResourceNotFoundException(
+                    "Cannot be deleted. User not found wit ID: ", targetExternalId);
+        }
+
+        if (activeAdmins.size() <= 1) {
+            throw new BusinessRuleException(
+                    "No se puede deshabilitar al último administrador activo.");
+        }
     }
 
     private void validateAdministrativeRole(Roles role) {

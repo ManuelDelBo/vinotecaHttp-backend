@@ -169,7 +169,7 @@ class AuthControllerValidationTest {
     @Test
     void login_whenBodyIsValid_shouldReturnToken() throws Exception {
         CredentialsEntity credentials = CredentialsEntity.builder().username("ana@test.com").build();
-        when(authService.authenticate(any())).thenReturn(credentials);
+        when(authService.authenticate(any(), any())).thenReturn(credentials);
         when(jwtService.generateToken(credentials)).thenReturn("token-de-prueba");
 
         // El login no exige longitud minima: cuentas anteriores pueden tener

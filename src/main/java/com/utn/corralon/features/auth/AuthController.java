@@ -4,6 +4,7 @@ import com.utn.corralon.features.user.dto.UserResponseDTO;
 import com.utn.corralon.features.user.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -22,8 +23,10 @@ public class AuthController {
     @PostMapping("/login")
     @Operation(summary = "Iniciar sesion", description = "Autentica un usuario y retorna un token JWT")
     public ResponseEntity<AuthResponse> authenticateUser(
-            @Valid @RequestBody AuthRequest authRequest){
-        CredentialsEntity user = (CredentialsEntity) authService.authenticate(authRequest);
+            @Valid @RequestBody AuthRequest authRequest,
+            HttpServletRequest request){
+        CredentialsEntity user = (CredentialsEntity) authService.authenticate(
+                authRequest, request.getRemoteAddr());
         String token = jwtService.generateToken(user);
         return ResponseEntity.ok(new AuthResponse(token));
     }

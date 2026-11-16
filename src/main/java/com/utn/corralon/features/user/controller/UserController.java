@@ -101,8 +101,9 @@ public class UserController {
             @ApiResponse(responseCode = "404", description = "Usuario no encontrado")
     })
     public ResponseEntity<Void> delete(
-            @Parameter(description = "ID externo del usuario") @PathVariable UUID externalId) {
-        userService.delete(externalId);
+            @Parameter(description = "ID externo del usuario") @PathVariable UUID externalId,
+            Authentication authentication) {
+        userService.delete(externalId, authentication.getName());
         return ResponseEntity.noContent().build();
     }
 

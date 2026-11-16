@@ -16,7 +16,13 @@ public interface IUserService {
     UserResponseDTO getByEmail(String email);
     UserResponseDTO update(UUID externalId, UserRequestDTO dto);
     UserResponseDTO updateProfile(String email, UserProfileUpdateDTO dto);
-    void delete(UUID externalId);
+    /**
+     * Deshabilita un usuario.
+     *
+     * @param actorUsername usuario autenticado que pide la baja: nadie puede
+     *                      deshabilitar su propia cuenta
+     */
+    void delete(UUID externalId, String actorUsername);
     List<UserResponseDTO> getInactiveUsers();
     void activate(UUID externalId);
 }
