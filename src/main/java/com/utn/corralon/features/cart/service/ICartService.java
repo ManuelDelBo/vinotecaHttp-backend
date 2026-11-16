@@ -5,6 +5,7 @@ import com.utn.corralon.features.cart.dto.CartResponseDTO;
 import com.utn.corralon.features.cart.dto.CheckoutResultDTO;
 import com.utn.corralon.features.cart.entity.CartEntity;
 import com.utn.corralon.features.cart_item.dto.CartItemQuantityUpdateDTO;
+import com.utn.corralon.features.cart_item.dto.CartItemRequestDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.order.enums.DeliveryType;
 
@@ -13,6 +14,12 @@ import java.util.UUID;
 public interface ICartService {
 
     CartResponseDTO createOrUpdateCart(String username, CartRequestDTO cartRequest);
+
+    /**
+     * Agrega una variante al carrito (o suma unidades si ya estaba). Valida
+     * solo esa variante: el resto de los items no influye en el resultado.
+     */
+    CartResponseDTO addCartItem(String username, CartItemRequestDTO request);
 
     CartResponseDTO updateCartItemQuantity(
             String username,

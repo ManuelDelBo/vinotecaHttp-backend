@@ -7,14 +7,19 @@ import com.utn.corralon.features.productVariant.repository.ProductVariantReposit
 import com.utn.corralon.features.stockMovement.entity.StockMovementEntity;
 import com.utn.corralon.features.stockMovement.enums.StockMovementType;
 import com.utn.corralon.features.stockMovement.repository.StockMovementRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,6 +40,9 @@ class StockServiceTest {
     @Mock
     private StockMovementRepository stockMovementRepository;
 
+    @Mock
+    private EntityManager entityManager;
+
     @InjectMocks
     private StockService stockService;
 
@@ -48,7 +56,7 @@ class StockServiceTest {
     @Test
     void registerEntry_shouldIncreaseStockAndRecordMovement() {
         ProductVariantEntity variant = variant(10, true);
-        when(productVariantRepository.findByExternalIdForUpdate(variantId))
+        when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.of(variant));
 
         ProductVariantEntity result = stockService.registerEntry(
@@ -73,7 +81,7 @@ class StockServiceTest {
     @Test
     void registerSale_shouldDecreaseStockAndTraceOrderItemAndUser() {
         ProductVariantEntity variant = variant(10, true);
-        when(productVariantRepository.findByExternalIdForUpdate(variantId))
+        when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.of(variant));
 
         stockService.registerSale(variantId, 3, 100L, 200L, 5L,
@@ -93,7 +101,7 @@ class StockServiceTest {
     @Test
     void registerSale_shouldRejectInsufficientStockWithoutSaving() {
         ProductVariantEntity variant = variant(2, true);
-        when(productVariantRepository.findByExternalIdForUpdate(variantId))
+        when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.of(variant));
 
         assertThatThrownBy(() -> stockService.registerSale(
@@ -109,7 +117,7 @@ class StockServiceTest {
     @Test
     void registerSale_shouldRejectInactiveVariant() {
         ProductVariantEntity variant = variant(10, false);
-        when(productVariantRepository.findByExternalIdForUpdate(variantId))
+        when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.of(variant));
 
         assertThatThrownBy(() -> stockService.registerSale(
@@ -124,7 +132,7 @@ class StockServiceTest {
     @Test
     void registerAdjustment_shouldApplyPositiveDelta() {
         ProductVariantEntity variant = variant(10, true);
-        when(productVariantRepository.findByExternalIdForUpdate(variantId))
+        when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.of(variant));
 
         stockService.registerAdjustment(variantId, 4, "Correccion de inventario", 9L);
@@ -142,7 +150,7 @@ class StockServiceTest {
     @Test
     void registerAdjustment_shouldApplyNegativeDelta() {
         ProductVariantEntity variant = variant(10, true);
-        when(productVariantRepository.findByExternalIdForUpdate(variantId))
+        when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.of(variant));
 
         stockService.registerAdjustment(variantId, -4, "Correccion de inventario", 9L);
@@ -158,7 +166,7 @@ class StockServiceTest {
     @Test
     void registerAdjustment_shouldRejectNegativeResultingStock() {
         ProductVariantEntity variant = variant(2, true);
-        when(productVariantRepository.findByExternalIdForUpdate(variantId))
+        when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.of(variant));
 
         assertThatThrownBy(() -> stockService.registerAdjustment(
@@ -185,7 +193,7 @@ class StockServiceTest {
     @Test
     void restoreStock_shouldIncreaseStockEvenIfVariantIsInactive() {
         ProductVariantEntity variant = variant(5, false);
-        when(productVariantRepository.findByExternalIdForUpdate(variantId))
+        when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.of(variant));
 
         stockService.restoreStock(variantId, 2, 300L, 400L, 11L,
@@ -215,7 +223,7 @@ class StockServiceTest {
 
     @Test
     void shouldRejectUnknownVariant() {
-        when(productVariantRepository.findByExternalIdForUpdate(variantId))
+        when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> stockService.registerEntry(
@@ -223,6 +231,71 @@ class StockServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining(variantId.toString());
 
+        verifyNoInteractions(stockMovementRepository);
+    }
+
+    @Test
+    void registerSale_shouldRereadVariantUnderLockBeforeValidatingStock() {
+        ProductVariantEntity variant = variant(1, true);
+        when(productVariantRepository.findByExternalId(variantId))
+                .thenReturn(Optional.of(variant));
+
+        // Simula que la relectura bajo lock trae el stock confirmado por otra
+        // transaccion: la unidad que estaba en memoria ya se vendio.
+        Mockito.doAnswer(invocation -> {
+            variant.setStock(0);
+            return null;
+        }).when(entityManager).refresh(variant, LockModeType.PESSIMISTIC_WRITE);
+
+        assertThatThrownBy(() -> stockService.registerSale(
+                variantId, 1, 100L, 200L, 5L, "Stock discounted by order creation"))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessage("Insufficient stock");
+
+        InOrder inOrder = Mockito.inOrder(productVariantRepository, entityManager);
+        inOrder.verify(productVariantRepository).findByExternalId(variantId);
+        inOrder.verify(entityManager).flush();
+        inOrder.verify(entityManager).refresh(variant, LockModeType.PESSIMISTIC_WRITE);
+
+        verify(productVariantRepository, never()).save(any(ProductVariantEntity.class));
+        verifyNoInteractions(stockMovementRepository);
+    }
+
+    @Test
+    void registerSale_shouldNotRereadVariantAlreadyLockedByThisTransaction() {
+        ProductVariantEntity variant = variant(10, true);
+        when(productVariantRepository.findByExternalId(variantId))
+                .thenReturn(Optional.of(variant));
+        when(entityManager.getLockMode(variant)).thenReturn(LockModeType.PESSIMISTIC_WRITE);
+
+        stockService.registerSale(variantId, 3, 100L, 200L, 5L,
+                "Stock discounted by order creation");
+
+        assertThat(variant.getStock()).isEqualTo(7);
+        verify(entityManager, never()).flush();
+        verify(entityManager, never()).refresh(any(), any(LockModeType.class));
+    }
+
+    @Test
+    void lockVariantsForUpdate_shouldLockDistinctVariantsInAscendingOrder() {
+        UUID first = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID second = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        ProductVariantEntity firstVariant = ProductVariantEntity.builder().externalId(first).stock(1).build();
+        ProductVariantEntity secondVariant = ProductVariantEntity.builder().externalId(second).stock(1).build();
+
+        when(productVariantRepository.findByExternalId(first))
+                .thenReturn(Optional.of(firstVariant));
+        when(productVariantRepository.findByExternalId(second))
+                .thenReturn(Optional.of(secondVariant));
+
+        stockService.lockVariantsForUpdate(List.of(second, first, second));
+
+        InOrder inOrder = Mockito.inOrder(entityManager);
+        inOrder.verify(entityManager).refresh(firstVariant, LockModeType.PESSIMISTIC_WRITE);
+        inOrder.verify(entityManager).refresh(secondVariant, LockModeType.PESSIMISTIC_WRITE);
+
+        verify(productVariantRepository, Mockito.times(1)).findByExternalId(first);
+        verify(productVariantRepository, Mockito.times(1)).findByExternalId(second);
         verifyNoInteractions(stockMovementRepository);
     }
 

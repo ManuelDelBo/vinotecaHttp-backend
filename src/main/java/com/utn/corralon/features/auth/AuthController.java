@@ -1,10 +1,10 @@
 package com.utn.corralon.features.auth;
 
-import com.utn.corralon.features.user.dto.UserRequestDTO;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
 import com.utn.corralon.features.user.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,18 +22,24 @@ public class AuthController {
     @PostMapping("/login")
     @Operation(summary = "Iniciar sesion", description = "Autentica un usuario y retorna un token JWT")
     public ResponseEntity<AuthResponse> authenticateUser(
-            @RequestBody AuthRequest authRequest){
+            @Valid @RequestBody AuthRequest authRequest){
         CredentialsEntity user = (CredentialsEntity) authService.authenticate(authRequest);
         String token = jwtService.generateToken(user);
         return ResponseEntity.ok(new AuthResponse(token));
     }
 
     @PostMapping("/register")
-    @Operation(summary = "Registrar usuario", description = "Crea un nuevo usuario en el sistema")
-    public ResponseEntity<UserResponseDTO> registerUser(
-            @RequestBody UserRequestDTO userRequestDTO) {
+    @Operation(summary = "Registrar usuario",
+            description = "Crea una cuenta de cliente y retorna sus datos junto con un token JWT para iniciar la sesion")
+    public ResponseEntity<RegisterResponseDTO> registerUser(
+            @Valid @RequestBody RegisterRequestDTO registerRequestDTO) {
+        UserResponseDTO user = userService.register(registerRequestDTO);
+
+        // Mismo token que emite el login, para la cuenta recien creada.
+        String token = jwtService.generateToken(authService.loadByUsername(user.getEmail()));
+
         return new ResponseEntity<>(
-                userService.register(userRequestDTO),
+                RegisterResponseDTO.of(user, token),
                 HttpStatus.CREATED
         );
     }

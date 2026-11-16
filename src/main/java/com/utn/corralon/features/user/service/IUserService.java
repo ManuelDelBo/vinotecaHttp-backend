@@ -1,5 +1,6 @@
 package com.utn.corralon.features.user.service;
 
+import com.utn.corralon.features.auth.RegisterRequestDTO;
 import com.utn.corralon.features.user.dto.UserProfileUpdateDTO;
 import com.utn.corralon.features.user.dto.UserRequestDTO;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
@@ -9,7 +10,7 @@ import java.util.UUID;
 
 public interface IUserService {
     UserResponseDTO create(UserRequestDTO dto);
-    UserResponseDTO register(UserRequestDTO dto);
+    UserResponseDTO register(RegisterRequestDTO dto);
     List<UserResponseDTO> getAll();
     UserResponseDTO getByExternalId(UUID externalId);
     UserResponseDTO getByEmail(String email);

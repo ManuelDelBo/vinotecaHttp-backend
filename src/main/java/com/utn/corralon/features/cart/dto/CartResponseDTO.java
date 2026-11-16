@@ -19,7 +19,12 @@ public class CartResponseDTO {
    private UUID externalId;
    private UUID userExternalId;
    private LocalDateTime lastUpdated;
+   // Suma solo los items disponibles.
    private BigDecimal totalAmount;
    private List<CartItemResponseDTO> cartItems;
+
+   // true si el carrito tiene items y todos estan disponibles: es la
+   // condicion para poder iniciar el checkout.
+   private Boolean purchasable;
 
 }

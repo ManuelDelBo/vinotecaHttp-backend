@@ -20,6 +20,7 @@ import com.utn.corralon.features.payment.repository.PaymentRepository;
 import com.utn.corralon.features.user.entity.UserEntity;
 import com.utn.corralon.features.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +39,11 @@ public class PaymentService implements IPaymentService {
     private final OrderMapper orderMapper;
     private final IEmailService emailService;
     private final IOrderLifecycleService orderLifecycleService;
+
+    // Solo para pruebas controladas: con "true" se rechazan todos los pagos.
+    // No se define en ningun archivo de configuracion; por defecto es "false".
+    @Value("${app.payments.simulation.force-rejection:false}")
+    private boolean forceRejection;
 
     @Override
     public PaymentResponseDTO pay(
@@ -82,7 +88,7 @@ public class PaymentService implements IPaymentService {
         payment = paymentRepository.save(payment);
 
         // Simular pago
-        PaymentStatus result = simulateCard(request);
+        PaymentStatus result = simulatePayment(request);
 
         // CASO APPROVED
         if (result == PaymentStatus.APPROVED) {
@@ -135,13 +141,16 @@ public class PaymentService implements IPaymentService {
                 .orElse(null);
     }
 
-    // SIMULACIÓN TARJETA
-    // Package-private para poder fijar el resultado en los tests.
-    PaymentStatus simulateCard(PaymentRequestDTO request) {
+    // SIMULACIÓN DE PAGO
+    // No hay una pasarela real: todo pago se aprueba, sea cual sea el metodo.
+    // El rechazo queda unicamente para pruebas controladas, activando
+    // app.payments.simulation.force-rejection o fijando el resultado en un
+    // test (por eso el metodo es package-private).
+    PaymentStatus simulatePayment(PaymentRequestDTO request) {
 
-        return Math.random() > 0.3
-                ? PaymentStatus.APPROVED
-                : PaymentStatus.REJECTED;
+        return forceRejection
+                ? PaymentStatus.REJECTED
+                : PaymentStatus.APPROVED;
     }
 
     @Override

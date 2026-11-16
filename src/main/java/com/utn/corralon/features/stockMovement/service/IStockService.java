@@ -2,6 +2,7 @@ package com.utn.corralon.features.stockMovement.service;
 
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 
+import java.util.Collection;
 import java.util.UUID;
 
 /**
@@ -33,4 +34,12 @@ public interface IStockService {
                                             Integer quantityDelta,
                                             String reason,
                                             Long createdByUserId);
+
+    /**
+     * Bloquea las variantes indicadas en orden deterministico (para evitar
+     * deadlocks entre operaciones concurrentes) y deja su estado en memoria
+     * igual al confirmado en la base. Debe llamarse dentro de una transaccion,
+     * antes de leer stock, precio o estado de esas variantes.
+     */
+    void lockVariantsForUpdate(Collection<UUID> variantExternalIds);
 }

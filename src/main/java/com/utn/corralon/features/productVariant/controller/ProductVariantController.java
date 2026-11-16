@@ -70,6 +70,7 @@ public class ProductVariantController {
     })
     public ResponseEntity<ProductVariantResponseDTO> update(
             @Parameter(description = "ID externo de la variante") @PathVariable UUID externalId,
+            @Valid
             @RequestBody ProductVariantRequestDTO productVariantRequestDTO)
     {
         return ResponseEntity
@@ -170,6 +171,7 @@ public class ProductVariantController {
     @Operation(summary = "Registrar entrada de stock", description = "Registra una entrada de stock para una variante")
     @ApiResponse(responseCode = "200", description = "Entrada de stock registrada")
     public ResponseEntity<ProductVariantResponseDTO> registerEntry(
+            @Valid
             @RequestBody StockMovementRequestDTO dto,
             Authentication authentication)
     {
@@ -183,6 +185,7 @@ public class ProductVariantController {
     @Operation(summary = "Ajustar stock", description = "Realiza un ajuste de stock para una variante")
     @ApiResponse(responseCode = "200", description = "Stock ajustado")
     public ResponseEntity<ProductVariantResponseDTO> adjustStock(
+            @Valid
             @RequestBody StockMovementRequestDTO dto,
             Authentication authentication)
     {

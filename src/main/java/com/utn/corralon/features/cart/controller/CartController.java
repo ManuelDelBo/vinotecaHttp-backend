@@ -5,6 +5,7 @@ import com.utn.corralon.features.cart.dto.CartResponseDTO;
 import com.utn.corralon.features.cart.dto.CheckoutResultDTO;
 import com.utn.corralon.features.cart.service.ICartService;
 import com.utn.corralon.features.cart_item.dto.CartItemQuantityUpdateDTO;
+import com.utn.corralon.features.cart_item.dto.CartItemRequestDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.order.enums.DeliveryType;
 import io.swagger.v3.oas.annotations.Operation;
@@ -56,6 +57,25 @@ public class CartController {
 
         return ResponseEntity.ok(
                 cartService.getCart(authentication.getName())
+        );
+    }
+
+    @PostMapping("/items")
+    @PreAuthorize("hasAuthority('CART_CREATE_OR_UPDATE')")
+    @Operation(summary = "Agregar item al carrito",
+            description = "Agrega una variante al carrito del usuario autenticado o suma unidades si ya estaba. "
+                    + "Valida solo esa variante.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Item agregado y carrito actualizado"),
+            @ApiResponse(responseCode = "400", description = "Cantidad invalida"),
+            @ApiResponse(responseCode = "409", description = "Variante no disponible o stock insuficiente")
+    })
+    public ResponseEntity<CartResponseDTO> addCartItem(
+            @Valid @RequestBody CartItemRequestDTO itemRequest,
+            Authentication authentication) {
+
+        return ResponseEntity.ok(
+                cartService.addCartItem(authentication.getName(), itemRequest)
         );
     }
 
