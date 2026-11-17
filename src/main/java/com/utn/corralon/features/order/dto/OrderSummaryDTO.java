@@ -19,4 +19,7 @@ public class OrderSummaryDTO {
     private OrderStatus status;
 
     private LocalDateTime createdAt;
+
+    // Hasta cuando se puede pagar, si el pedido esta pendiente.
+    private LocalDateTime expiresAt;
 }

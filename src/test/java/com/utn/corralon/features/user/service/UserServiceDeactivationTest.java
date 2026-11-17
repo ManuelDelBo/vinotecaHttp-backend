@@ -66,8 +66,8 @@ class UserServiceDeactivationTest {
         Account target = account(2L, "otro.admin@test.com", Roles.ROLE_ADMIN);
         Account actor = account(1L, ACTOR, Roles.ROLE_ADMIN);
         stub(target);
-        when(credentialsRepository.findEnabledByRoleForUpdate(Roles.ROLE_ADMIN))
-                .thenReturn(List.of(actor.credentials, target.credentials));
+        when(credentialsRepository.lockEnabledIdsByRole("ROLE_ADMIN"))
+                .thenReturn(List.of(actor.credentials.getId(), target.credentials.getId()));
 
         userService.delete(target.user.getExternalId(), ACTOR);
 
@@ -97,8 +97,8 @@ class UserServiceDeactivationTest {
     void delete_shouldRejectDisablingTheLastActiveAdmin() {
         Account lastAdmin = account(2L, "ultimo.admin@test.com", Roles.ROLE_ADMIN);
         stub(lastAdmin);
-        when(credentialsRepository.findEnabledByRoleForUpdate(Roles.ROLE_ADMIN))
-                .thenReturn(List.of(lastAdmin.credentials));
+        when(credentialsRepository.lockEnabledIdsByRole("ROLE_ADMIN"))
+                .thenReturn(List.of(lastAdmin.credentials.getId()));
 
         assertThatThrownBy(() -> userService.delete(lastAdmin.user.getExternalId(), ACTOR))
                 .isInstanceOf(BusinessRuleException.class)
@@ -116,8 +116,8 @@ class UserServiceDeactivationTest {
         Account actor = account(1L, ACTOR, Roles.ROLE_ADMIN);
         stub(target);
         // Bajo lock, el objetivo ya no figura entre los administradores habilitados.
-        when(credentialsRepository.findEnabledByRoleForUpdate(Roles.ROLE_ADMIN))
-                .thenReturn(List.of(actor.credentials));
+        when(credentialsRepository.lockEnabledIdsByRole("ROLE_ADMIN"))
+                .thenReturn(List.of(actor.credentials.getId()));
 
         assertThatThrownBy(() -> userService.delete(target.user.getExternalId(), ACTOR))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -134,7 +134,7 @@ class UserServiceDeactivationTest {
 
         assertThat(employee.user.getActive()).isFalse();
         assertThat(employee.credentials.getEnabled()).isFalse();
-        verify(credentialsRepository, never()).findEnabledByRoleForUpdate(any());
+        verify(credentialsRepository, never()).lockEnabledIdsByRole(any());
     }
 
     @Test

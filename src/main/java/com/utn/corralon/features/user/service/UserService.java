@@ -7,6 +7,7 @@ import com.utn.corralon.features.auth.*;
 import com.utn.corralon.features.notifications.service.IEmailService;
 import com.utn.corralon.features.user.dto.UserProfileUpdateDTO;
 import com.utn.corralon.features.user.dto.UserRequestDTO;
+import com.utn.corralon.features.user.dto.UserUpdateDTO;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
 import com.utn.corralon.features.user.entity.UserEntity;
 import com.utn.corralon.features.user.mapper.UserMapper;
@@ -121,9 +122,7 @@ public class UserService implements IUserService {
 
     @Override
     @Transactional
-    public UserResponseDTO update(UUID externalId, UserRequestDTO dto) {
-        validateAdministrativeRole(dto.getRole());
-
+    public UserResponseDTO update(UUID externalId, UserUpdateDTO dto, String actorUsername) {
         UserEntity entity = userRepository.findByExternalId(externalId)
                 .filter(UserEntity::getActive)
                 .orElseThrow(() ->
@@ -134,39 +133,69 @@ public class UserService implements IUserService {
         CredentialsEntity credentials =
                 credentialsRepository.findByUsername(entity.getEmail())
                         .orElseThrow(() ->
-                                new RuntimeException("Credentials not found")
+                                new ResourceNotFoundException("Credentials not found for user: ", externalId)
                         );
 
-        boolean passwordChanged =
-                !passwordEncoder.matches(
-                        dto.getPassword(),
-                        entity.getPassword()
-                );
+        Roles currentRole = currentRoleOf(credentials);
+        Roles requestedRole = dto.getRole() != null ? dto.getRole() : currentRole;
 
-        userMapper.updateEntity(entity, dto);
+        if (currentRole == Roles.ROLE_CUSTOMER) {
+            // De un cliente, un administrador solo edita nombre, apellido y email.
+            if (requestedRole != Roles.ROLE_CUSTOMER) {
+                throw new BusinessRuleException("Un cliente no puede convertirse en empleado ni en administrador.");
+            }
+            if (dto.getPassword() != null) {
+                throw new BusinessRuleException("No se puede modificar la contraseña de un cliente.");
+            }
+        } else if (requestedRole != Roles.ROLE_ADMIN && requestedRole != Roles.ROLE_EMPLOYEE) {
+            throw new BusinessRuleException("Un empleado o administrador no puede convertirse en cliente.");
+        }
+
+        boolean roleChanges = requestedRole != currentRole;
+
+        if (roleChanges) {
+            if (actorUsername != null && actorUsername.equalsIgnoreCase(entity.getEmail())) {
+                throw new BusinessRuleException("No podés modificar tu propio rol.");
+            }
+
+            // Quitarle el rol a un administrador es, para el sistema, lo mismo
+            // que deshabilitarlo: tiene que quedar otro activo. Misma
+            // comprobacion con lock que la baja.
+            if (currentRole == Roles.ROLE_ADMIN) {
+                ensureAnotherActiveAdminRemains(credentials, externalId);
+            }
+        }
+
+        String newEmail = dto.getEmail().trim();
+
+        if (!newEmail.equalsIgnoreCase(entity.getEmail()) && userRepository.existsByEmail(newEmail)) {
+            throw new EmailAlreadyExistsException("El email ya está registrado");
+        }
+
+        entity.setName(dto.getName().trim());
+        entity.setLastName(dto.getLastName().trim());
+        entity.setEmail(newEmail);
+        credentials.setUsername(newEmail);
+
+        boolean passwordChanged = dto.getPassword() != null
+                && !passwordEncoder.matches(dto.getPassword(), entity.getPassword());
 
         if (passwordChanged) {
-            entity.setPassword(
-                    passwordEncoder.encode(dto.getPassword())
-            );
+            String encoded = passwordEncoder.encode(dto.getPassword());
+            entity.setPassword(encoded);
+            credentials.setPassword(encoded);
+        }
+
+        if (roleChanges) {
+            RoleEntity role = rolesRepository.findByRole(requestedRole)
+                    .orElseThrow(() -> new IllegalStateException("Role not found: " + requestedRole));
+
+            Set<RoleEntity> roles = new HashSet<>();
+            roles.add(role);
+            credentials.setRoles(roles);
         }
 
         UserEntity updated = userRepository.save(entity);
-
-        RoleEntity role = rolesRepository.findByRole(dto.getRole())
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "Role not found: " + dto.getRole())
-                );
-
-        credentials.setUsername(updated.getEmail());
-        credentials.setPassword(updated.getPassword());
-
-        Set<RoleEntity> roles = new HashSet<>();
-        roles.add(role);
-
-        credentials.setRoles(roles);
-
         credentialsRepository.save(credentials);
 
         if (passwordChanged) {
@@ -176,6 +205,16 @@ public class UserService implements IUserService {
         }
 
         return userMapper.toResponse(updated, credentials);
+    }
+
+    private Roles currentRoleOf(CredentialsEntity credentials) {
+        if (hasRole(credentials, Roles.ROLE_ADMIN)) {
+            return Roles.ROLE_ADMIN;
+        }
+        if (hasRole(credentials, Roles.ROLE_EMPLOYEE)) {
+            return Roles.ROLE_EMPLOYEE;
+        }
+        return Roles.ROLE_CUSTOMER;
     }
 
     @Override
@@ -257,14 +296,17 @@ public class UserService implements IUserService {
      * uno creyendo que todavia quedaba el otro.
      */
     private void ensureAnotherActiveAdminRemains(CredentialsEntity target, UUID targetExternalId) {
-        List<CredentialsEntity> activeAdmins =
-                credentialsRepository.findEnabledByRoleForUpdate(Roles.ROLE_ADMIN);
+        // Lock sobre credenciales y sobre sus roles: tambien un cambio de rol
+        // confirmado por otra operacion tiene que verse aca.
+        List<Long> activeAdmins =
+                credentialsRepository.lockEnabledIdsByRole(Roles.ROLE_ADMIN.name());
 
         boolean targetStillActive = activeAdmins.stream()
-                .anyMatch(admin -> admin.getId().equals(target.getId()));
+                .anyMatch(adminId -> adminId.equals(target.getId()));
 
         if (!targetStillActive) {
-            // Otra operacion lo deshabilito mientras esperabamos el lock.
+            // Otra operacion lo deshabilito o le quito el rol mientras
+            // esperabamos el lock.
             throw new ResourceNotFoundException(
                     "Cannot be deleted. User not found wit ID: ", targetExternalId);
         }

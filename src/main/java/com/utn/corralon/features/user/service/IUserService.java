@@ -3,6 +3,7 @@ package com.utn.corralon.features.user.service;
 import com.utn.corralon.features.auth.RegisterRequestDTO;
 import com.utn.corralon.features.user.dto.UserProfileUpdateDTO;
 import com.utn.corralon.features.user.dto.UserRequestDTO;
+import com.utn.corralon.features.user.dto.UserUpdateDTO;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
 
 import java.util.List;
@@ -14,7 +15,13 @@ public interface IUserService {
     List<UserResponseDTO> getAll();
     UserResponseDTO getByExternalId(UUID externalId);
     UserResponseDTO getByEmail(String email);
-    UserResponseDTO update(UUID externalId, UserRequestDTO dto);
+    /**
+     * Edicion de un usuario por un administrador.
+     *
+     * @param actorUsername usuario autenticado que edita: nadie puede cambiar
+     *                      su propio rol
+     */
+    UserResponseDTO update(UUID externalId, UserUpdateDTO dto, String actorUsername);
     UserResponseDTO updateProfile(String email, UserProfileUpdateDTO dto);
     /**
      * Deshabilita un usuario.

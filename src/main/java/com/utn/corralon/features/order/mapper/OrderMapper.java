@@ -112,6 +112,7 @@ public class OrderMapper {
         dto.setTotal(order.getTotal());
         dto.setStatus(order.getStatus());
         dto.setCreatedAt(order.getCreatedAt());
+        dto.setExpiresAt(order.getExpiresAt());
 
         return dto;
     }

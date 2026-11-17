@@ -27,9 +27,13 @@ public class UserMapper {
 
     public UserResponseDTO toResponse(UserEntity user, CredentialsEntity credentials) {
         UserResponseDTO dto = modelMapper.map(user, UserResponseDTO.class);
-        List<Roles> roles = credentials.getRoles().stream()
-                .map(RoleEntity::getRole)
-                .toList();
+        // Un usuario sin credenciales (o sin roles) se lista sin roles en lugar
+        // de romper todo el listado.
+        List<Roles> roles = credentials == null || credentials.getRoles() == null
+                ? List.of()
+                : credentials.getRoles().stream()
+                        .map(RoleEntity::getRole)
+                        .toList();
         dto.setRoles(roles);
         return dto;
     }

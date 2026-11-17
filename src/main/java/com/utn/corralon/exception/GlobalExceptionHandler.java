@@ -1,16 +1,27 @@
 package com.utn.corralon.exception;
 
+import jakarta.validation.ConstraintViolationException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import java.util.HashMap;
 import java.util.Map;
 
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -95,5 +106,106 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ex.getMessage());
+    }
+
+    // -------------------------------------------------------------------------
+    // Errores del pedido que antes terminaban en 500
+    // -------------------------------------------------------------------------
+
+    // JSON mal formado o con un tipo que no corresponde (texto donde va un
+    // numero, un decimal donde va un entero, un valor de enumeracion inexistente).
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<String> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body("El cuerpo de la solicitud no es válido: revisá el formato y el tipo de cada dato.");
+    }
+
+    // Parametro de ruta o de consulta con un formato invalido (por ejemplo,
+    // un identificador que no es un UUID).
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<String> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body("El valor del parámetro '" + ex.getName() + "' no es válido.");
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<String> handleMissingParameter(MissingServletRequestParameterException ex) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body("Falta el parámetro obligatorio '" + ex.getParameterName() + "'.");
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<String> handleMissingHeader(MissingRequestHeaderException ex) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body("Falta el encabezado obligatorio '" + ex.getHeaderName() + "'.");
+    }
+
+    // Validaciones declaradas en las entidades o en parametros.
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<Map<String, String>> handleConstraintViolation(ConstraintViolationException ex) {
+        Map<String, String> errors = new HashMap<>();
+        ex.getConstraintViolations().forEach(violation ->
+                errors.put(violation.getPropertyPath().toString(), violation.getMessage()));
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(errors);
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<String> handleIllegalArgument(IllegalArgumentException ex) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(ex.getMessage());
+    }
+
+    // La base rechazo el cambio por una restriccion (un valor duplicado, una
+    // referencia inexistente). El detalle queda en el log, no en la respuesta.
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<String> handleDataIntegrity(DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body("La operación entra en conflicto con datos existentes.");
+    }
+
+    // -------------------------------------------------------------------------
+    // Seguridad: estas excepciones no se resuelven aca. Se relanzan para que
+    // las maneje Spring Security (401 o 403). Sin esto, el manejador general
+    // de abajo las convertiria en 500.
+    // -------------------------------------------------------------------------
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public void rethrowAccessDenied(AccessDeniedException ex) {
+        throw ex;
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public void rethrowAuthentication(AuthenticationException ex) {
+        throw ex;
+    }
+
+    // -------------------------------------------------------------------------
+    // Cualquier otro error
+    // -------------------------------------------------------------------------
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<String> handleUnexpected(Exception ex) {
+        // Las excepciones propias de Spring MVC (ruta inexistente, metodo no
+        // permitido, tipo de contenido no soportado) ya traen su codigo.
+        if (ex instanceof ErrorResponse errorResponse) {
+            return ResponseEntity
+                    .status(errorResponse.getStatusCode())
+                    .body("No se pudo procesar la solicitud.");
+        }
+
+        // Error no previsto: el detalle va al log, nunca a la respuesta.
+        log.error("Unexpected error", ex);
+        return ResponseEntity
+                .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body("Ocurrió un error inesperado. Intentá nuevamente más tarde.");
     }
 }

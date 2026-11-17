@@ -1,6 +1,9 @@
 package com.utn.corralon.features.user.controller;
 
+import com.utn.corralon.features.user.dto.ChangePasswordDTO;
 import com.utn.corralon.features.user.dto.UserProfileUpdateDTO;
+import com.utn.corralon.features.user.dto.UserUpdateDTO;
+import com.utn.corralon.features.user.service.PasswordService;
 import com.utn.corralon.features.user.dto.UserRequestDTO;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
 import com.utn.corralon.features.user.service.IUserService;
@@ -26,6 +29,7 @@ import java.util.UUID;
 @Tag(name = "Users", description = "Endpoints para la gestion de usuarios")
 public class UserController {
     private final IUserService userService;
+    private final PasswordService passwordService;
 
     @PostMapping
     @PreAuthorize("hasAuthority('USER_CREATE')")
@@ -68,6 +72,21 @@ public class UserController {
         return ResponseEntity.ok(userService.updateProfile(authentication.getName(), dto));
     }
 
+    @PutMapping("/me/password")
+    @Operation(summary = "Cambiar la contraseña propia",
+            description = "Cambia la contraseña del usuario autenticado. Requiere la contraseña actual")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Contraseña actualizada"),
+            @ApiResponse(responseCode = "400", description = "Datos inválidos"),
+            @ApiResponse(responseCode = "409", description = "La contraseña actual no coincide")
+    })
+    public ResponseEntity<Void> changeMyPassword(
+            Authentication authentication,
+            @RequestBody @Valid ChangePasswordDTO dto) {
+        passwordService.changePassword(authentication.getName(), dto);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/{externalId}")
     @PreAuthorize("hasAuthority('USER_READ')")
     @Operation(summary = "Obtener usuario por ID", description = "Retorna un usuario por su externalId")
@@ -89,8 +108,9 @@ public class UserController {
     })
     public ResponseEntity<UserResponseDTO> update(
             @Parameter(description = "ID externo del usuario") @PathVariable UUID externalId,
-            @RequestBody @Valid UserRequestDTO dto) {
-        return ResponseEntity.ok(userService.update(externalId, dto));
+            @RequestBody @Valid UserUpdateDTO dto,
+            Authentication authentication) {
+        return ResponseEntity.ok(userService.update(externalId, dto, authentication.getName()));
     }
 
     @DeleteMapping("/{externalId}")

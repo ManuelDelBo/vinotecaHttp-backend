@@ -50,4 +50,25 @@ public interface CredentialsRepository extends JpaRepository<CredentialsEntity, 
             WHERE r.role = :role AND c.enabled = true
             """)
     List<CredentialsEntity> findEnabledByRoleForUpdate(@Param("role") Roles role);
+
+    /**
+     * Ids de las credenciales habilitadas que tienen el rol, con lock sobre
+     * las credenciales Y sobre sus filas de roles.
+     *
+     * La consulta anterior solo bloquea la tabla de credenciales: la relacion
+     * con los roles la lee de la foto de la transaccion, asi que no ve un
+     * cambio de rol confirmado por otra mientras esperaba. Aca todas las
+     * tablas se leen con lock, es decir, en su estado confirmado. Es SQL
+     * nativo porque JPQL no permite pedir el lock sobre la tabla intermedia.
+     */
+    @Query(value = """
+            SELECT c.id
+            FROM credentials_entity c
+            JOIN credentials_roles cr ON cr.credential_id = c.id
+            JOIN role_entity r ON r.id = cr.role_id
+            WHERE r.role = :role AND c.enabled = true
+            ORDER BY c.id
+            FOR UPDATE
+            """, nativeQuery = true)
+    List<Long> lockEnabledIdsByRole(@Param("role") String role);
 }
