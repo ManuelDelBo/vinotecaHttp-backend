@@ -139,6 +139,8 @@
 				<configuration>
 					<excludes>
 						<exclude>**/integration/**</exclude>
+						<!-- Necesita un esquema preparado: se corre con scripts/verify-schema.ps1 -->
+						<exclude>**/schemacheck/**</exclude>
 					</excludes>
 				</configuration>
 			</plugin>

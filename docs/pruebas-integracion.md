@@ -47,6 +47,14 @@ usuario de tests no tiene permisos sobre ninguna otra base.
 El build normal (`mvn test` / `mvn package`) **excluye** el paquete
 `integration`: corre solo las pruebas unitarias y no necesita base.
 
+## Qué cubren las pruebas de integración
+
+Concurrencia y stock (checkout, bloqueo de variantes, ajuste de stock, pagar contra vencer), pedidos y pendientes, carrito, catálogo público, seguridad y permisos, usuarios y contraseñas (último administrador, edición, cambio, recuperación), validaciones y errores HTTP reales, alta atómica de productos, imágenes (permisos, contenido, límites y limpieza), propiedad de direcciones y exposición de Swagger en desarrollo.
+
+## Verificación del esquema SQL
+
+`scripts/verify-schema.ps1` usa un esquema aparte (`corralon_it_schema_test`) de la misma instancia: recrea la línea base, comprueba que `ddl-auto=validate` falla, aplica `db/manual/etapa2` y comprueba que pasa. `SchemaValidationTest` (paquete `schemacheck`) queda fuera de los perfiles de Maven a propósito: necesita ese esquema ya preparado.
+
 ## Crear la instancia desde cero
 
 1. Crear `%USERPROFILE%\mysql-it` (debe no existir o estar vacía) con un

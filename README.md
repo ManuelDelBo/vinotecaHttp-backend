@@ -3,489 +3,159 @@
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0.6-green)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-blue)
-![Docker](https://img.shields.io/badge/Docker-Compose-blue)
 
-API REST para la gestión integral de un ecommerce de materiales de construcción y productos de corralón. Proyecto académico desarrollado en el marco de la UTN.
+API REST de un ecommerce de vinoteca: catálogo con variantes y stock, carrito, pedidos con vencimiento, pagos simulados y gestión interna por roles. Proyecto académico de la UTN. El frontend (Angular) vive en un repositorio aparte (`vinoteca-api`).
 
----
-
-## Descripción General
-
-El sistema permite administrar de forma completa un negocio de corralón con las siguientes funcionalidades:
-
-- **Autenticación y autorización** con JWT y control de roles (GUEST, CUSTOMER, EMPLOYEE, ADMIN)
-- **Catálogo de productos** con categorías, marcas y proveedores
-- **Variantes de producto** (presentaciones, tamaños, colores) con stock y precios independientes
-- **Control de stock** con trazabilidad total de movimientos (ingresos, ventas, cancelaciones, ajustes)
-- **Carrito de compras** persistente por usuario
-- **Órdenes de compra** con estados, tipos de entrega (envío/retiro) y cancelación con devolución automática de stock
-- **Pagos** con múltiples métodos (efectivo, tarjeta, transferencia, Mercado Pago)
-- **Ofertas y promociones** aplicables a variantes específicas
-- **Notificaciones por email** ante eventos relevantes (registro, compra, cancelación, promociones)
-- **Gestión de direcciones** múltiples por usuario
+> **Guía completa de instalación, configuración, ejecución y pruebas:** [`docs/guia-final.md`](docs/guia-final.md)
 
 ---
 
-## Stack Tecnológico
+## Qué incluye
 
-| Capa              | Tecnología                                      |
-|-------------------|------------------------------------------------|
-| Framework         | Spring Boot 4.0.6                              |
-| Seguridad         | Spring Security + JWT (jjwt 0.13.0)            |
-| Encriptación      | BCrypt                                         |
-| ORM               | JPA / Hibernate                                |
-| Base de datos     | MySQL 8.0                                      |
-| Mapeo             | ModelMapper 3.2.1                              |
-| Mail              | Spring Mail (asincrónico)                      |
-| Documentación     | SpringDoc OpenAPI 2.8.10 (Swagger UI)          |
-| Utilidades        | Lombok                                         |
-| Contenedorización | Docker + Docker Compose                        |
+| Área | Estado |
+|---|---|
+| Autenticación JWT, roles y permisos (ADMIN, EMPLOYEE, CUSTOMER), límite de intentos de login | Implementado |
+| Usuarios: registro, perfil, cambio de contraseña, edición por administradores, protección del último administrador | Implementado |
+| Catálogo público, productos con variantes (alta atómica), imágenes, categorías, marcas, proveedores | Implementado |
+| Stock con movimientos trazables y control de concurrencia | Implementado |
+| Carrito, checkout idempotente, pedidos con vencimiento (60 min) y máximo 2 pendientes por cliente | Implementado |
+| Pagos **simulados** (aprobados por defecto) y cancelaciones con devolución de stock | Implementado |
+| Envío de correos, recuperación de contraseña por email, notificaciones | **Pendiente** — ver [`docs/pendientes-notificaciones.md`](docs/pendientes-notificaciones.md) |
+| Ofertas, precios promocionales, pasarelas de pago reales | **Fuera de alcance** (el backend de ofertas y notificaciones existe, sin frontend) |
 
 ---
 
-## Requisitos Previos
+## Stack
 
-- **Java 21+** (para ejecución local)
-- **Docker y Docker Compose** (para ejecución con contenedores)
-
----
-
-## Variables de Entorno
-
-El proyecto utiliza un archivo `.env` en la raíz para la configuración. Un ejemplo de `.env`:
-
-```properties
-DB_NAME=corralon_db
-DB_USER=user
-DB_PASSWORD=password
-MYSQL_ROOT_PASSWORD=root
-JWT_SECRET=clave_de_ejemplo
-JWT_EXPIRATION=86400000
-```
-
-| Variable             | Descripción                                   | Valor por defecto |
-|----------------------|-----------------------------------------------|-------------------|
-| `DB_NAME`            | Nombre de la base de datos MySQL              | `corralon_db`     |
-| `DB_USER`            | Usuario de la base de datos                   | `user`            |
-| `DB_PASSWORD`        | Contraseña de la base de datos                | `password`        |
-| `MYSQL_ROOT_PASSWORD`| Contraseña root de MySQL                      | `root`            |
-| `JWT_SECRET`         | Clave secreta para firmar tokens JWT          | *(requerido)*     |
-| `JWT_EXPIRATION`     | Duración del access token en milisegundos     | `86400000` (24hs) |
-| `JWT_REFRESH_EXPIRATION` | Duración del refresh token en milisegundos | `86400000` (24hs) |
-| `MAIL_HOST`          | Host del servidor SMTP                        | `localhost`       |
-| `MAIL_PORT`          | Puerto del servidor SMTP                      | `1025`            |
-| `MAIL_USERNAME`      | Usuario SMTP                                  | *(vacío)*         |
-| `MAIL_PASSWORD`      | Contraseña SMTP                               | *(vacío)*         |
-
-> **Nota:** El archivo `.env` está incluido en `.gitignore` y no se sube al repositorio.
+Spring Boot 4.0.6 · Spring Security + JWT (jjwt) · JPA/Hibernate 7 · MySQL 8.0 · ModelMapper · SpringDoc OpenAPI · Lombok · Maven · Java 21 (declarado en `pom.xml`).
 
 ---
 
-## Cómo Ejecutar el Proyecto
+## Inicio rápido (sin Docker)
 
-### Opción A: Docker Compose (recomendada)
+Requisitos: **JDK 21 o superior** y **MySQL 8.0** local con una base y un usuario propios.
 
-Levanta la aplicación junto con MySQL y Mailhog (interceptor de emails para desarrollo):
+1. Crear el archivo de configuración a partir del ejemplo y completarlo:
 
-```bash
-docker compose up --build
-```
+   ```bash
+   cp .env.example .env
+   ```
 
-Esto levanta tres servicios:
-- **app** — La API en `http://localhost:8080`
-- **mysql** — Base de datos MySQL 8.0 en el puerto `3307` (externo)
-- **mailhog** — Interceptor de emails en `http://localhost:8025`
+2. Preparar el esquema de la base. **El esquema no lo crea la aplicación** (`ddl-auto: validate`): se administra con los scripts de [`db/manual/etapa2`](db/manual/etapa2/README.md), que hay que revisar y aprobar antes de ejecutarlos.
 
-Para detener:
+3. Arrancar:
 
-```bash
-docker compose down
-```
+   ```bash
+   ./mvnw spring-boot:run
+   ```
 
-Para detener y eliminar los datos de la base de datos:
+   La API queda en `http://localhost:8081`. En desarrollo, la documentación está en `http://localhost:8081/swagger-ui.html`.
 
-```bash
-docker compose down -v
-```
-
-### Opción B: Ejecución local
-
-1. Levantar un servidor MySQL local y crear la base de datos:
-
-```sql
-CREATE DATABASE corralon_db;
-```
-
-2. Copiar el archivo de ejemplo y configurar las variables:
-
-```bash
-cp .env.example .env
-```
-
-3. Ejecutar la aplicación:
-
-```bash
-./mvnw spring-boot:run
-```
-
-La aplicación estará disponible en `http://localhost:8081`.
-
-> **Nota:** La configuración de `application.yaml` espera las variables de entorno definidas en `.env`. En ejecución local usa `localhost:3306` por defecto para MySQL.
+También hay un `compose.yaml` (Docker Compose) como alternativa opcional; las pruebas **no** lo usan.
 
 ---
 
-## Documentación API (Swagger)
+## Configuración
 
-Una vez que la aplicación está corriendo, la documentación interactiva de la API está disponible en:
+Las variables se leen del `.env` de la raíz (ignorado por Git) o del entorno. Tabla completa y notas de producción en la [guía](docs/guia-final.md#3-configuración).
 
-```
-http://localhost:8080/swagger-ui.html
-```
-
-Los endpoints públicos (`/api/auth/**`) son accesibles sin autenticación. El resto requiere un token JWT válido en el header `Authorization`.
-
----
-
-## Autenticación y Autorización
-
-### Flujo de autenticación
-
-1. **Registro** — `POST /api/auth/register` crea un usuario con rol `ROLE_CUSTOMER` por defecto
-2. **Login** — `POST /api/auth/login` con email y password → devuelve un JWT token
-3. **Uso del token** — Enviar el token en el header: `Authorization: Bearer <token>`
-4. Los tokens expiran según la variable `JWT_EXPIRATION` (por defecto 24 horas)
-
-### Ejemplo con curl
-
-```bash
-# 1. Registrar un usuario
-curl -X POST http://localhost:8080/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "usuario@ejemplo.com",
-    "name": "Juan",
-    "lastName": "Pérez",
-    "password": "miPassword123"
-  }'
-
-# 2. Iniciar sesión
-curl -X POST http://localhost:8080/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "usuario@ejemplo.com",
-    "password": "miPassword123"
-  }'
-
-# Respuesta: { "token": "eyJhbGciOiJIUzI1NiJ9..." }
-
-# 3. Usar el token en endpoints protegidos
-curl http://localhost:8080/api/products/search \
-  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9..."
-```
-
-### Roles y Permisos
-
-El sistema implementa un modelo de seguridad basado en roles con permisos granulares (RBAC):
-
-| Rol | Descripción | Permisos principales |
-|-----|-------------|---------------------|
-| **GUEST** | Usuario no autenticado | Ver catálogo de productos, categorías, marcas y ofertas |
-| **CUSTOMER** | Cliente registrado | Todo lo de GUEST + carrito, órdenes, pagos, direcciones, notificaciones |
-| **EMPLOYEE** | Empleado del corralón | Gestión de productos, variantes, stock, categorías, marcas, proveedores, ofertas y órdenes |
-| **ADMIN** | Administrador | Acceso total a todos los permisos del sistema |
-
-Los permisos se verifican mediante `@PreAuthorize` en cada endpoint. Un usuario puede tener múltiples roles simultáneamente.
+| Variable | Descripción | Por defecto |
+|---|---|---|
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Conexión a MySQL | `localhost`, `3306`, `corralon_db`, `user`, — |
+| `JWT_SECRET` | Clave de firma de los tokens (larga y aleatoria) | **requerida** |
+| `JWT_EXPIRATION` | Vida del token en milisegundos | **requerida** (ej. `3600000` = 1 h) |
+| `SPRING_PROFILES_ACTIVE` | `prod` desactiva Swagger/OpenAPI | sin perfil = desarrollo |
+| `APP_CORS_ALLOWED_ORIGINS` | Orígenes del frontend permitidos | `http://localhost:4200` |
+| `APP_FRONTEND_URL` | URL base del frontend (enlaces de correo) | `http://localhost:4200` |
+| `FORWARD_HEADERS_STRATEGY` | `framework` si hay un proxy inverso de confianza | `none` |
 
 ---
 
-## Endpoints Disponibles
+## Pruebas
 
-A continuación un resumen de los endpoints agrupados por dominio. Para la documentación detallada con schemas y ejemplos, consultar Swagger UI.
+| Tipo | Comando | Requiere |
+|---|---|---|
+| Unitarias y de configuración | `./mvnw test` | nada (sin base de datos) |
+| Integración y concurrencia | `.\scripts\it-db.ps1 maven -B verify -Pintegration` | instancia MySQL exclusiva de pruebas (`.\scripts\it-db.ps1 start`) |
+| Esquema SQL (línea base + scripts V2 + `validate`) | `.\scripts\verify-schema.ps1` | la misma instancia |
 
-### Autenticación (`/api/auth`)
-
-| Método | Path         | Descripción                     | Auth |
-|--------|-------------|---------------------------------|------|
-| POST   | `/register` | Registrar nuevo usuario         | No   |
-| POST   | `/login`    | Iniciar sesión, obtener JWT     | No   |
-
-### Usuarios (`/api/users`)
-
-| Método | Path               | Descripción                | Permiso       |
-|--------|-------------------|-----------------------------|---------------|
-| POST   | `/`               | Crear usuario               | `USER_CREATE` |
-| GET    | `/`               | Listar todos los usuarios    | `USER_LIST`   |
-| GET    | `/{externalId}`   | Obtener usuario por ID       | `USER_READ`   |
-| PUT    | `/{externalId}`   | Actualizar usuario           | `USER_UPDATE` |
-| DELETE | `/{externalId}`   | Eliminar usuario (baja lógica)| `USER_DELETE` |
-
-### Productos (`/api/products`)
-
-| Método | Path                      | Descripción                      | Permiso               |
-|--------|--------------------------|----------------------------------|------------------------|
-| GET    | `/search`                | Buscar productos activos         | `PRODUCT_LIST`         |
-| GET    | `/inactive`              | Buscar productos inactivos       | `PRODUCT_LIST_INACTIVE`|
-| GET    | `/{externalId}`          | Obtener producto por ID          | `PRODUCT_READ`         |
-| POST   | `/`                      | Crear producto                   | `PRODUCT_CREATE`       |
-| PUT    | `/{externalId}`          | Actualizar producto              | `PRODUCT_UPDATE`       |
-| DELETE | `/{externalId}`          | Dar de baja (soft delete)        | `PRODUCT_DELETE`       |
-| PATCH  | `/{externalId}/activate` | Reactivar producto               | `PRODUCT_ACTIVATE`     |
-
-### Variantes de Producto (`/api/product-variants`)
-
-| Método | Path                          | Descripción                           | Permiso                      |
-|--------|-------------------------------|---------------------------------------|------------------------------|
-| GET    | `/search`                     | Buscar variantes activas              | `PRODUCT_VARIANT_LIST`       |
-| GET    | `/inactive`                   | Buscar variantes inactivas            | `PRODUCT_VARIANT_LIST_INACTIVE`|
-| GET    | `/{externalId}`               | Obtener variante por ID               | `PRODUCT_VARIANT_READ`       |
-| POST   | `/`                           | Crear variante                        | `PRODUCT_VARIANT_CREATE`     |
-| PUT    | `/{externalId}`               | Actualizar variante                   | `PRODUCT_VARIANT_UPDATE`     |
-| DELETE | `/{externalId}`               | Dar de baja (soft delete)             | `PRODUCT_VARIANT_DELETE`     |
-| PATCH  | `/{externalId}/activate`      | Reactivar variante                    | `PRODUCT_VARIANT_ACTIVATE`   |
-| POST   | `/stock/entry`                | Registrar ingreso de stock            | `STOCK_ENTRY`                |
-| POST   | `/stock/adjustment`           | Ajustar stock                         | `STOCK_ADJUSTMENT`           |
-| GET    | `/{externalId}/stock`         | Consultar stock disponible            | `STOCK_READ`                 |
-
-### Movimientos de Stock (`/api/stock-movements`)
-
-| Método | Path                              | Descripción                              | Permiso                        |
-|--------|-----------------------------------|------------------------------------------|--------------------------------|
-| GET    | `/variant/{variantId}`            | Movimientos de una variante              | `STOCK_MOVEMENT_LIST_BY_VARIANT`|
-| GET    | `/{externalId}`                   | Detalle de un movimiento                 | `STOCK_MOVEMENT_READ`          |
-
-### Categorías (`/api/categories`)
-
-| Método | Path                      | Descripción                       | Permiso                 |
-|--------|--------------------------|-----------------------------------|-------------------------|
-| GET    | `/`                      | Listar categorías activas         | `CATEGORY_LIST`         |
-| GET    | `/inactive`              | Listar categorías inactivas       | `CATEGORY_LIST_INACTIVE`|
-| GET    | `/{externalId}`          | Obtener categoría por ID          | `CATEGORY_READ`         |
-| POST   | `/`                      | Crear categoría                   | `CATEGORY_CREATE`       |
-| PUT    | `/{externalId}`          | Actualizar categoría              | `CATEGORY_UPDATE`       |
-| DELETE | `/{externalId}`          | Dar de baja (soft delete)         | `CATEGORY_DELETE`       |
-| PATCH  | `/{externalId}/activate` | Reactivar categoría               | `CATEGORY_ACTIVATE`     |
-
-### Marcas (`/api/brands`)
-
-| Método | Path                      | Descripción                       | Permiso             |
-|--------|--------------------------|-----------------------------------|----------------------|
-| GET    | `/`                      | Listar marcas activas             | `BRAND_LIST`         |
-| GET    | `/inactive`              | Listar marcas inactivas           | `BRAND_LIST_INACTIVE`|
-| GET    | `/{externalId}`          | Obtener marca por ID              | `BRAND_READ`         |
-| POST   | `/`                      | Crear marca                       | `BRAND_CREATE`       |
-| PUT    | `/{externalId}`          | Actualizar marca                  | `BRAND_UPDATE`       |
-| DELETE | `/{externalId}`          | Dar de baja (soft delete)         | `BRAND_DELETE`       |
-| PATCH  | `/{externalId}/activate` | Reactivar marca                   | `BRAND_ACTIVATE`     |
-
-### Proveedores (`/api/suppliers`)
-
-| Método | Path                      | Descripción                       | Permiso                |
-|--------|--------------------------|-----------------------------------|-------------------------|
-| GET    | `/`                      | Listar proveedores activos        | `SUPPLIER_LIST`         |
-| GET    | `/inactive`              | Listar proveedores inactivos      | `SUPPLIER_LIST_INACTIVE`|
-| GET    | `/{externalId}`          | Obtener proveedor por ID          | `SUPPLIER_READ`         |
-| POST   | `/`                      | Crear proveedor                   | `SUPPLIER_CREATE`       |
-| PUT    | `/{externalId}`          | Actualizar proveedor              | `SUPPLIER_UPDATE`       |
-| DELETE | `/{externalId}`          | Dar de baja (soft delete)         | `SUPPLIER_DELETE`       |
-| PATCH  | `/{externalId}/activate` | Reactivar proveedor               | `SUPPLIER_ACTIVATE`     |
-
-### Ofertas (`/api/offers`)
-
-| Método | Path                                             | Descripción                       | Permiso                |
-|--------|--------------------------------------------------|-----------------------------------|------------------------|
-| GET    | `/`                                              | Listar ofertas activas            | `OFFER_LIST`           |
-| GET    | `/inactive`                                      | Listar ofertas inactivas          | `OFFER_LIST_INACTIVE`  |
-| GET    | `/{externalId}`                                  | Obtener oferta por ID             | `OFFER_READ`           |
-| POST   | `/`                                              | Crear oferta                      | `OFFER_CREATE`         |
-| POST   | `/{offerExternalId}/products`                    | Agregar producto a oferta         | `OFFER_ADD_PRODUCT`    |
-| DELETE | `/{offerExternalId}/products/{variantExternalId}`| Quitar producto de oferta         | `OFFER_REMOVE_PRODUCT` |
-| PATCH  | `/{externalId}/activate`                         | Activar oferta                    | `OFFER_ACTIVATE`       |
-| PATCH  | `/{externalId}/deactivate`                       | Desactivar oferta                 | `OFFER_DEACTIVATE`     |
-
-### Carrito (`/api/carts`)
-
-| Método | Path                                             | Descripción                       | Permiso                   |
-|--------|--------------------------------------------------|-----------------------------------|---------------------------|
-| POST   | `/`                                              | Crear o actualizar carrito        | `CART_CREATE_OR_UPDATE`   |
-| GET    | `/{userId}`                                      | Ver carrito de un usuario         | `CART_READ`               |
-| PATCH  | `/{userId}/items/{productVariantId}`             | Cambiar cantidad de un ítem       | `CART_UPDATE_ITEM_QUANTITY`|
-| DELETE | `/{userId}`                                      | Vaciar carrito                    | `CART_CLEAR`              |
-| POST   | `/{userId}/checkout`                             | Checkout → crear orden            | `CART_CHECKOUT`           |
-
-> **Checkout:** Acepta parámetros `deliveryType` (`DELIVERY` o `PICKUP`) y opcionalmente `addressId` (requerido para `DELIVERY`).
-
-### Órdenes (`/api/orders`)
-
-| Método | Path                        | Descripción                          | Permiso / Rol                    |
-|--------|-----------------------------|--------------------------------------|----------------------------------|
-| GET    | `/admin`                    | Listar todas las órdenes (admin)     | `ROLE_ADMIN` o `ROLE_EMPLOYEE`   |
-| GET    | `/admin/{externalId}`       | Detalle completo de orden (admin)    | `ROLE_ADMIN` o `ROLE_EMPLOYEE`   |
-| GET    | `/{externalId}`             | Ver orden propia por ID              | `ORDER_READ`                     |
-| GET    | `/user/{userExternalId}`    | Órdenes de un usuario                | `ORDER_READ_BY_USER`             |
-| POST   | `/{externalId}/cancel`      | Cancelar orden                       | `ORDER_CANCEL_OWN`               |
-
-### Direcciones (`/api/addresses`)
-
-| Método | Path                              | Descripción                       | Permiso                 |
-|--------|-----------------------------------|-----------------------------------|-------------------------|
-| GET    | `/`                               | Listar todas las direcciones       | `ADDRESS_LIST`          |
-| GET    | `/user/{userExternalId}`          | Direcciones de un usuario          | `ADDRESS_LIST_BY_USER`  |
-| GET    | `/{externalId}`                   | Obtener dirección por ID           | `ADDRESS_READ`          |
-| POST   | `/`                               | Crear dirección                    | `ADDRESS_CREATE`        |
-| PUT    | `/{externalId}`                   | Actualizar dirección               | `ADDRESS_UPDATE`        |
-| DELETE | `/{externalId}?userExternalId=`   | Eliminar dirección                 | `ADDRESS_DELETE`        |
-
-### Pagos (`/api/payments`)
-
-| Método | Path                    | Descripción                       | Permiso         |
-|--------|------------------------|-----------------------------------|-----------------|
-| POST   | `/pay`                 | Registrar pago de una orden        | `PAYMENT_CREATE`|
-| GET    | `/order/{orderId}`     | Consultar pago por orden           | `PAYMENT_READ`  |
-
-### Notificaciones (`/api/notifications`)
-
-| Método | Path                                          | Descripción                       | Permiso                        |
-|--------|-----------------------------------------------|-----------------------------------|--------------------------------|
-| POST   | `/`                                           | Crear notificación                | `NOTIFICATION_CREATE`          |
-| GET    | `/user/{userId}`                              | Notificaciones de un usuario      | `NOTIFICATION_READ_BY_USER`    |
-| PATCH  | `/{notificationExternalId}/read`              | Marcar como leída                 | `NOTIFICATION_MARK_AS_READ`    |
-| DELETE | `/{notificationExternalId}`                   | Eliminar notificación             | `NOTIFICATION_DELETE`          |
-| PATCH  | `/user/{userId}/read-all`                     | Marcar todas como leídas          | `NOTIFICATION_MARK_ALL_AS_READ`|
+Las pruebas de integración usan una instancia MySQL **independiente** (`127.0.0.1:3316`, esquema `*_test`) y se niegan a conectarse a cualquier otra base. Detalles en [`docs/pruebas-integracion.md`](docs/pruebas-integracion.md).
 
 ---
 
-## Modelo de Datos
+## Autenticación y roles
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        SEGURIDAD                                    │
-│                                                                     │
-│  CredentialsEntity ──1:1──► UserEntity                              │
-│       │                          │                                  │
-│       │ M:N                      │ 1:N                              │
-│       ▼                          ▼                                  │
-│  RoleEntity ──M:N──► PermitEntity    AddressEntity                  │
-│                                                                     │
-├─────────────────────────────────────────────────────────────────────┤
-│                     CATÁLOGO DE PRODUCTOS                           │
-│                                                                     │
-│  Supplier ──┐                                                       │
-│  Category ──┼──► Product ──1:N──► ProductVariant                    │
-│  Brand ─────┘                       │                               │
-│                                     ├── 1:N ──► StockMovement       │
-│                                     ├── N:M ──► OfferProduct ◄── Offer│
-│                                     ├── N:1 ──► CartItem ◄── Cart   │
-│                                     └── N:1 ──► OrderItem ◄── Order │
-│                                                                     │
-├─────────────────────────────────────────────────────────────────────┤
-│                     FLUJO DE COMPRA                                 │
-│                                                                     │
-│  User ──1:1──► Cart ──1:N──► CartItem                               │
-│                          (checkout)                                 │
-│                              ▼                                      │
-│  User ──1:N──► Order ──1:N──► OrderItem                             │
-│                  │                                                  │
-│                  ├── 1:1 ──► Payment                                │
-│                  ├── N:1 ──► Address (nullable, PICKUP)             │
-│                  └── estados: PENDING_PAYMENT → PAID / CANCELLED    │
-│                                                                     │
-│  User ──1:N──► Notification                                         │
-└─────────────────────────────────────────────────────────────────────┘
-```
+1. `POST /api/auth/register` crea un cliente (siempre `ROLE_CUSTOMER`) y devuelve su token.
+2. `POST /api/auth/login` devuelve el JWT. Cinco intentos fallidos en 15 minutos bloquean temporalmente al par usuario+IP.
+3. Se envía como `Authorization: Bearer <token>`. El backend revalida al usuario en cada petición: una cuenta deshabilitada o con permisos cambiados deja de funcionar enseguida.
 
-### Entidades principales
+| Rol | Alcance |
+|---|---|
+| **Visitante** | Catálogo público (`/api/catalog/**`, búsqueda y detalle de productos) |
+| **CUSTOMER** | Carrito, checkout, pedidos propios, pagos, direcciones, perfil |
+| **EMPLOYEE** | Gestión de catálogo, variantes, stock y consulta de pedidos |
+| **ADMIN** | Todo lo anterior más usuarios y pagos |
 
-| Entidad            | Descripción                                        |
-|--------------------|----------------------------------------------------|
-| `UserEntity`       | Datos personales del usuario (nombre, email, etc.) |
-| `CredentialsEntity`| Credenciales de auth, roles y refresh token        |
-| `ProductEntity`    | Artículo del catálogo (Cemento, Arena, etc.)       |
-| `ProductVariantEntity` | Presentación comercial de un producto (Bolsa 25kg, etc.) |
-| `StockMovementEntity`  | Registro de todo cambio de stock               |
-| `CartEntity`       | Carrito persistente por usuario                    |
-| `OrderEntity`      | Compra confirmada con total congelado              |
-| `PaymentEntity`    | Pago asociado a una orden                          |
-| `OfferEntity`      | Promoción con porcentaje de descuento y vigencia   |
-| `NotificationEntity` | Notificación por email/evento                   |
+**Limitaciones conocidas:** cambiar la contraseña no cierra otras sesiones abiertas; el token vive en `localStorage` del navegador; no hay refresh token (al vencer se vuelve a iniciar sesión).
 
 ---
 
-## Reglas de Negocio Clave
+## Endpoints principales
 
-| Regla | Detalle |
-|-------|---------|
-| Stock negativo prohibido | Nunca puede existir stock menor a cero |
-| Compra sin stock prohibida | No se puede comprar más de lo disponible |
-| Emails únicos | No pueden existir dos usuarios con el mismo email |
-| Toda modificación de stock genera un movimiento | Sin excepción, con tipo: `ENTRY`, `SALE`, `CANCELLATION`, `ADJUSTMENT` |
-| Total de orden congelado | El total se calcula al momento de creación y no varía si el precio cambia después |
-| Baja lógica | Los productos, categorías, marcas, proveedores y variantes se desactivan, no se eliminan físicamente |
-| Cancelación devuelve stock | Al cancelar una orden en `PENDING_PAYMENT`, el stock se repone automáticamente |
-| Precio mayorista | Si la cantidad comprada alcanza `wholesaleMinQty`, se aplica el precio mayorista a todas las unidades |
+Detalle con esquemas en Swagger UI (solo desarrollo).
 
----
-
-## Manejo de Errores
-
-La API devuelve respuestas de error estructuradas:
-
-| Código HTTP | Excepción                    | Situación                              |
-|-------------|-----------------------------|----------------------------------------|
-| 400         | `BadRequestException`       | Datos de entrada inválidos             |
-| 401         | *(no autenticado)*          | Token JWT ausente o inválido           |
-| 403         | `UnauthorizedException`     | Sin permisos para la operación         |
-| 404         | `ResourceNotFoundException` | Recurso no encontrado                  |
-| 409         | `BusinessRuleException`     | Violación de regla de negocio general  |
-| 409         | `EmailAlreadyExistsException` | Email duplicado al registrar        |
-| 409         | `StockInsufficientException` | Stock insuficiente para la compra    |
-
-Las validaciones de campos (`@Valid`) devuelven un mapa de errores con los campos y mensajes correspondientes.
+| Dominio | Rutas |
+|---|---|
+| Auth | `POST /api/auth/{register,login,forgot-password,reset-password}` |
+| Usuarios | `GET/POST /api/users`, `GET/PUT /api/users/{id}`, `DELETE /api/users/{id}` (baja lógica), `PATCH /api/users/{id}/activate`, `GET/PUT /api/users/me`, `PUT /api/users/me/password` |
+| Catálogo público | `GET /api/catalog/{categories,brands,suppliers,products}`, `GET /api/catalog/products/{id}/variants` |
+| Productos | `GET /api/products/search`, `GET /api/products/{id}`, `POST /api/products`, `POST /api/products/with-variants`, `PUT/DELETE /api/products/{id}`, `PATCH /api/products/{id}/activate` |
+| Imágenes | `POST/GET /api/products/{id}/images`, `DELETE /{imageId}`, `PATCH /{imageId}/principal` |
+| Variantes y stock | `/api/product-variants/**`, `GET /api/stock-movements/variant/{id}` |
+| Categorías, marcas, proveedores | `/api/categories`, `/api/brands`, `/api/suppliers` (CRUD con baja lógica) |
+| Carrito | `GET/POST/DELETE /api/carts`, `POST /api/carts/items`, `PATCH/DELETE /api/carts/items/{variantId}`, `POST /api/carts/checkout` (header `Idempotency-Key`; `deliveryType`, `addressId`) |
+| Pedidos | `GET /api/orders/user`, `GET /api/orders/user/pending`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel`, `GET /api/orders/admin/**` |
+| Pagos | `POST /api/payments/pay`, `GET /api/payments/order/{orderId}` |
+| Direcciones | `/api/addresses/**` (cada cliente solo ve y modifica las suyas) |
 
 ---
 
-## Estructura del Proyecto
+## Reglas de negocio clave
+
+- Nunca hay stock negativo; toda variación de stock deja un movimiento (`ENTRY`, `SALE`, `CANCELLATION`, `ADJUSTMENT`).
+- El checkout descuenta el stock y crea un pedido `PENDING_PAYMENT` que vence a los **60 minutos**: si no se paga, se cancela y se devuelve el stock una sola vez.
+- Máximo **2 pedidos pendientes** por cliente. Un pedido pagado no se puede cancelar.
+- El pago simulado se **aprueba por defecto**; solo se rechaza con `app.payments.simulation.force-rejection=true` (pruebas).
+- Los datos de las bajas son lógicos: nada se borra físicamente.
+- El último administrador activo no puede deshabilitarse ni perder el rol; nadie modifica su propio rol.
+
+---
+
+## Errores
+
+| HTTP | Situación |
+|---|---|
+| 400 | Datos inválidos, JSON mal formado, parámetro o encabezado faltante |
+| 401 | Token ausente, inválido o vencido |
+| 403 | Sin permiso, o recurso de otro usuario |
+| 404 | Recurso inexistente |
+| 409 | Regla de negocio, duplicado o stock insuficiente |
+| 429 | Demasiados intentos (login o recuperación) |
+| 500 | Error inesperado (mensaje genérico; el detalle va al log) |
+
+---
+
+## Estructura
 
 ```
 src/main/java/com/utn/corralon/
-├── CorralonApplication.java
-├── exception/
-│   ├── GlobalExceptionHandler.java
-│   ├── ResourceNotFoundException.java
-│   ├── BadRequestException.java
-│   ├── BusinessRuleException.java
-│   ├── EmailAlreadyExistsException.java
-│   ├── StockInsufficientException.java
-│   └── UnauthorizedException.java
-└── features/
-    ├── auth/                    # JWT, Spring Security, roles, permisos
-    ├── user/                    # Gestión de usuarios
-    ├── address/                 # Direcciones
-    ├── product/                 # Productos
-    ├── productVariant/          # Variantes + stock
-    ├── stockMovement/           # Movimientos de stock
-    ├── category/                # Categorías
-    ├── brand/                   # Marcas
-    ├── supplier/                # Proveedores
-    ├── offer/                   # Ofertas
-    ├── offer_product/           # Relación oferta-producto
-    ├── cart/                    # Carrito
-    ├── cart_item/               # Ítems del carrito
-    ├── order/                   # Órdenes
-    ├── orderItem/               # Ítems de la orden
-    ├── payment/                 # Pagos
-    └── notifications/           # Notificaciones
-```
-
-Cada feature sigue la estructura:
-
-```
-feature/
-├── controller/      # Endpoints REST
-├── dto/             # Request y Response DTOs
-├── entity/          # Entidades JPA
-├── mapper/          # Mapeos con ModelMapper
-├── repository/      # Repositorios Spring Data
-└── service/         # Interfaz y implementación del servicio
+├── config/            # Web, OpenAPI, ModelMapper, async
+├── exception/         # Excepciones y GlobalExceptionHandler
+├── validation/        # Validadores propios (enteros estrictos, bytes UTF-8)
+└── features/<área>/   # controller, dto, entity, mapper, repository, service
+db/manual/etapa2/      # Scripts SQL de esquema + línea base reconstruida
+docs/                  # Guía final, pruebas de integración, pendientes
+scripts/               # it-db.ps1 (instancia de pruebas), verify-schema.ps1
 ```
 
 ---

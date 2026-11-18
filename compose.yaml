@@ -35,6 +35,8 @@ services:
     ports:
       - "8080:8081"
     environment:
+      # Entorno local: documentacion de la API habilitada. En produccion, usar prod.
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-corralon_db}
