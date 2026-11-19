@@ -16,6 +16,18 @@ public interface IProductService {
     ProductResponseDTO update(UUID externalId,
                               ProductRequestDTO productRequestDTO);
     ProductDeleteResponseDTO delete(UUID externalId);
-    void activate(UUID externalId);
+    /**
+     * Activa un producto.
+     *
+     * @param activateVariants si es true, reactiva tambien sus variantes inactivas
+     * @return cantidad de variantes reactivadas
+     */
+    int activate(UUID externalId, boolean activateVariants);
+
+    /**
+     * Busqueda del catalogo publico: productos activos con al menos una
+     * variante activa, ordenados con los que tienen stock primero.
+     */
+    List<ProductResponseDTO> searchCatalog(String name, UUID supplierId, UUID categoryId, UUID brandId);
     List<ProductResponseDTO> getInactive(String name, UUID supplierId, UUID categoryId, UUID brandId);
 }

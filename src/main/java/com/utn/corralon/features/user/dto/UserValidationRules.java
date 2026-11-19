@@ -13,8 +13,11 @@ public final class UserValidationRules {
     public static final int EMAIL_MAX = 255;
 
     public static final int PASSWORD_MIN = 8;
-    // BCrypt solo usa los primeros 72 bytes de la contrasena.
+    // BCrypt solo admite 72 BYTES. El limite en caracteres evita textos
+    // enormes; el limite en bytes (UTF-8) es el que realmente importa y es
+    // el que se valida con @Utf8MaxBytes.
     public static final int PASSWORD_MAX = 72;
+    public static final int PASSWORD_MAX_BYTES = 72;
 
     // Parte local con letras, digitos, punto y los simbolos habituales; dominio
     // con letras, digitos, punto y guion.

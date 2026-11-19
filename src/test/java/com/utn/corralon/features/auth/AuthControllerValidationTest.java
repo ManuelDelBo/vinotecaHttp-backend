@@ -2,6 +2,7 @@ package com.utn.corralon.features.auth;
 
 import com.utn.corralon.exception.GlobalExceptionHandler;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
+import com.utn.corralon.features.user.service.PasswordService;
 import com.utn.corralon.features.user.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,12 +44,15 @@ class AuthControllerValidationTest {
     @Mock
     private JwtService jwtService;
 
+    @Mock
+    private PasswordService passwordService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new AuthController(authService, userService, jwtService))
+                .standaloneSetup(new AuthController(authService, userService, jwtService, passwordService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -169,7 +173,7 @@ class AuthControllerValidationTest {
     @Test
     void login_whenBodyIsValid_shouldReturnToken() throws Exception {
         CredentialsEntity credentials = CredentialsEntity.builder().username("ana@test.com").build();
-        when(authService.authenticate(any())).thenReturn(credentials);
+        when(authService.authenticate(any(), any())).thenReturn(credentials);
         when(jwtService.generateToken(credentials)).thenReturn("token-de-prueba");
 
         // El login no exige longitud minima: cuentas anteriores pueden tener

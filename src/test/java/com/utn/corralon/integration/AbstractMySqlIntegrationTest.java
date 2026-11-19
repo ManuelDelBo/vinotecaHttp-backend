@@ -18,6 +18,7 @@ import com.utn.corralon.features.supplier.entity.SupplierEntity;
 import com.utn.corralon.features.supplier.repository.SupplierRepository;
 import com.utn.corralon.features.user.entity.UserEntity;
 import com.utn.corralon.features.user.repository.UserRepository;
+import com.utn.corralon.testsupport.IntegrationTestDatabase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -25,8 +26,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.mysql.MySQLContainer;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -38,30 +37,33 @@ import java.util.UUID;
  * Base de los tests de integracion que necesitan un MySQL real (locks de
  * InnoDB, aislamiento REPEATABLE READ).
  *
- * Levanta un MySQL 8.0 descartable con Testcontainers y deja que Hibernate
- * cree el esquema ahi. Nunca se conecta a la base de desarrollo. Si Docker no
- * esta disponible, los tests se saltean.
+ * Usa una instancia MySQL 8.0 EXCLUSIVA para tests (127.0.0.1:3316, esquema
+ * corralon_it_test, usuario corralon_it) y deja que Hibernate cree y borre el
+ * esquema ahi. IntegrationTestDatabase se niega a conectarse al puerto 3306
+ * (MySQL80), al 3307 (desarrollo) o a un esquema que no termine en _test, y
+ * falla con un mensaje claro si la base no esta disponible: los tests nunca
+ * se saltean en silencio. Ver docs/pruebas-integracion.md.
  */
 @SpringBootTest(properties = {
         "spring.docker.compose.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "app.orders.expiration.enabled=false",
+        // Las imagenes de las pruebas no se mezclan con uploads/ del repositorio.
+        "app.upload.dir=target/it-uploads",
         "jwt.secret=integration-test-secret-key-only-for-tests-0123456789-abcdefghij",
         "jwt.expiration=3600000"
 })
-@Testcontainers(disabledWithoutDocker = true)
 public abstract class AbstractMySqlIntegrationTest {
 
-    // Un unico contenedor para toda la corrida: el contexto de Spring se
+    // La base se valida una sola vez por corrida: el contexto de Spring se
     // cachea entre clases y debe seguir apuntando a la misma base.
-    private static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.0");
+    private static final IntegrationTestDatabase.Settings DATABASE = IntegrationTestDatabase.resolve();
 
     @DynamicPropertySource
     static void mysqlProperties(DynamicPropertyRegistry registry) {
-        MYSQL.start();
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("spring.datasource.url", DATABASE::url);
+        registry.add("spring.datasource.username", DATABASE::user);
+        registry.add("spring.datasource.password", DATABASE::password);
     }
 
     // Evita enviar mails reales durante los tests.
@@ -136,6 +138,39 @@ public abstract class AbstractMySqlIntegrationTest {
                     .product(product)
                     .build());
         });
+    }
+
+    /** Agrega otra variante al producto de una variante existente. */
+    protected ProductVariantEntity addVariant(ProductVariantEntity sibling, String attribute,
+                                              String price, int stock, boolean active) {
+        return transaction().execute(status -> {
+            ProductEntity product = productVariantRepository.findById(sibling.getId()).orElseThrow().getProduct();
+
+            return productVariantRepository.save(ProductVariantEntity.builder()
+                    .attribute(attribute)
+                    .price(new BigDecimal(price))
+                    .stock(stock)
+                    .active(active)
+                    .product(product)
+                    .build());
+        });
+    }
+
+    /** Producto de la variante, con categoria, marca y proveedor ya cargados. */
+    protected ProductEntity productOf(ProductVariantEntity variant) {
+        return transaction().execute(status -> {
+            ProductEntity product = productVariantRepository.findById(variant.getId()).orElseThrow().getProduct();
+            product.getName();
+            product.getCategory().getName();
+            product.getBrand().getName();
+            product.getSupplier().getName();
+            return product;
+        });
+    }
+
+    protected ProductVariantEntity reload(ProductVariantEntity variant) {
+        return transaction().execute(status ->
+                productVariantRepository.findById(variant.getId()).orElseThrow());
     }
 
     /** Crea un cliente activo con un carrito que contiene la variante indicada. */

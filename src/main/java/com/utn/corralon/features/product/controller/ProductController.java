@@ -4,7 +4,9 @@ package com.utn.corralon.features.product.controller;
 import com.utn.corralon.features.product.dto.ProductDeleteResponseDTO;
 import com.utn.corralon.features.product.dto.ProductRequestDTO;
 import com.utn.corralon.features.product.dto.ProductResponseDTO;
+import com.utn.corralon.features.product.dto.ProductWithVariantsRequestDTO;
 import com.utn.corralon.features.product.service.IProductService;
+import com.utn.corralon.features.product.service.ProductCreationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -15,6 +17,7 @@ import lombok.AllArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -26,6 +29,7 @@ import java.util.UUID;
 @Tag(name = "Products", description = "Endpoints para la gestion de productos")
 public class ProductController {
     private final IProductService productService;
+    private final ProductCreationService productCreationService;
 
     @GetMapping("/{externalId}")
     @Operation(summary = "Obtener producto por ID", description = "Retorna un producto activo por su externalId")
@@ -50,6 +54,22 @@ public class ProductController {
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(productService.create(productRequestDTO));
+    }
+
+    @PreAuthorize("hasAuthority('PRODUCT_CREATE') and hasAuthority('PRODUCT_VARIANT_CREATE')")
+    @PostMapping("/with-variants")
+    @Operation(summary = "Crear producto con variantes",
+            description = "Crea el producto y sus variantes en una sola transaccion: si algo falla, no se crea nada")
+    @ApiResponse(responseCode = "201", description = "Producto y variantes creados")
+    public ResponseEntity<ProductResponseDTO> createWithVariants(
+            @Valid
+            @RequestBody ProductWithVariantsRequestDTO request,
+            Authentication authentication) {
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(productCreationService.createWithVariants(
+                        request,
+                        authentication != null ? authentication.getName() : null));
     }
 
     @PreAuthorize("hasAuthority('PRODUCT_UPDATE')")
@@ -88,8 +108,10 @@ public class ProductController {
     @Operation(summary = "Activar producto", description = "Activa un producto previamente desactivado")
     @ApiResponse(responseCode = "204", description = "Producto activado")
     public ResponseEntity<Void> activate(
-            @Parameter(description = "ID externo del producto") @PathVariable UUID externalId) {
-        productService.activate(externalId);
+            @Parameter(description = "ID externo del producto") @PathVariable UUID externalId,
+            @Parameter(description = "Reactivar tambien las variantes inactivas del producto")
+            @RequestParam(defaultValue = "false") boolean activateVariants) {
+        productService.activate(externalId, activateVariants);
         return ResponseEntity
                 .status(HttpStatus.NO_CONTENT)
                 .build();

@@ -17,10 +17,12 @@ import com.utn.corralon.features.cart_item.entity.CartItemEntity;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.order.entity.OrderEntity;
 import com.utn.corralon.features.order.enums.DeliveryType;
+import com.utn.corralon.features.order.enums.OrderStatus;
 import com.utn.corralon.features.order.mapper.OrderMapper;
 import com.utn.corralon.features.order.repository.OrderRepository;
 import com.utn.corralon.features.order.service.OrderService;
 import com.utn.corralon.features.order.util.CheckoutCanonicalPayload;
+import com.utn.corralon.features.order.util.OrderExpirationPolicy;
 import com.utn.corralon.features.pricing.service.PricingService;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import com.utn.corralon.features.productVariant.repository.ProductVariantRepository;
@@ -35,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -551,6 +554,14 @@ public class CartServiceImpl implements ICartService {
                     throw new BusinessRuleException("Cart is empty");
                 }
 
+                // Limite de pedidos pendientes. Se controla aca, con el lock
+                // del carrito ya tomado: dos confirmaciones simultaneas del
+                // mismo cliente quedan en fila y la segunda ve el pedido que
+                // creo la primera. Va despues de resolver los reintentos
+                // idempotentes (que devuelven el pedido ya creado y no
+                // generan uno nuevo) y antes de tocar stock.
+                ensurePendingOrderLimitNotReached(user);
+
                 // Bloquear las variantes involucradas en orden deterministico
                 lockVariantsInDeterministicOrder(cart);
 
@@ -573,6 +584,17 @@ public class CartServiceImpl implements ICartService {
             return orderRepository.findByUserAndIdempotencyKey(user, idempotencyKey)
                     .map(order -> resolveExistingOrder(order, requestHash))
                     .orElseThrow(() -> ex);
+        }
+    }
+
+    private void ensurePendingOrderLimitNotReached(UserEntity user) {
+        long pendingOrders = orderRepository.countPayableByUser(
+                user, OrderStatus.PENDING_PAYMENT, LocalDateTime.now());
+
+        if (pendingOrders >= OrderExpirationPolicy.MAX_PENDING_ORDERS) {
+            throw new BusinessRuleException(
+                    "Ya tenés " + pendingOrders + " órdenes pendientes de pago, que es el máximo permitido. "
+                            + "Pagá o cancelá alguna antes de generar una nueva.");
         }
     }
 

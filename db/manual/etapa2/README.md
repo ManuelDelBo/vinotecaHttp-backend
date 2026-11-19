@@ -2,7 +2,34 @@
 
 Estado: **propuesta corregida y auditada estáticamente, NO ejecutada y NO aprobada para ejecución**. Ningún script queda aprobado por el hecho de estar corregido o documentado. La aprobación para ejecutar es explícita, script por script, y es previa a cualquier ejecución.
 
+**Verificado en base descartable el 2026-11-17** (ver [la sección 0](#0-verificación-en-base-descartable-2026-11-17)): con los scripts aplicados, `ddl-auto=validate` pasa con las entidades actuales. Sigue sin ejecutarse nada en la base de desarrollo.
+
 No se modificó ningún archivo Java, YAML ni de configuración. No se cambió `ddl-auto`. No se ejecutó ningún `ALTER`, `UPDATE`, `INSERT`, `DELETE`, `DROP` ni `TRUNCATE` sobre `corralon_db`.
+
+## 0. Verificación en base descartable (2026-11-17)
+
+Los scripts se probaron **únicamente en una base descartable** de la instancia MySQL de pruebas (`127.0.0.1:3316`), con `scripts/verify-schema.ps1`. **No se ejecutó ningún script en la base de desarrollo** (el responsable confirmó que nunca los ejecutó allí) y no se la consultó.
+
+Qué se hizo:
+
+1. Se reconstruyó la línea base: la aplicación tal como era en el commit `743b1da` (2026-11-10, anterior al primer commit que agregó columnas de la etapa 2 a las entidades) generó el esquema en una base vacía y se volcó con `mysqldump --no-data` → [`baseline/V1__baseline_reconstruida.sql`](baseline/V1__baseline_reconstruida.sql). Se le cargaron datos de ejemplo "legados" ([`baseline/V1_seed_datos_legacy.sql`](baseline/V1_seed_datos_legacy.sql)).
+2. **Control negativo:** con `spring.jpa.hibernate.ddl-auto=validate` y las entidades actuales, la línea base **falla** (faltan columnas), como corresponde.
+3. Se aplicaron `V2_00`, `V2_01..V2_05`, `V2_06A..D` y `V2_99` (sin objetos `FALTANTE`).
+4. **Con los scripts, `validate` pasa** con las entidades actuales (`SchemaValidationTest`).
+5. Se probó `V2_90` (rollback, con los bloques opcionales descomentados): tras revertir, `validate` vuelve a fallar; reaplicados los scripts, pasa.
+
+Limitaciones de esta verificación:
+
+- La línea base es una **reconstrucción** a partir del código, no un volcado de la base de desarrollo. Si esa base tiene diferencias propias (columnas agregadas a mano, otros datos), se verán recién al ejecutar `V2_00` (solo lectura) sobre ella, con autorización.
+- `V2_98` (prueba en un clon con `CHECK`) no se ejecutó.
+- Aplicarlos a la base de desarrollo sigue requiriendo **autorización explícita, script por script, y un backup verificado**.
+
+Para repetir la verificación:
+
+```powershell
+.\scripts\it-db.ps1 start
+.\scripts\verify-schema.ps1
+```
 
 Base inspeccionada: `corralon_db`, MySQL `8.0.46`, host `localhost:3307` (contenedor `corralon-mysql:3306`).
 

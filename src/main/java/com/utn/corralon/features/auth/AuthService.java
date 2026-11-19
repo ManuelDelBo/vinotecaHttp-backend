@@ -3,6 +3,7 @@ package com.utn.corralon.features.auth;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
@@ -12,14 +13,36 @@ import org.springframework.stereotype.Service;
 public class AuthService {
     private final CredentialsRepository credentialsRepository;
     private final AuthenticationManager authenticationManager;
+    private final LoginAttemptService loginAttemptService;
 
-    public UserDetails authenticate(AuthRequest input) {
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        input.username(),
-                        input.password()
-                )
-        );
+    /**
+     * Verifica las credenciales aplicando el limite de intentos.
+     *
+     * @param clientAddress direccion desde la que llega el pedido; junto con
+     *                      el usuario identifica a quien se le cuentan los
+     *                      intentos
+     */
+    public UserDetails authenticate(AuthRequest input, String clientAddress) {
+        String attemptKey = loginAttemptService.keyFor(input.username(), clientAddress);
+
+        // Se reserva el intento antes de comprobar la contrasena (lanza 429
+        // si esta bloqueado).
+        loginAttemptService.registerAttempt(attemptKey);
+
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(
+                            input.username(),
+                            input.password()
+                    )
+            );
+        } catch (AuthenticationException e) {
+            loginAttemptService.registerFailure(attemptKey);
+            throw e;
+        }
+
+        loginAttemptService.registerSuccess(attemptKey);
+
         return loadByUsername(input.username());
     }
 

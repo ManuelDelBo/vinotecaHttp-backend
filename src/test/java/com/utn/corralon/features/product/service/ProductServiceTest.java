@@ -11,6 +11,7 @@ import com.utn.corralon.features.product.repository.ProductRepository;
 import com.utn.corralon.features.productVariant.repository.ProductVariantRepository;
 import com.utn.corralon.features.supplier.entity.SupplierEntity;
 import com.utn.corralon.features.supplier.repository.SupplierRepository;
+import com.utn.corralon.features.stockMovement.service.IStockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,6 +50,9 @@ class ProductServiceTest {
     @Mock
     private ProductMapper productMapper;
 
+    @Mock
+    private IStockService stockService;
+
     @InjectMocks
     private ProductService productService;
 
@@ -70,7 +74,7 @@ class ProductServiceTest {
 
         when(productRepository.findByExternalId(externalId)).thenReturn(Optional.of(product));
 
-        productService.activate(externalId);
+        productService.activate(externalId, false);
 
         assertThat(product.isActive()).isTrue();
         verify(productRepository).save(product);
@@ -83,7 +87,7 @@ class ProductServiceTest {
 
         when(productRepository.findByExternalId(externalId)).thenReturn(Optional.of(product));
 
-        assertThatThrownBy(() -> productService.activate(externalId))
+        assertThatThrownBy(() -> productService.activate(externalId, false))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessage("Product is already active.");
 
@@ -98,7 +102,7 @@ class ProductServiceTest {
 
         when(productRepository.findByExternalId(externalId)).thenReturn(Optional.of(product));
 
-        assertThatThrownBy(() -> productService.activate(externalId))
+        assertThatThrownBy(() -> productService.activate(externalId, false))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessage("Cannot activate product with inactive supplier.");
 

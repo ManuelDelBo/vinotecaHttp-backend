@@ -1,0 +1,9 @@
+# Perfil de PRODUCCION (SPRING_PROFILES_ACTIVE=prod).
+# Se suma a application.yaml y solo cambia lo que difiere en produccion.
+
+# La documentacion de la API (Swagger UI y /v3/api-docs) NO se expone en produccion.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

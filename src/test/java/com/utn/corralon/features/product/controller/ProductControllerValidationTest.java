@@ -3,6 +3,7 @@ package com.utn.corralon.features.product.controller;
 import com.utn.corralon.exception.GlobalExceptionHandler;
 import com.utn.corralon.features.product.dto.ProductResponseDTO;
 import com.utn.corralon.features.product.service.IProductService;
+import com.utn.corralon.features.product.service.ProductCreationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,12 +41,15 @@ class ProductControllerValidationTest {
     @Mock
     private IProductService productService;
 
+    @Mock
+    private ProductCreationService productCreationService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new ProductController(productService))
+                .standaloneSetup(new ProductController(productService, productCreationService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }

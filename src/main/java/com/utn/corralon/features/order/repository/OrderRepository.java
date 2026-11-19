@@ -36,6 +36,31 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
     @Query("SELECT o.user.email FROM OrderEntity o WHERE o.externalId = :externalId")
     Optional<String> findOwnerEmailByExternalId(@Param("externalId") UUID externalId);
 
+    // Direccion del pedido solo si sigue existiendo: las direcciones borradas
+    // quedan fuera de toda consulta, asi que devuelve vacio en ese caso.
+    @Query("SELECT a.externalId FROM OrderEntity o JOIN o.address a WHERE o.id = :orderId")
+    Optional<UUID> findActiveAddressExternalIdByOrderId(@Param("orderId") Long orderId);
+
+    // Pedidos del cliente que todavia se pueden pagar: pendientes y con el
+    // plazo vigente. Un pedido vencido que el proceso de vencimiento aun no
+    // cancelo no cuenta.
+    @Query("SELECT o FROM OrderEntity o "
+            + "WHERE o.user = :user "
+            + "AND o.status = :status "
+            + "AND (o.expiresAt IS NULL OR o.expiresAt > :referenceTime) "
+            + "ORDER BY o.createdAt DESC")
+    List<OrderEntity> findPayableByUser(@Param("user") UserEntity user,
+                                        @Param("status") OrderStatus status,
+                                        @Param("referenceTime") LocalDateTime referenceTime);
+
+    @Query("SELECT COUNT(o) FROM OrderEntity o "
+            + "WHERE o.user = :user "
+            + "AND o.status = :status "
+            + "AND (o.expiresAt IS NULL OR o.expiresAt > :referenceTime)")
+    long countPayableByUser(@Param("user") UserEntity user,
+                            @Param("status") OrderStatus status,
+                            @Param("referenceTime") LocalDateTime referenceTime);
+
     @Query("SELECT o.externalId FROM OrderEntity o "
             + "WHERE o.status = :status "
             + "AND o.expiresAt IS NOT NULL "

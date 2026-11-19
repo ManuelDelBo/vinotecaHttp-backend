@@ -1,5 +1,7 @@
 package com.utn.corralon.features.auth;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
@@ -10,6 +12,8 @@ import java.util.List;
 @Configuration
 @RequiredArgsConstructor
 public class SecurityDataInitializer {
+
+    private static final Logger log = LoggerFactory.getLogger(SecurityDataInitializer.class);
     private final PermitRepository permitRepository;
     private final RolesRepository roleRepository;
 
@@ -162,17 +166,8 @@ public class SecurityDataInitializer {
                     )
             );
 
-            System.out.println("Cantidad de permisos: "
-                    + permitRepository.count());
-
-            System.out.println("Roles existentes: "
-                    + roleRepository.count());
-
-            roleRepository.findByRole(Roles.ROLE_ADMIN)
-                    .ifPresent(r -> System.out.println(
-                            "Permisos ADMIN: "
-                                    + r.getPermits().size()
-                    ));
+            log.info("Seguridad inicializada: {} permisos, {} roles",
+                    permitRepository.count(), roleRepository.count());
         };
     }
 

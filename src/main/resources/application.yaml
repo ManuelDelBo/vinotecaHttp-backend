@@ -55,7 +55,13 @@ jwt:
 
 server:
   port: 8081
+  # Detras de un proxy inverso, poner FORWARD_HEADERS_STRATEGY=framework para que
+  # la IP del cliente (limite de intentos) sea la real y no la del proxy.
+  # Por defecto "none": sin proxy confiable, X-Forwarded-For se ignora y no se puede falsificar.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
 
+# Documentacion de la API (Swagger UI / OpenAPI): habilitada por defecto para
+# desarrollo local; el perfil "prod" (application-prod.yaml) la desactiva.
 springdoc:
   swagger-ui:
     path: /swagger-ui.html

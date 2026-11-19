@@ -34,10 +34,25 @@ public class ProductResponseDTO{
     private List<ProductImageResponseDTO> images;
 
     /**
-     * Precio de la variante activa y con stock disponible más económica.
-     * Es null cuando el producto no tiene variantes disponibles para la venta.
+     * Precio de la variante activa más económica entre las que tienen stock.
+     * Si ninguna tiene stock, el de la variante activa más económica (el
+     * producto se muestra como "Sin stock" pero con su precio). Es null solo
+     * cuando el producto no tiene variantes activas.
      */
     private BigDecimal minPrice;
+
+    /** true si el producto tiene al menos una variante activa. */
+    private Boolean hasActiveVariants;
+
+    /**
+     * Unidades disponibles sumando todas las variantes activas. Las unidades
+     * de pedidos pendientes de pago ya están descontadas: vuelven a contarse
+     * si el pedido se cancela o vence.
+     */
+    private Integer availableStock;
+
+    /** true si availableStock es mayor a cero. */
+    private Boolean available;
 
 }
 

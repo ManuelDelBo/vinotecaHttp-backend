@@ -51,14 +51,9 @@ public class CredentialsEntity implements UserDetails {
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
 
-        System.out.println("ROLES: " + roles);
-
         Set<GrantedAuthority> authorities = new HashSet<>();
 
         roles.forEach(role -> {
-
-            System.out.println("ROL: " + role.getRole());
-            System.out.println("PERMISOS: " + role.getPermits());
 
             authorities.add(
                     new SimpleGrantedAuthority(
@@ -74,8 +69,6 @@ public class CredentialsEntity implements UserDetails {
                     )
             );
         });
-
-        System.out.println("AUTHORITIES FINALES: " + authorities);
 
         return authorities;
     }
