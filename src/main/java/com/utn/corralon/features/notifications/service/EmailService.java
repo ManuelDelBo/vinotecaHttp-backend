@@ -46,6 +46,18 @@ public class EmailService {
         deliver("contrasena-cambiada", to, () -> renderer.passwordChanged(name, LocalDateTime.now()));
     }
 
+    /** Verificacion del correo al registrarse (hace tambien de bienvenida). No se registra el enlace. */
+    @Async("emailTaskExecutor")
+    public void sendEmailVerificationEmail(String to, String name, String verificationLink) {
+        deliver("verificacion-correo", to, () -> renderer.emailVerification(name, verificationLink));
+    }
+
+    /** Confirmacion de un cambio de correo: va a la direccion nueva. No se registra el enlace. */
+    @Async("emailTaskExecutor")
+    public void sendEmailChangeConfirmationEmail(String to, String name, String confirmationLink) {
+        deliver("cambio-correo", to, () -> renderer.emailChangeConfirmation(name, to, confirmationLink));
+    }
+
     /** Pedido recibido: el pedido se creo y queda pendiente de pago. */
     @Async("emailTaskExecutor")
     public void sendOrderCreatedEmail(String to, String name, OrderResponseDTO order) {

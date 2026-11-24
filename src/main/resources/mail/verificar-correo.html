@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{_layout :: shell(${subject}, ${preheader}, ~{::#content})}">
+<body>
+<div id="content">
+<h1 class="h1 txt" style="margin:0 0 16px 0;font-family:Georgia, 'Times New Roman', serif;font-size:28px;font-weight:500;letter-spacing:-0.8px;line-height:1.2;color:#282127;">Confirmá tu dirección de correo</h1>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">¡Hola <span th:text="${name}">Ana</span>! Gracias por registrarte en <strong><span th:text="${brand + ' ' + brandSuffix}">Vinoteca HTTP</span></strong>. Para activar tu cuenta, confirmá que esta dirección de correo es tuya.</p>
+<div th:replace="~{_layout :: button(${verifyUrl}, 'Confirmar mi dirección de correo')}"></div>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;font-size:14px;">El enlace vence en <strong><span th:text="${validityHours}">24</span> horas</strong> y solo se puede usar una vez.</p>
+<p class="muted" style="margin:0 0 12px 0;font-size:13px;color:#71666c;">Si no creaste esta cuenta, ignorá este correo: no se activará.</p>
+</div>
+</body>
+</html>

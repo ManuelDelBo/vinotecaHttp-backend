@@ -7,6 +7,7 @@ import com.utn.corralon.features.auth.CredentialsEntity;
 import com.utn.corralon.features.auth.CredentialsRepository;
 import com.utn.corralon.features.auth.LoginAttemptService;
 import com.utn.corralon.features.auth.PasswordResetTokenService;
+import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
 import com.utn.corralon.features.notifications.service.IEmailService;
 import com.utn.corralon.features.user.dto.ChangePasswordDTO;
 import com.utn.corralon.features.user.entity.UserEntity;
@@ -41,6 +42,7 @@ public class PasswordService {
     private final PasswordResetTokenService tokenService;
     private final LoginAttemptService attemptService;
     private final IEmailService emailService;
+    private final EmailVerificationService emailVerificationService;
 
     // Direccion del frontend, para armar el enlace del correo.
     @Value("${app.frontend-url:http://localhost:4200}")
@@ -69,9 +71,14 @@ public class PasswordService {
      * casos. Lo unico que puede fallar es el limite de intentos, que depende
      * solo de lo que envio el cliente.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public void requestReset(String email, String clientAddress) {
         attemptService.registerAttempt("password-reset|" + attemptService.keyFor(email, clientAddress));
+
+        // Cuenta pendiente de verificar su correo: no puede recuperar la contrasena todavia. En lugar
+        // del enlace de recuperacion se le envia el de verificacion (con el tope por hora de la
+        // cuenta). Si no existe o ya esta verificada, no pasa nada que se pueda distinguir.
+        emailVerificationService.resendIfPending(email == null ? null : email.trim());
 
         // PENDIENTE (etapa de notificaciones): enviar el enlace por correo.
         // Hasta que el modulo de correo este implementado y probado, el
@@ -131,6 +138,8 @@ public class PasswordService {
 
         return userRepository.findByEmail(email)
                 .filter(user -> Boolean.TRUE.equals(user.getActive()))
+                // Una cuenta pendiente de verificar su correo no cambia ni recupera la contrasena.
+                .filter(user -> user.getEmailVerifiedAt() != null)
                 .flatMap(user -> credentialsRepository.findByUsername(user.getEmail())
                         .filter(CredentialsEntity::isEnabled)
                         .map(credentials -> new Account(user, credentials)));

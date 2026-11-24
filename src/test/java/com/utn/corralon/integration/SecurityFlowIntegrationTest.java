@@ -299,10 +299,13 @@ class SecurityFlowIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
 
+        // El registro deja la cuenta pendiente (sin token): se verifica el correo y se inicia sesion.
+        markEmailVerified(email);
+
         return new Account(
                 email,
                 UUID.fromString(JsonPath.read(body, "$.externalId")),
-                JsonPath.read(body, "$.token"));
+                login(email, PASSWORD));
     }
 
     private UserResponseDTO createStaff(String email, Roles role) {

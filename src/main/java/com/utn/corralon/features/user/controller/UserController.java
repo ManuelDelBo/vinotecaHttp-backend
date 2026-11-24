@@ -1,5 +1,6 @@
 package com.utn.corralon.features.user.controller;
 
+import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
 import com.utn.corralon.features.user.dto.ChangePasswordDTO;
 import com.utn.corralon.features.user.dto.UserProfileUpdateDTO;
 import com.utn.corralon.features.user.dto.UserUpdateDTO;
@@ -30,6 +31,7 @@ import java.util.UUID;
 public class UserController {
     private final IUserService userService;
     private final PasswordService passwordService;
+    private final EmailVerificationService emailVerificationService;
 
     @PostMapping
     @PreAuthorize("hasAuthority('USER_CREATE')")
@@ -84,6 +86,20 @@ public class UserController {
             Authentication authentication,
             @RequestBody @Valid ChangePasswordDTO dto) {
         passwordService.changePassword(authentication.getName(), dto);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/me/email-verification")
+    @Operation(summary = "Reenviar la confirmacion de un cambio de correo",
+            description = "Reenvia el enlace a la direccion nueva pendiente de confirmar. Limites: 60 segundos "
+                    + "entre envios y 5 por hora")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Enlace reenviado"),
+            @ApiResponse(responseCode = "409", description = "No hay un cambio de correo pendiente"),
+            @ApiResponse(responseCode = "429", description = "Demasiados pedidos")
+    })
+    public ResponseEntity<Void> resendEmailChange(Authentication authentication) {
+        emailVerificationService.resendEmailChange(authentication.getName());
         return ResponseEntity.noContent().build();
     }
 

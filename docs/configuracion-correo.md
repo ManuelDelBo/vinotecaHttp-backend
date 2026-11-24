@@ -117,7 +117,10 @@ Todos están en español y salen **después de confirmar la transacción** (secc
 
 | Evento | Correo | Quién lo dispara |
 |---|---|---|
-| Registro de un cliente o alta de usuario por un administrador | Bienvenida | `UserService` |
+| Registro público de un cliente | **Verificación de correo** (hace también de bienvenida; no se envía otra) | `UserService.register` |
+| Cambio de correo de un cliente | **Confirmación del correo nuevo** (va a la dirección nueva) | `UserService.updateProfile` / `update` |
+| Pedido de reenvío o recuperación de una cuenta pendiente | Verificación de correo | `EmailVerificationService` |
+| Alta de un usuario por un administrador | Bienvenida | `UserService.create` |
 | Cambio de contraseña (propia o por reseteo administrativo) | Contraseña cambiada | `UserService`, `PasswordService` |
 | Checkout: el pedido se crea (queda `PENDING_PAYMENT`) | **Pedido recibido**, con fecha límite de pago | `OrderService.createFromCart` |
 | El pago se acredita (`PAID`, solo en `PaymentService`) | **Compra confirmada** | `PaymentService.pay` |
@@ -200,8 +203,8 @@ Nada de esto usa Docker ni red externa, salvo la prueba manual de Brevo, que no 
 
 Quedan fuera de esta tarea, por decisión del proyecto:
 
+- **Frontend de la verificación de correo** (ver [`verificacion-correo.md`](verificacion-correo.md)).
 - **Recuperación de contraseña por correo.** El pedido ya se valida y limita, pero no envía el enlace: falta agregar el correo y activar el enlace del frontend (`PASSWORD_RECOVERY_ENABLED`). Ver [`pendientes-notificaciones.md`](pendientes-notificaciones.md).
-- **Verificación de correo en el registro**, que necesita un cambio de base de datos.
 - **Ofertas:** definir a qué usuarios, cuándo y bajo qué condiciones se envían los avisos; después, habilitar `MAIL_PROMOTIONS_ENABLED`.
 - **Dominio propio** con SPF, DKIM y DMARC (sección 5).
 - Reintentos o cola persistente de envíos (hoy, un fallo se registra y se pierde).

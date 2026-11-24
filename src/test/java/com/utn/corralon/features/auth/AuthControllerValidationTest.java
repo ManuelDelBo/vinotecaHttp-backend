@@ -2,6 +2,7 @@ package com.utn.corralon.features.auth;
 
 import com.utn.corralon.exception.GlobalExceptionHandler;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
+import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
 import com.utn.corralon.features.user.service.PasswordService;
 import com.utn.corralon.features.user.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,12 +48,15 @@ class AuthControllerValidationTest {
     @Mock
     private PasswordService passwordService;
 
+    @Mock
+    private EmailVerificationService emailVerificationService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new AuthController(authService, userService, jwtService, passwordService))
+                .standaloneSetup(new AuthController(authService, userService, jwtService, passwordService, emailVerificationService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -75,7 +79,7 @@ class AuthControllerValidationTest {
     }
 
     @Test
-    void register_shouldReturnTheUserDataAndASessionToken() throws Exception {
+    void register_shouldReturnThePendingAccountWithoutAnyToken() throws Exception {
         UserResponseDTO created = UserResponseDTO.builder()
                 .email("ana@test.com")
                 .name("Ana")
@@ -83,11 +87,8 @@ class AuthControllerValidationTest {
                 .roles(java.util.List.of(Roles.ROLE_CUSTOMER))
                 .active(true)
                 .build();
-        CredentialsEntity credentials = CredentialsEntity.builder().username("ana@test.com").build();
 
         when(userService.register(any())).thenReturn(created);
-        when(authService.loadByUsername("ana@test.com")).thenReturn(credentials);
-        when(jwtService.generateToken(credentials)).thenReturn("token-de-registro");
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -96,7 +97,11 @@ class AuthControllerValidationTest {
                 .andExpect(jsonPath("$.email").value("ana@test.com"))
                 .andExpect(jsonPath("$.name").value("Ana"))
                 .andExpect(jsonPath("$.roles[0]").value("ROLE_CUSTOMER"))
-                .andExpect(jsonPath("$.token").value("token-de-registro"));
+                .andExpect(jsonPath("$.emailVerificationRequired").value(true))
+                // La cuenta esta pendiente de verificacion: nunca se entrega un token.
+                .andExpect(jsonPath("$.token").doesNotExist());
+
+        verifyNoInteractions(jwtService);
     }
 
     @Test

@@ -38,6 +38,16 @@ public class AfterCommitEmailService implements IEmailService {
     }
 
     @Override
+    public void sendEmailVerificationEmail(String to, String name, String verificationLink) {
+        afterCommit(() -> delegate.sendEmailVerificationEmail(to, name, verificationLink));
+    }
+
+    @Override
+    public void sendEmailChangeConfirmationEmail(String to, String name, String confirmationLink) {
+        afterCommit(() -> delegate.sendEmailChangeConfirmationEmail(to, name, confirmationLink));
+    }
+
+    @Override
     public void sendOrderCreatedEmail(String to, String name, OrderResponseDTO order) {
         afterCommit(() -> delegate.sendOrderCreatedEmail(to, name, order));
     }

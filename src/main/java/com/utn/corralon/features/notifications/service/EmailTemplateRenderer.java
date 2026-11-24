@@ -76,6 +76,27 @@ public class EmailTemplateRenderer {
                 "Te avisamos que tu contraseña se modificó.", ctx);
     }
 
+    /** Verificacion del registro: el correo hace tambien de bienvenida. */
+    public RenderedEmail emailVerification(String name, String verificationLink) {
+        Context ctx = base(name);
+        ctx.setVariable("verifyUrl", verificationLink);
+        ctx.setVariable("validityHours", 24);
+
+        return render("verificar-correo", "Confirmá tu dirección de correo en " + brand(),
+                "Un último paso para activar tu cuenta.", ctx);
+    }
+
+    /** Confirmacion de un cambio de direccion: se envia a la direccion nueva. */
+    public RenderedEmail emailChangeConfirmation(String name, String newEmail, String confirmationLink) {
+        Context ctx = base(name);
+        ctx.setVariable("confirmUrl", confirmationLink);
+        ctx.setVariable("newEmail", newEmail);
+        ctx.setVariable("validityHours", 24);
+
+        return render("confirmar-cambio-correo", "Confirmá tu nuevo correo en " + brand(),
+                "Confirmá la nueva dirección de tu cuenta.", ctx);
+    }
+
     public RenderedEmail orderReceived(String name, OrderResponseDTO order) {
         Context ctx = base(name);
         OrderView view = view(order);

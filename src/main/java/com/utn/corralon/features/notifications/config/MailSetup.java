@@ -56,6 +56,7 @@ public class MailSetup {
         boolean production = environment.acceptsProfiles(Profiles.of("prod"));
 
         validate(host, hasUsername, password, production);
+        validateFrontendUrl(production, text("app.frontend-url"));
 
         boolean auth = properties.authenticationEnabled(hasUsername);
         boolean startTls = properties.startTlsEnabled(hasUsername);
@@ -99,6 +100,19 @@ public class MailSetup {
         if (production && hasUsername && !properties.authenticationEnabled(true)) {
             throw invalid("en produccion hay usuario SMTP pero la autenticacion esta desactivada "
                     + "(quitar MAIL_AUTH=false).");
+        }
+    }
+
+    /**
+     * Los enlaces de los correos (verificacion, cambio de correo, pedidos) apuntan al frontend. En
+     * produccion no pueden apuntar a localhost.
+     */
+    void validateFrontendUrl(boolean production, String frontendUrl) {
+        String url = frontendUrl == null || frontendUrl.isBlank() ? "http://localhost:4200" : frontendUrl;
+
+        if (production && url.matches("(?i)^https?://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d+)?(/.*)?$")) {
+            throw invalid("en produccion APP_FRONTEND_URL no puede apuntar a localhost (" + url
+                    + "): los enlaces de los correos no funcionarian.");
         }
     }
 

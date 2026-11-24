@@ -96,6 +96,8 @@ V2_00 (solo lectura) → backup verificado → V2_01..V2_05 → V2_06A..D (opcio
 
 Estado de la verificación (2026-11-17): los scripts se probaron **solo en una base descartable** — línea base reconstruida de las entidades previas a la etapa 2, con datos de ejemplo — y con ellos `ddl-auto=validate` pasa con las entidades actuales; sin ellos, falla. También se probó el rollback `V2_90`. **Ningún script se ejecutó nunca en la base de desarrollo**, y hacerlo requiere autorización explícita y un backup previo.
 
+**Etapa 3 (verificación de correo):** `db/manual/etapa3` (`V3_01`, `V3_99`, rollback `V3_90`) se aplica **después** de la etapa 2 y marca como verificados a los usuarios existentes. Se verificó solo en la base descartable; no se aplicó en la de desarrollo. Detalle y orden de despliegue: [`verificacion-correo.md`](verificacion-correo.md) y [`../db/manual/etapa3/README.md`](../db/manual/etapa3/README.md).
+
 Repetir la verificación cuando se cambien las entidades o los scripts:
 
 ```powershell
@@ -181,7 +183,8 @@ npx ng build                    # compila y valida; avisa si el bundle supera el
 
 Pendiente por decisión del proyecto (ver [`pendientes-notificaciones.md`](pendientes-notificaciones.md)):
 
-- Recuperación de contraseña por email, verificación de correo en el registro y notificaciones. (El servicio de correo y su envío posterior al commit ya están implementados.)
+- Recuperación de contraseña por email y notificaciones. (El servicio de correo, su envío posterior al commit y la verificación de correo del backend ya están implementados.)
+- **Frontend de la verificación de correo** (pantalla «revisá tu correo», página `/verify-email`, login con `EMAIL_NOT_VERIFIED`, perfil): pendiente. Ver [`verificacion-correo.md`](verificacion-correo.md#pendiente-en-angular).
 - Ofertas, precios promocionales y pasarelas de pago reales.
 - Paginación de listados, menú de Pagos en gestión, límite de reintentos de pago.
 

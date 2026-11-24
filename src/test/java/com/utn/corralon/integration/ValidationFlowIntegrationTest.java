@@ -55,7 +55,7 @@ class ValidationFlowIntegrationTest extends AbstractMySqlIntegrationTest {
     // ---------- VAL-02 ----------
 
     @Test
-    void register_alwaysCreatesACustomer_andTheNewAccountCanLogIn() throws Exception {
+    void register_alwaysCreatesACustomer_andTheAccountCanLogInOnceVerified() throws Exception {
         // Email con punto antes de la arroba: antes lo rechazaba la entidad con un 500.
         String email = "ana.lopez-" + shortId() + "@test.com";
 
@@ -73,10 +73,23 @@ class ValidationFlowIntegrationTest extends AbstractMySqlIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.email").value(email))
                 .andExpect(jsonPath("$.roles[0]").value("ROLE_CUSTOMER"))
-                // AUT-01: el registro entrega el token de sesion.
-                .andExpect(jsonPath("$.token").isNotEmpty());
+                // La cuenta queda pendiente de verificar su correo: el registro no entrega token.
+                .andExpect(jsonPath("$.token").doesNotExist());
 
         assertThat(rolesOf(email)).containsExactly(Roles.ROLE_CUSTOMER);
+
+        // Pendiente: todavia no puede iniciar sesion.
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson(email, PASSWORD)))
+                .andExpect(status().isForbidden());
+
+        // Verificado el correo (la verificacion real se prueba en EmailVerificationIntegrationTest), ingresa.
+        transaction().executeWithoutResult(status -> {
+            var user = userRepository.findByEmail(email).orElseThrow();
+            user.setEmailVerifiedAt(java.time.LocalDateTime.now());
+            userRepository.save(user);
+        });
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

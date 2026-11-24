@@ -1,0 +1,12 @@
+Confirmá tu nuevo correo
+
+Hola [(${name})], pediste cambiar el correo de tu cuenta a [(${newEmail})].
+
+Mientras no lo confirmes, tu cuenta sigue funcionando con tu correo actual.
+
+Confirmar mi nueva dirección de correo:
+[(${confirmUrl})]
+
+El enlace vence en [(${validityHours})] horas y solo se puede usar una vez.
+
+Si no fuiste vos, ignorá este correo: tu cuenta no va a cambiar.

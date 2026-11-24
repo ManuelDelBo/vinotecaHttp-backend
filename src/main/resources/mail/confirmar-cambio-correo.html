@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{_layout :: shell(${subject}, ${preheader}, ~{::#content})}">
+<body>
+<div id="content">
+<h1 class="h1 txt" style="margin:0 0 16px 0;font-family:Georgia, 'Times New Roman', serif;font-size:28px;font-weight:500;letter-spacing:-0.8px;line-height:1.2;color:#282127;">Confirmá tu nuevo correo</h1>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Hola <span th:text="${name}">Ana</span>, pediste cambiar el correo de tu cuenta a <strong th:text="${newEmail}">nuevo@correo.com</strong>.</p>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Mientras no lo confirmes, tu cuenta sigue funcionando con tu correo actual.</p>
+<div th:replace="~{_layout :: button(${confirmUrl}, 'Confirmar mi nueva dirección de correo')}"></div>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;font-size:14px;">El enlace vence en <strong><span th:text="${validityHours}">24</span> horas</strong> y solo se puede usar una vez.</p>
+<p class="muted" style="margin:0 0 12px 0;font-size:13px;color:#71666c;">Si no fuiste vos, ignorá este correo: tu cuenta no va a cambiar.</p>
+</div>
+</body>
+</html>

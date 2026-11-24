@@ -312,4 +312,25 @@ class EmailServiceSmtpTest {
         assertThat(setup.getBindAddress()).isIn("127.0.0.1", "localhost");
         assertThat(setup.getPort()).isGreaterThan(1024);
     }
+
+    @Test
+    void theVerificationEmail_arrivesWithTheConfirmButton_andTheLinkNeverReachesTheLogs() throws Exception {
+        EmailService service = serviceWith(properties(true, false), sender(port(), null, null), true);
+        String link = "http://localhost:4200/verify-email?token=TOKEN-SECRETO-123";
+
+        service.sendEmailVerificationEmail("cliente@test.com", "Ana", link);
+        service.sendEmailChangeConfirmationEmail("nuevo@test.com", "Ana", link);
+
+        MimeMessage[] received = GREEN_MAIL.getReceivedMessages();
+        assertThat(received).hasSize(2);
+        assertThat(received[0].getSubject()).isEqualTo("Confirmá tu dirección de correo en Vinoteca HTTP");
+        assertThat(bodyOf(received[0], "text/html")).contains("Confirmar mi dirección de correo").contains(link);
+        assertThat(bodyOf(received[0], "text/plain")).contains(link);
+        assertThat(received[1].getSubject()).isEqualTo("Confirmá tu nuevo correo en Vinoteca HTTP");
+        assertThat(received[1].getAllRecipients()[0].toString()).isEqualTo("nuevo@test.com");
+
+        String everything = String.join(" | ", logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).contains("tipo=verificacion-correo").contains("tipo=cambio-correo")
+                .doesNotContain("TOKEN-SECRETO-123").doesNotContain("verify-email");
+    }
 }

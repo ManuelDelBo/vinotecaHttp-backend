@@ -20,8 +20,10 @@ public interface CredentialsRepository extends JpaRepository<CredentialsEntity, 
      * peticion autenticada.
      */
     @Query("""
-            SELECT c.enabled AS enabled, r.role AS role, p.permit AS permit
+            SELECT c.enabled AS enabled, r.role AS role, p.permit AS permit,
+                   u.id AS userId, u.emailVerifiedAt AS emailVerifiedAt
             FROM CredentialsEntity c
+            LEFT JOIN c.usuario u
             LEFT JOIN c.roles r
             LEFT JOIN r.permits p
             WHERE c.username = :username
@@ -34,6 +36,12 @@ public interface CredentialsRepository extends JpaRepository<CredentialsEntity, 
         Roles getRole();
 
         Permits getPermit();
+
+        /** Id del usuario asociado; nulo en una credencial sin usuario (cuenta de sistema). */
+        Long getUserId();
+
+        /** Fecha de verificacion del correo; nula = cuenta pendiente. */
+        java.time.LocalDateTime getEmailVerifiedAt();
     }
 
     /**

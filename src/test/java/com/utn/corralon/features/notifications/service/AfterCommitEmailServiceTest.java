@@ -119,4 +119,25 @@ class AfterCommitEmailServiceTest {
 
         verify(delegate).sendNewPromotionEmail("ana@test.com", "Ana", null);
     }
+
+    @Test
+    void verificationEmails_areAlsoDeferredUntilTheCommit_andNeverSentOnRollback() {
+        transaction.executeWithoutResult(status -> {
+            service.sendEmailVerificationEmail("ana@test.com", "Ana", "http://localhost:4200/verify-email?token=t");
+            service.sendEmailChangeConfirmationEmail("nuevo@test.com", "Ana", "http://localhost:4200/verify-email?token=u");
+            verifyNoInteractions(delegate);
+        });
+
+        verify(delegate).sendEmailVerificationEmail("ana@test.com", "Ana", "http://localhost:4200/verify-email?token=t");
+        verify(delegate).sendEmailChangeConfirmationEmail("nuevo@test.com", "Ana", "http://localhost:4200/verify-email?token=u");
+
+        org.mockito.Mockito.clearInvocations(delegate);
+
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            service.sendEmailVerificationEmail("otra@test.com", "Ana", "http://localhost:4200/verify-email?token=v");
+            throw new IllegalStateException("el registro fallo");
+        })).isInstanceOf(IllegalStateException.class);
+
+        verifyNoInteractions(delegate);
+    }
 }

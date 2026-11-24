@@ -8,9 +8,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -40,19 +42,35 @@ public abstract class AbstractHttpIntegrationTest extends AbstractMySqlIntegrati
                 .build();
     }
 
-    /** Registra un cliente por la API publica y devuelve el token que entrega el registro. */
+    /**
+     * Registra un cliente por la API publica, VERIFICA su correo directamente en la base (la
+     * verificacion real se prueba en EmailVerificationIntegrationTest) e inicia sesion. Devuelve
+     * el token de sesion.
+     */
     protected String registerCustomer(String email) throws Exception {
-        String body = mockMvc.perform(post("/api/auth/register")
+        registerPendingCustomer(email);
+        markEmailVerified(email);
+
+        return login(email, PASSWORD);
+    }
+
+    /** Registra un cliente por la API publica; queda PENDIENTE de verificar su correo (sin sesion). */
+    protected ResultActions registerPendingCustomer(String email) throws Exception {
+        return mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Ana", "lastName": "Lopez", "email": "%s", "password": "%s"}
                                 """.formatted(email, PASSWORD)))
-                .andExpect(status().isCreated())
-                .andReturn()
-                .getResponse()
-                .getContentAsString();
+                .andExpect(status().isCreated());
+    }
 
-        return JsonPath.read(body, "$.token");
+    /** Marca como verificado el correo de un usuario, sin pasar por el enlace. */
+    protected void markEmailVerified(String email) {
+        transaction().executeWithoutResult(status -> {
+            var user = userRepository.findByEmail(email).orElseThrow();
+            user.setEmailVerifiedAt(LocalDateTime.now());
+            userRepository.save(user);
+        });
     }
 
     protected String registerCustomer() throws Exception {

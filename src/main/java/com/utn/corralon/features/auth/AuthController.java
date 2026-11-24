@@ -1,5 +1,8 @@
 package com.utn.corralon.features.auth;
 
+import com.utn.corralon.features.emailVerification.dto.ResendVerificationRequestDTO;
+import com.utn.corralon.features.emailVerification.dto.VerifyEmailRequestDTO;
+import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
 import com.utn.corralon.features.user.service.PasswordService;
 import com.utn.corralon.features.user.service.UserService;
@@ -21,6 +24,11 @@ public class AuthController {
     private final UserService userService;
     private final JwtService jwtService;
     private final PasswordService passwordService;
+    private final EmailVerificationService emailVerificationService;
+
+    // Misma respuesta exista o no la cuenta pendiente: no revela que emails estan registrados.
+    static final String VERIFICATION_RESENT =
+            "Si el correo corresponde a una cuenta pendiente de verificación, te enviamos un nuevo enlace.";
 
     // Misma respuesta exista o no la cuenta: no revela que emails estan registrados.
     static final String RESET_REQUESTED =
@@ -63,18 +71,46 @@ public class AuthController {
 
     @PostMapping("/register")
     @Operation(summary = "Registrar usuario",
-            description = "Crea una cuenta de cliente y retorna sus datos junto con un token JWT para iniciar la sesion")
+            description = "Crea una cuenta de cliente PENDIENTE de verificacion y envia un enlace a su correo. "
+                    + "No inicia sesion ni entrega token: la cuenta se activa al verificar el correo. "
+                    + "Si el correo pertenece a una cuenta que nunca se verifico, esa cuenta se reemplaza. "
+                    + "Limites: 10 registros por IP por hora y, por correo, 60 segundos entre registros y 5 por hora")
     public ResponseEntity<RegisterResponseDTO> registerUser(
-            @Valid @RequestBody RegisterRequestDTO registerRequestDTO) {
+            @Valid @RequestBody RegisterRequestDTO registerRequestDTO,
+            HttpServletRequest request) {
+        // Antes de tocar la cuenta: cada registro puede enviar un correo a un tercero.
+        emailVerificationService.checkRegistrationAllowed(
+                registerRequestDTO.getEmail(), request.getRemoteAddr());
+
         UserResponseDTO user = userService.register(registerRequestDTO);
 
-        // Mismo token que emite el login, para la cuenta recien creada.
-        String token = jwtService.generateToken(authService.loadByUsername(user.getEmail()));
+        return new ResponseEntity<>(RegisterResponseDTO.of(user), HttpStatus.CREATED);
+    }
 
-        return new ResponseEntity<>(
-                RegisterResponseDTO.of(user, token),
-                HttpStatus.CREATED
-        );
+    @PostMapping("/verify-email")
+    @Operation(summary = "Verificar correo",
+            description = "Valida el token recibido por correo (un solo uso, 24 horas). Si es valido, "
+                    + "verifica el correo, activa la cuenta y devuelve el token de sesion")
+    public ResponseEntity<AuthResponse> verifyEmail(
+            @Valid @RequestBody VerifyEmailRequestDTO verifyRequest,
+            HttpServletRequest request) {
+        String username = emailVerificationService.verify(verifyRequest.getToken(), request.getRemoteAddr());
+
+        // La verificacion demostro que controla el correo: inicia la sesion.
+        String token = jwtService.generateToken(authService.loadByUsername(username));
+
+        return ResponseEntity.ok(new AuthResponse(token));
+    }
+
+    @PostMapping("/resend-verification")
+    @Operation(summary = "Reenviar el enlace de verificacion",
+            description = "Reenvia el enlace si el correo corresponde a una cuenta pendiente. La respuesta es "
+                    + "siempre la misma. Limites: 60 segundos entre envios y 5 por hora")
+    public ResponseEntity<String> resendVerification(
+            @Valid @RequestBody ResendVerificationRequestDTO resendRequest,
+            HttpServletRequest request) {
+        emailVerificationService.resendVerification(resendRequest.getEmail(), request.getRemoteAddr());
+        return ResponseEntity.ok(VERIFICATION_RESENT);
     }
 
 }

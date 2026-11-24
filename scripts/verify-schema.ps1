@@ -7,9 +7,11 @@
     1. Recrea el esquema vacio (DROP/CREATE solo de ese nombre).
     2. Carga la linea base reconstruida (db/manual/etapa2/baseline) y datos legados.
     3. Comprueba que, SIN los scripts V2, ddl-auto=validate FALLA (control negativo).
-    4. Aplica V2_00, V2_01..V2_05, V2_06A..D y V2_99.
+    4. Aplica V2_00, V2_01..V2_05, V2_06A..D y V2_99. Con SOLO etapa2, validate debe
+       seguir FALLANDO (las entidades ya requieren etapa3).
+    4b. Aplica etapa3 (V3_01 y V3_99: verificacion de correo, con backfill).
     5. Comprueba que, CON los scripts, ddl-auto=validate PASA con las entidades actuales.
-    6. Prueba V2_90 (rollback) en el mismo esquema y vuelve a aplicar los scripts.
+    6. Prueba V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
 
   Requisitos: instancia activa (scripts\it-db.ps1 start) y Maven (MAVEN_CMD).
   Uso:  .\scripts\verify-schema.ps1
@@ -23,6 +25,7 @@ $root   = Join-Path $env:USERPROFILE 'mysql-it'
 $bin    = 'C:\Program Files\MySQL\MySQL Server 8.0\bin'
 $mysql  = Join-Path $bin 'mysql.exe'
 $sqlDir = Join-Path $PSScriptRoot '..\db\manual\etapa2' | Resolve-Path
+$sql3Dir = Join-Path $PSScriptRoot '..\db\manual\etapa3' | Resolve-Path
 $mvn    = if ($env:MAVEN_CMD) { $env:MAVEN_CMD } else { 'mvn' }
 
 if ($schema -notlike '*_test') { throw "El esquema '$schema' no termina en _test." }
@@ -70,6 +73,7 @@ function Apply([string[]]$files) {
 
 $core = 'V2_01__orders_checkout.sql', 'V2_02__orders_delivery_snapshot.sql', 'V2_03__order_items_snapshot.sql',
         'V2_04__stock_movements_traceability.sql', 'V2_05__integrity_constraints.sql'
+$stage3 = 'V3_01__email_verification.sql'
 $optional = 'V2_06A__opt_orders_idempotency_pair.sql', 'V2_06B__opt_orders_cancelled_coherence.sql',
             'V2_06C__opt_orders_cancellation_reason.sql', 'V2_06D__opt_stock_movements_resulting_stock.sql'
 
@@ -96,13 +100,25 @@ $post = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sqlDir 'V2_99__post
 if ($post -match 'FALTANTE') { Write-Host $post; throw 'V2_99 informa objetos FALTANTES.' }
 Write-Host '   OK: V2_99 sin objetos faltantes'
 
+Write-Host '   Control negativo: con SOLO etapa2, validate debe seguir fallando (falta etapa3)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa3.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Con solo etapa2 validate paso: las entidades no estan exigiendo etapa3.' }
+Write-Host '   OK: validate falla sin etapa3'
+
+Write-Host '4b) Scripts V3 (verificacion de correo)'
+Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir $stage3) $null | Out-Null
+$post3 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir 'V3_99__postvalidacion.sql') $null | Out-String
+if ($post3 -match 'FALTANTE|ERROR') { Write-Host $post3; throw 'V3_99 informa objetos FALTANTES o usuarios sin verificar.' }
+Write-Host '   OK: V3_99 sin faltantes; los usuarios existentes quedaron verificados'
+
 Write-Host '5) ddl-auto=validate con las entidades actuales'
 $script:lastLog = Join-Path $env:TEMP 'verify-schema-migrated.log'
 if ((Invoke-SchemaTest) -ne 0) { throw "validate FALLA con el esquema migrado. Ver $script:lastLog" }
 Write-Host '   OK: las entidades actuales son compatibles con el esquema migrado'
 
 if (-not $SkipRollback) {
-    Write-Host '6) Rollback V2_90 y reaplicacion'
+    Write-Host '6) Rollback V3_90 y V2_90, y reaplicacion'
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir 'V3_90__rollback.sql') $null | Out-Null
     # V2_90 trae comentados los bloques de los CHECK opcionales (06A..06D), que solo
     # hay que descomentar si se aplicaron. Aca se aplicaron todos: se descomentan en
     # una copia temporal, sin tocar el archivo original.
@@ -115,6 +131,7 @@ if (-not $SkipRollback) {
     Write-Host '   OK: tras el rollback validate vuelve a fallar'
     Apply $core
     Apply $optional
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir $stage3) $null | Out-Null
     $script:lastLog = Join-Path $env:TEMP 'verify-schema-reapplied.log'
     if ((Invoke-SchemaTest) -ne 0) { throw "validate falla tras reaplicar. Ver $script:lastLog" }
     Write-Host '   OK: reaplicados, validate pasa'

@@ -152,7 +152,34 @@ class MailSetupTest {
     void inProduction_brevoWithTheDefaults_isAccepted() {
         MockEnvironment environment = environment("smtp-relay.brevo.com", "587", "login@smtp-brevo.com", "clave");
         environment.setActiveProfiles("prod");
+        environment.setProperty("app.frontend-url", "https://vinoteca.ejemplo.com");
         MailSetup setup = setup(properties(true, "tienda@gmail.com", "", ""), environment, new JavaMailSenderImpl());
+
+        assertThatCode(setup::validateAndConfigure).doesNotThrowAnyException();
+    }
+
+    @Test
+    void inProduction_theEmailLinksCannotPointToLocalhost() {
+        for (String url : new String[]{null, "", "http://localhost:4200", "http://127.0.0.1:4200/", "https://LOCALHOST"}) {
+            MockEnvironment environment = environment("smtp-relay.brevo.com", "587", "login@smtp-brevo.com", "clave");
+            environment.setActiveProfiles("prod");
+            if (url != null) {
+                environment.setProperty("app.frontend-url", url);
+            }
+            MailSetup setup = setup(properties(true, "tienda@gmail.com", "", ""), environment, new JavaMailSenderImpl());
+
+            assertThatThrownBy(setup::validateAndConfigure)
+                    .as("url=%s", url)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("APP_FRONTEND_URL");
+        }
+    }
+
+    @Test
+    void outsideProduction_localhostLinksAreFine() {
+        MockEnvironment environment = environment("localhost", "1025", null, null);
+        environment.setProperty("app.frontend-url", "http://localhost:4200");
+        MailSetup setup = setup(properties(true, "tienda@vinoteca.local", "", ""), environment, new JavaMailSenderImpl());
 
         assertThatCode(setup::validateAndConfigure).doesNotThrowAnyException();
     }

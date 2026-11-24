@@ -19,4 +19,8 @@ public class UserResponseDTO {
     private String lastName;
     private List<Roles> roles;
     private Boolean active;
+    /** true si el correo ya fue verificado. */
+    private Boolean emailVerified;
+    /** Direccion nueva pendiente de confirmar (solo en el perfil propio y al pedir un cambio). */
+    private String pendingEmail;
 }

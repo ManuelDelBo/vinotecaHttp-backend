@@ -84,6 +84,36 @@ public class GlobalExceptionHandler {
                 .body(ex.getMessage());
     }
 
+    // Cuenta pendiente de verificar su correo: sin sesion. El codigo permite al cliente ofrecer el reenvio.
+    @ExceptionHandler(EmailNotVerifiedException.class)
+    public ResponseEntity<Map<String, String>> handleEmailNotVerified(EmailNotVerifiedException ex) {
+        Map<String, String> body = new HashMap<>();
+        body.put("code", EmailNotVerifiedException.CODE);
+        body.put("message", ex.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.FORBIDDEN)
+                .body(body);
+    }
+
+    // El enlace es de una cuenta que ya confirmo su correo: el cliente muestra un aviso, sin error ni sesion.
+    @ExceptionHandler(EmailAlreadyVerifiedException.class)
+    public ResponseEntity<Map<String, String>> handleEmailAlreadyVerified(EmailAlreadyVerifiedException ex) {
+        Map<String, String> body = new HashMap<>();
+        body.put("code", EmailAlreadyVerifiedException.CODE);
+        body.put("message", ex.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(body);
+    }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<String> handleTooManyRequests(TooManyRequestsException ex) {
+        return ResponseEntity
+                .status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(ex.getMessage());
+    }
+
     // Dos operaciones compitieron por las mismas filas y la base corto una
     // (interbloqueo o espera agotada). No se aplico ningun cambio: se puede
     // reintentar.

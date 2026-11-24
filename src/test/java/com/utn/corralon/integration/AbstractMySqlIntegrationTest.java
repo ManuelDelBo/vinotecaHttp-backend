@@ -50,6 +50,10 @@ import java.util.UUID;
         "app.orders.expiration.enabled=false",
         // Las pruebas NUNCA envian correo real, aunque el .env local tenga Brevo configurado.
         "app.mail.enabled=false",
+        // Las suites crean decenas de clientes desde la misma IP: el tope por IP del registro y
+        // del reenvio se sube aqui; sus valores reales se prueban en RegistrationRateLimitIntegrationTest.
+        "app.email-verification.max-registrations-per-ip-per-hour=100000",
+        "app.email-verification.max-resends-per-ip-per-hour=100000",
         // Las imagenes de las pruebas no se mezclan con uploads/ del repositorio.
         "app.upload.dir=target/it-uploads",
         "jwt.secret=integration-test-secret-key-only-for-tests-0123456789-abcdefghij",

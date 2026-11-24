@@ -223,4 +223,62 @@ class EmailTemplateRendererTest {
         assertCleanRender(email);
         assertThat(email.html()).contains("Producto").doesNotContain("Pagalo antes");
     }
+
+    // ------------------------------------------------------------- verificacion de correo
+
+    @Test
+    void emailVerification_hasTheConfirmButton_theLinkAndTheValidity() {
+        String link = "http://localhost:4200/verify-email?token=abc123_-XYZ";
+
+        RenderedEmail email = renderer.emailVerification("Ana", link);
+
+        assertCleanRender(email);
+        assertThat(email.subject()).isEqualTo("Confirmá tu dirección de correo en Vinoteca HTTP");
+        assertThat(email.html())
+                .contains("Confirmá tu dirección de correo")
+                .contains("Confirmar mi dirección de correo")
+                .contains("href=\"" + link + "\"")
+                .contains("24</span> horas")
+                .contains("solo se puede usar una vez")
+                .contains("Si no creaste esta cuenta")
+                .doesNotContain("copiá y pegá");
+        // El enlace vive solo en el boton: la URL con el token no se muestra como texto.
+        assertThat(visibleText(email.html())).doesNotContain("verify-email").doesNotContain("token=").doesNotContain("http");
+        // La version de texto plano solo la ven los clientes sin HTML: sin boton, ahi va el enlace.
+        assertThat(email.text())
+                .contains("Confirmar mi dirección de correo:")
+                .contains(link)
+                .contains("vence en 24 horas");
+    }
+
+    /** Lo que ve una persona en un cliente con HTML: el contenido sin etiquetas ni atributos (el href no cuenta). */
+    private static String visibleText(String html) {
+        return html.replaceAll("(?s)<style.*?</style>", "").replaceAll("(?s)<[^>]+>", " ");
+    }
+
+    @Test
+    void emailChangeConfirmation_namesTheNewAddress_andExplainsTheCurrentOneKeepsWorking() {
+        String link = "http://localhost:4200/verify-email?token=xyz";
+
+        RenderedEmail email = renderer.emailChangeConfirmation("Ana", "nuevo@correo.com", link);
+
+        assertCleanRender(email);
+        assertThat(email.subject()).isEqualTo("Confirmá tu nuevo correo en Vinoteca HTTP");
+        assertThat(email.html())
+                .contains("nuevo@correo.com")
+                .contains("sigue funcionando con tu correo actual")
+                .contains("Confirmar mi nueva dirección de correo")
+                .contains("href=\"" + link + "\"")
+                .contains("Si no fuiste vos")
+                .doesNotContain("copiá y pegá");
+        assertThat(visibleText(email.html())).doesNotContain("verify-email").doesNotContain("token=");
+        assertThat(email.text()).contains("nuevo@correo.com").contains(link);
+    }
+
+    @Test
+    void verificationEmails_escapeTheUsersName() {
+        RenderedEmail email = renderer.emailVerification("<img src=x onerror=alert(1)>", "http://localhost:4200/verify-email?token=t");
+
+        assertThat(email.html()).doesNotContain("<img src=x").contains("&lt;img");
+    }
 }

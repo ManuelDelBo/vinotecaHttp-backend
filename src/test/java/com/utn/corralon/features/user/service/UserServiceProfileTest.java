@@ -6,6 +6,7 @@ import com.utn.corralon.features.auth.CredentialsEntity;
 import com.utn.corralon.features.auth.CredentialsRepository;
 import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.auth.RolesRepository;
+import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
 import com.utn.corralon.features.notifications.service.IEmailService;
 import com.utn.corralon.features.user.dto.UserProfileUpdateDTO;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
@@ -55,11 +56,14 @@ class UserServiceProfileTest {
     @Mock
     private IEmailService emailService;
 
+    @Mock
+    private EmailVerificationService emailVerification;
+
     @InjectMocks
     private UserService userService;
 
     @Test
-    void updateProfile_shouldUpdateNameLastNameAndEmail() {
+    void updateProfile_shouldUpdateNameAndLastName_andKeepTheCurrentEmailUntilTheNewOneIsConfirmed() {
         String email = "cliente@test.com";
         String newEmail = "nuevo@test.com";
 
@@ -98,11 +102,15 @@ class UserServiceProfileTest {
 
         assertThat(user.getName()).isEqualTo("Nombre nuevo");
         assertThat(user.getLastName()).isEqualTo("Apellido nuevo");
-        assertThat(user.getEmail()).isEqualTo(newEmail);
-        assertThat(credentials.getUsername()).isEqualTo(newEmail);
+        // El correo actual sigue vigente hasta confirmar el nuevo: no se toca el usuario ni sus credenciales.
+        assertThat(user.getEmail()).isEqualTo(email);
+        assertThat(credentials.getUsername()).isEqualTo(email);
         assertThat(result).isSameAs(response);
+        assertThat(result.getPendingEmail()).isEqualTo(newEmail);
+        // Se pide confirmar la direccion NUEVA desde su casilla.
+        verify(emailVerification).sendEmailChangeConfirmation(user, newEmail);
         verify(userRepository).save(user);
-        verify(credentialsRepository).save(credentials);
+        verify(credentialsRepository, never()).save(any(CredentialsEntity.class));
     }
 
     @Test

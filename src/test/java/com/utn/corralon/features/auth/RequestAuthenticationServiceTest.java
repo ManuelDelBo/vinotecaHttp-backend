@@ -10,9 +10,11 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -74,7 +76,31 @@ class RequestAuthenticationServiceTest {
                 .isInstanceOf(BadCredentialsException.class);
     }
 
+    @Test
+    void rejectsAnAccountWhoseEmailIsNotVerified_evenWithAValidToken() {
+        when(credentialsRepository.findAuthorityRowsByUsername(USERNAME))
+                .thenReturn(List.of(row(true, Roles.ROLE_CUSTOMER, Permits.CART_READ, 1L, null)));
+
+        assertThatThrownBy(() -> service.loadActiveUser(USERNAME))
+                .isInstanceOf(BadCredentialsException.class)
+                .hasMessageContaining("not verified");
+    }
+
+    @Test
+    void acceptsACredentialWithoutAnAssociatedUser_becauseThereIsNoMailboxToVerify() {
+        when(credentialsRepository.findAuthorityRowsByUsername(USERNAME))
+                .thenReturn(List.of(row(true, Roles.ROLE_ADMIN, Permits.USER_LIST, null, null)));
+
+        assertThatCode(() -> service.loadActiveUser(USERNAME)).doesNotThrowAnyException();
+    }
+
     private static CredentialsRepository.AuthorityRow row(Boolean enabled, Roles role, Permits permit) {
+        // Usuario verificado (caso comun).
+        return row(enabled, role, permit, 1L, LocalDateTime.of(2026, 1, 1, 10, 0));
+    }
+
+    private static CredentialsRepository.AuthorityRow row(Boolean enabled, Roles role, Permits permit,
+                                                          Long userId, LocalDateTime emailVerifiedAt) {
         return new CredentialsRepository.AuthorityRow() {
             @Override
             public Boolean getEnabled() {
@@ -89,6 +115,16 @@ class RequestAuthenticationServiceTest {
             @Override
             public Permits getPermit() {
                 return permit;
+            }
+
+            @Override
+            public Long getUserId() {
+                return userId;
+            }
+
+            @Override
+            public LocalDateTime getEmailVerifiedAt() {
+                return emailVerifiedAt;
             }
         };
     }

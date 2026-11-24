@@ -47,6 +47,13 @@ public class UserEntity {
     @Column(name = "createdAt", nullable = false)
     private LocalDateTime createdAt;
 
+    /**
+     * Fecha en que se verifico el correo. Nulo = cuenta pendiente de
+     * verificacion: no puede iniciar sesion hasta confirmarlo.
+     */
+    @Column(name = "emailVerifiedAt")
+    private LocalDateTime emailVerifiedAt;
+
     @OneToMany(mappedBy = "user")
     private List<AddressEntity> addresses;
 }
