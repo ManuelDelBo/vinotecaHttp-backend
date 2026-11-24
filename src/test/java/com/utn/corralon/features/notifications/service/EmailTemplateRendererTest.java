@@ -1,0 +1,226 @@
+package com.utn.corralon.features.notifications.service;
+
+import com.utn.corralon.features.notifications.service.EmailTemplateRenderer.RenderedEmail;
+import com.utn.corralon.features.offer.dto.OfferResponseDTO;
+import com.utn.corralon.features.offer_product.dto.OfferProductResponseDTO;
+import com.utn.corralon.features.order.dto.OrderResponseDTO;
+import com.utn.corralon.features.order.enums.DeliveryType;
+import com.utn.corralon.features.order.enums.OrderStatus;
+import com.utn.corralon.features.orderItem.dto.OrderItemResponseDTO;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** Los correos: contenido en espanol, escape de datos del usuario, enlaces al frontend y aspecto de la web. */
+class EmailTemplateRendererTest {
+
+    private static final String FRONTEND = "http://localhost:4200";
+    private static final UUID ORDER_ID = UUID.fromString("abcdef12-3456-7890-abcd-ef1234567890");
+
+    private final EmailTemplateRenderer renderer = new EmailTemplateRenderer(FRONTEND + "/");
+
+    private static OrderResponseDTO order(DeliveryType delivery, OrderStatus status) {
+        OrderResponseDTO order = new OrderResponseDTO();
+        order.setExternalId(ORDER_ID);
+        order.setStatus(status);
+        order.setDeliveryType(delivery);
+        order.setTotal(new BigDecimal("4350.50"));
+        order.setCreatedAt(LocalDateTime.of(2026, 11, 20, 18, 30));
+        order.setExpiresAt(LocalDateTime.of(2026, 11, 20, 19, 30));
+        if (delivery == DeliveryType.DELIVERY) {
+            order.setDeliveryStreet("Av. San Martín");
+            order.setDeliveryStreetNumber("1234");
+            order.setDeliveryFloor("3");
+            order.setDeliveryApartmentNumber("B");
+            order.setDeliveryCity("Rosario");
+            order.setDeliveryZipCode("2000");
+        }
+
+        OrderItemResponseDTO item = new OrderItemResponseDTO();
+        item.setProductName("Malbec Reserva");
+        item.setVariantAttribute("750 ml");
+        item.setQuantity(2);
+        item.setUnitPrice(new BigDecimal("1450.25"));
+        item.setSubtotal(new BigDecimal("2900.50"));
+        order.setItems(List.of(item));
+        return order;
+    }
+
+    private static void assertCleanRender(RenderedEmail email) {
+        assertThat(email.html()).startsWith("<!DOCTYPE html>").contains("lang=\"es\"");
+        // Sin restos de Thymeleaf (ojo: "width:" contiene "th:", por eso se busca el atributo completo).
+        assertThat(email.html()).doesNotContain("${").doesNotContain("[[").doesNotContainPattern("\sth:[a-z]+=");
+        assertThat(email.text()).doesNotContain("${").doesNotContain("[(").doesNotContain("[#");
+        assertThat(email.subject()).isNotBlank();
+        // Nada del texto en ingles ni de la marca anterior.
+        assertThat(email.html() + email.text() + email.subject())
+                .doesNotContain("Hi ").doesNotContain("Corralon").doesNotContain("Thanks");
+    }
+
+    // ------------------------------------------------------------- aspecto
+
+    @Test
+    void everyEmailShowsTheWebsiteBrand_footerAndColors() {
+        RenderedEmail email = renderer.welcome("Ana");
+
+        assertThat(email.html())
+                .contains("Vinoteca")
+                .contains(">HTTP<")
+                .contains("Los mejores vinos de LATAM.")
+                // Colores y tipografia tomados de styles.css y del frontend.
+                .contains("#f6f1e9", "#fffdf9", "#e4d9cf", "#282127", "#673451", "#c5a77b")
+                .contains("Georgia")
+                .contains("border-radius:18px")
+                .contains("border-radius:9px")
+                // Version movil y modo oscuro.
+                .contains("max-width: 620px")
+                .contains("prefers-color-scheme: dark")
+                .contains("#1c171c", "#292229", "#a36e91")
+                // Compatibilidad: maquetado con tablas y sin CSS moderno.
+                .contains("role=\"presentation\"")
+                .doesNotContain("display:flex").doesNotContain("display: flex").doesNotContain("display:grid");
+    }
+
+    @Test
+    void theHtmlHasAPlainTextAlternative() {
+        RenderedEmail email = renderer.welcome("Ana");
+
+        assertThat(email.text()).contains("Ana").contains("Explorar vinos").contains(FRONTEND + "/products");
+        assertThat(email.text()).doesNotContain("<");
+    }
+
+    // ------------------------------------------------------------- contenido
+
+    @Test
+    void welcome_isInSpanishAndLinksToTheFrontendCatalog() {
+        RenderedEmail email = renderer.welcome("Ana");
+
+        assertCleanRender(email);
+        assertThat(email.subject()).isEqualTo("Te damos la bienvenida a Vinoteca HTTP");
+        assertThat(email.html()).contains("¡Te damos la bienvenida, <span>Ana</span>!")
+                .contains("href=\"" + FRONTEND + "/products\"");
+        // El enlace ya no apunta a una ruta de la API ni al puerto de la API.
+        assertThat(email.html()).doesNotContain("/products/search").doesNotContain("8080").doesNotContain("8081");
+    }
+
+    @Test
+    void passwordChanged_showsWhenItHappened() {
+        RenderedEmail email = renderer.passwordChanged("Ana", LocalDateTime.of(2026, 11, 20, 9, 5));
+
+        assertCleanRender(email);
+        assertThat(email.html()).contains("20/11/2026 09:05").contains("Si no fuiste vos");
+        assertThat(email.text()).contains("20/11/2026 09:05");
+    }
+
+    @Test
+    void orderReceived_asksToPayBeforeTheDeadline() {
+        RenderedEmail email = renderer.orderReceived("Ana", order(DeliveryType.PICKUP, OrderStatus.PENDING_PAYMENT));
+
+        assertCleanRender(email);
+        assertThat(email.subject()).isEqualTo("Recibimos tu pedido #ABCDEF12");
+        assertThat(email.html())
+                .contains("Recibimos tu pedido")
+                .contains("#ABCDEF12")
+                .contains("Malbec Reserva").contains("750 ml").contains("× 2")
+                .contains("$ 4.350,50")
+                .contains("Pagalo antes del").contains("20/11/2026 19:30")
+                .contains("Retiro en el local")
+                .contains("href=\"" + FRONTEND + "/orders/" + ORDER_ID + "\"")
+                .contains("Pagar mi pedido");
+        assertThat(email.text()).contains("Pagalo antes del 20/11/2026 19:30").contains("Total: $ 4.350,50");
+        // Un pedido recibido NO es una compra confirmada.
+        assertThat(email.html() + email.text()).doesNotContain("Compra confirmada");
+    }
+
+    @Test
+    void purchaseConfirmed_confirmsThePaymentAndShowsTheDeliveryAddress() {
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", order(DeliveryType.DELIVERY, OrderStatus.PAID));
+
+        assertCleanRender(email);
+        assertThat(email.subject()).isEqualTo("Compra confirmada: pedido #ABCDEF12");
+        assertThat(email.html())
+                .contains("¡Compra confirmada!")
+                .contains("acreditamos el pago")
+                .contains("Envío a domicilio")
+                .contains("Av. San Martín 1234, piso 3, depto. B, Rosario (CP 2000)")
+                .doesNotContain("Pagalo antes");
+    }
+
+    @Test
+    void orderCancelled_explainsTheReasonInSpanish() {
+        RenderedEmail email = renderer.orderCancelled("Ana", order(DeliveryType.PICKUP, OrderStatus.CANCELLED),
+                "Venció el plazo para pagar el pedido.");
+
+        assertCleanRender(email);
+        assertThat(email.subject()).isEqualTo("Tu pedido #ABCDEF12 fue cancelado");
+        assertThat(email.html()).contains("Motivo:").contains("Venció el plazo para pagar el pedido.")
+                .contains("El stock reservado se liberó").contains("Seguir comprando");
+    }
+
+    @Test
+    void orderCancelled_withoutReason_usesAGenericOne() {
+        RenderedEmail email = renderer.orderCancelled("Ana", order(DeliveryType.PICKUP, OrderStatus.CANCELLED), null);
+
+        assertThat(email.html()).contains("El pedido fue cancelado.");
+    }
+
+    @Test
+    void orderStatusChanged_translatesTheStatus() {
+        RenderedEmail email = renderer.orderStatusChanged("Ana", order(DeliveryType.PICKUP, OrderStatus.PAID), "CANCELLED");
+
+        assertCleanRender(email);
+        assertThat(email.html()).contains("Cancelado").doesNotContain("CANCELLED");
+    }
+
+    @Test
+    void promotion_isAvailableForALaterTask() {
+        OfferResponseDTO offer = new OfferResponseDTO(UUID.randomUUID(), "Vendimia", new BigDecimal("15.00"),
+                LocalDateTime.of(2026, 12, 1, 0, 0), LocalDateTime.of(2026, 12, 15, 0, 0), true,
+                List.of(new OfferProductResponseDTO(UUID.randomUUID(), UUID.randomUUID(), new BigDecimal("900"))));
+
+        RenderedEmail email = renderer.promotion("Ana", offer);
+
+        assertCleanRender(email);
+        assertThat(email.subject()).isEqualTo("Nueva promoción: Vendimia");
+        assertThat(email.html()).contains("15</span>% de descuento").contains("01/12/2026 00:00");
+    }
+
+    // ------------------------------------------------------------- seguridad
+
+    @Test
+    void userData_isEscapedInTheHtml_butReadableInThePlainText() {
+        String hostile = "<script>alert('x')</script>";
+
+        OrderResponseDTO order = order(DeliveryType.PICKUP, OrderStatus.PENDING_PAYMENT);
+        order.getItems().get(0).setProductName(hostile);
+
+        RenderedEmail email = renderer.orderReceived(hostile, order);
+
+        assertThat(email.html()).doesNotContain("<script>").contains("&lt;script&gt;");
+        assertThat(email.subject()).doesNotContain("<script>");
+    }
+
+    @Test
+    void anOrderWithoutProductNamesOrDeliveryData_stillRenders() {
+        OrderResponseDTO order = order(DeliveryType.DELIVERY, OrderStatus.PENDING_PAYMENT);
+        order.setExpiresAt(null);
+        order.setDeliveryStreet(null);
+        order.setDeliveryStreetNumber(null);
+        order.setDeliveryFloor(null);
+        order.setDeliveryApartmentNumber(null);
+        order.setDeliveryCity(null);
+        order.setDeliveryZipCode(null);
+        order.getItems().get(0).setProductName(null);
+        order.getItems().get(0).setVariantAttribute(null);
+
+        RenderedEmail email = renderer.orderReceived(null, order);
+
+        assertCleanRender(email);
+        assertThat(email.html()).contains("Producto").doesNotContain("Pagalo antes");
+    }
+}

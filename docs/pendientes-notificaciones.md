@@ -1,46 +1,41 @@
-# Pendientes para la etapa de notificaciones
+# Pendientes de notificaciones y correo
 
-Decisión: el envío de correos (ORD-04) y la recuperación de contraseña por
-email **quedan fuera de la etapa 5**. Hasta que el módulo de correo esté
-implementado y probado, **la recuperación de contraseña por email no es
-funcional**: el endpoint valida y limita los pedidos, pero no entrega ningún
-enlace.
+Estado actualizado tras la tarea «Configurar el servicio de correo electrónico» (Sprint 2). Configuración y funcionamiento: [`configuracion-correo.md`](configuracion-correo.md).
 
-## Qué quedó hecho y se conserva
+## Resuelto
 
-- `PasswordResetTokenService`: token firmado (clave derivada de `jwt.secret`,
-  distinta de la de las sesiones), vence a los 30 minutos y es de un solo uso
-  (lleva una huella de la contraseña vigente: al cambiarla deja de servir).
-- `POST /api/auth/forgot-password`: respuesta idéntica exista o no el email,
-  con límite de intentos por usuario e IP. **No envía nada.**
-- `POST /api/auth/reset-password`: fija la contraseña con el token.
-- `PasswordService.buildResetLink(email)`: arma el enlace
-  `${app.frontend-url}/reset-password?token=...`. Hoy nadie lo llama.
-- Pantallas del frontend `forgot-password` y `reset-password`.
+- **Servicio de correo funcional** con Brevo (SMTP, STARTTLS) y MailHog, elegidos por variables de entorno. Causa de que antes nunca funcionara: sin `MAIL_USERNAME` el remitente quedaba vacío y cada envío fallaba en silencio.
+- **ORD-04: envío posterior al commit.** Los correos salen solo si la transacción se confirma; un fallo de envío posterior se registra y no revierte la operación.
+- Plantillas en español con la identidad visual del frontend; remitente configurable; timeouts; logs sin datos sensibles.
+- Correos de **pedido recibido** (al crear el pedido) y de **compra confirmada** (al acreditarse el pago), sin duplicados.
+- Avisos de promociones **bloqueados** (`MAIL_PROMOTIONS_ENABLED=false`), con la funcionalidad conservada.
 
-## Qué hay que hacer al retomar
+## Pendiente
 
-1. **ORD-04 – enviar correos solo después de confirmar la transacción.**
-   Los servicios de negocio llaman hoy a `IEmailService` *dentro* de la
-   transacción (`OrderService`, `OrderLifecycleService`, `PaymentService`,
-   `UserService`, `PasswordService`, `OfferService`). Si la transacción se
-   revierte, el correo igual puede haber salido. Solución prevista:
-   `TransactionSynchronizationManager.registerSynchronization(afterCommit)`
-   (o `@TransactionalEventListener(phase = AFTER_COMMIT)`), registrando el
-   error sin revertir la operación si el envío falla después del commit.
-2. **Método de envío del enlace.** Agregar `sendPasswordResetEmail(to, name,
-   link)` a `IEmailService`/`EmailService` y llamarlo desde
-   `PasswordService.requestReset` (hay un comentario `PENDIENTE` en el lugar).
-   No registrar el enlace en logs: contiene el token.
-3. **Configuración.** Definir `app.frontend-url` (por defecto
-   `http://localhost:4200`) y las credenciales SMTP en el entorno.
-4. **Probar el envío real** (SMTP de prueba) y volver a habilitar/ajustar las
-   pruebas:
-   - que `forgot-password` envíe un solo correo, solo a cuentas activas;
-   - que el correo no salga si la transacción se revierte;
-   - que un fallo de envío posterior al commit no revierta la operación.
-5. **Frontend.** Decidir si el enlace «¿Olvidaste tu contraseña?» del login se
-   muestra recién cuando el envío funcione.
-6. Limitación documentada: cambiar la contraseña **no cierra las otras
-   sesiones abiertas** (los tokens de sesión no se pueden revocar por usuario
-   sin cambiar la estructura de la base).
+### Recuperación de contraseña por correo
+
+Existe la mayor parte (token firmado de 30 minutos y un solo uso, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, pantallas del frontend). Falta:
+
+1. Agregar `sendPasswordResetEmail(to, name, link)` a `IEmailService`, `AfterCommitEmailService` y `EmailService`, con su plantilla (`mail/recuperar-contrasena.html/.txt`).
+2. Llamarlo desde `PasswordService.requestReset` (hay un comentario `PENDIENTE`) con el enlace de `PasswordService.buildResetLink`. No registrar el enlace en logs.
+3. Frontend: pasar `PASSWORD_RECOVERY_ENABLED` a `true` (`src/app/config/features.ts`) para mostrar el enlace del login.
+4. Pruebas: un único correo por cuenta activa y ninguno si el email no existe, con la misma respuesta pública.
+
+### Verificación de correo en el registro
+
+Tarea aparte. Requiere una columna `email_verified_at` en `users` (script SQL nuevo y ajuste de la línea base de `db/manual/etapa2`), un token firmado de un solo uso con vencimiento, los endpoints de verificación y reenvío, y decidir qué se bloquea hasta verificar (se recomienda el checkout y el pago).
+
+### Ofertas
+
+Definir a qué usuarios, cuándo y con qué condiciones se avisa una promoción. Después, habilitar `MAIL_PROMOTIONS_ENABLED`. El método `sendNewPromotionEmail` y su plantilla (`mail/promocion.*`) ya existen; `OfferService` hoy avisa a todos los clientes al activar una oferta.
+
+### Mejoras posibles
+
+- Reintentos o una cola persistente de envíos (hoy, un fallo se registra y el correo se pierde).
+- Dominio propio con SPF, DKIM y DMARC y un remitente profesional.
+- Probar las plantillas en Outlook de escritorio y Apple Mail.
+
+## Limitaciones conocidas
+
+- Cambiar la contraseña **no cierra las otras sesiones abiertas** (los tokens de sesión no se pueden revocar por usuario sin cambiar la estructura de la base).
+- El módulo de notificaciones internas (`NotificationService`) es independiente del correo y no está conectado.

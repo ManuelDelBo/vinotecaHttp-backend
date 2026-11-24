@@ -58,12 +58,18 @@ npm install
 | `JWT_EXPIRATION` | Vida del token en ms | **requerida** (`3600000` = 1 h) |
 | `SPRING_PROFILES_ACTIVE` | Perfil. `prod` desactiva Swagger/OpenAPI | vacío = desarrollo |
 | `APP_CORS_ALLOWED_ORIGINS` | Orígenes del frontend, separados por coma | `http://localhost:4200` |
-| `APP_FRONTEND_URL` | URL base del frontend (enlaces de correo, a futuro) | `http://localhost:4200` |
+| `APP_FRONTEND_URL` | URL base del frontend (botones de los correos) | `http://localhost:4200` |
 | `APP_UPLOAD_DIR` | Carpeta de imágenes subidas | `uploads` |
 | `APP_BASE_URL` | URL pública de la API | `http://localhost:8080` |
 | `ORDER_EXPIRATION_ENABLED` | Activa el proceso que vence pedidos | `true` |
 | `FORWARD_HEADERS_STRATEGY` | `framework` solo detrás de un proxy de confianza | `none` |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP (envío real pendiente) | `localhost`, `1025` |
+| `MAIL_ENABLED` | Activa el envío de correos | `false` |
+| `MAIL_HOST`, `MAIL_PORT` | Servidor SMTP: Brevo `smtp-relay.brevo.com:587` o MailHog `localhost:1025` | `localhost`, `1025` |
+| `MAIL_USERNAME`, `MAIL_PASSWORD` | Credenciales SMTP (con usuario: autenticación + STARTTLS). Solo por entorno | vacías |
+| `MAIL_FROM`, `MAIL_FROM_NAME` | Remitente verificado en el proveedor y nombre visible | —, `Vinoteca` |
+| `MAIL_PROMOTIONS_ENABLED` | Avisos masivos de promociones (bloqueados) | `false` |
+
+Detalle de la configuración, de Brevo y MailHog, y los correos que se envían: [`configuracion-correo.md`](configuracion-correo.md).
 
 Reglas fijas del negocio (en el código, no configurables): los pedidos vencen a los 60 minutos; máximo 2 pedidos pendientes por cliente; 5 intentos de login fallidos en 15 minutos bloquean el par usuario+IP.
 
@@ -175,7 +181,7 @@ npx ng build                    # compila y valida; avisa si el bundle supera el
 
 Pendiente por decisión del proyecto (ver [`pendientes-notificaciones.md`](pendientes-notificaciones.md)):
 
-- Envío de correos y su corrección transaccional (ORD-04), recuperación de contraseña por email, notificaciones.
+- Recuperación de contraseña por email, verificación de correo en el registro y notificaciones. (El servicio de correo y su envío posterior al commit ya están implementados.)
 - Ofertas, precios promocionales y pasarelas de pago reales.
 - Paginación de listados, menú de Pagos en gestión, límite de reintentos de pago.
 

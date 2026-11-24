@@ -116,6 +116,19 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-mail</artifactId>
 		</dependency>
+		<!-- Plantillas de correo (HTML y texto) con escape automatico. Solo el motor:
+		     sin la integracion web de Thymeleaf. Version administrada por Spring Boot. -->
+		<dependency>
+			<groupId>org.thymeleaf</groupId>
+			<artifactId>thymeleaf</artifactId>
+		</dependency>
+		<!-- Servidor SMTP en memoria para probar el envio real de correo (sin Docker ni red). -->
+		<dependency>
+			<groupId>com.icegreen</groupId>
+			<artifactId>greenmail-junit5</artifactId>
+			<version>2.1.8</version>
+			<scope>test</scope>
+		</dependency>
 		<dependency>
 			<groupId>me.paulschwarz</groupId>
 			<artifactId>spring-dotenv</artifactId>
@@ -141,6 +154,8 @@
 						<exclude>**/integration/**</exclude>
 						<!-- Necesita un esquema preparado: se corre con scripts/verify-schema.ps1 -->
 						<exclude>**/schemacheck/**</exclude>
+						<!-- Prueba manual de correo real (Brevo): scripts/mail-smoke.ps1 -->
+						<exclude>**/smoke/**</exclude>
 					</excludes>
 				</configuration>
 			</plugin>

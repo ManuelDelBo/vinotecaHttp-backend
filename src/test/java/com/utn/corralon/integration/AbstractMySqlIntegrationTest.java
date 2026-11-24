@@ -48,6 +48,8 @@ import java.util.UUID;
         "spring.docker.compose.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "app.orders.expiration.enabled=false",
+        // Las pruebas NUNCA envian correo real, aunque el .env local tenga Brevo configurado.
+        "app.mail.enabled=false",
         // Las imagenes de las pruebas no se mezclan con uploads/ del repositorio.
         "app.upload.dir=target/it-uploads",
         "jwt.secret=integration-test-secret-key-only-for-tests-0123456789-abcdefghij",

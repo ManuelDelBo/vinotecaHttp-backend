@@ -20,7 +20,8 @@ API REST de un ecommerce de vinoteca: catálogo con variantes y stock, carrito, 
 | Stock con movimientos trazables y control de concurrencia | Implementado |
 | Carrito, checkout idempotente, pedidos con vencimiento (60 min) y máximo 2 pendientes por cliente | Implementado |
 | Pagos **simulados** (aprobados por defecto) y cancelaciones con devolución de stock | Implementado |
-| Envío de correos, recuperación de contraseña por email, notificaciones | **Pendiente** — ver [`docs/pendientes-notificaciones.md`](docs/pendientes-notificaciones.md) |
+| Correo electrónico por SMTP (Brevo en producción, MailHog en local), en español y enviado **solo después de confirmar la operación**: bienvenida, cambio de contraseña, pedido recibido, compra confirmada y pedido cancelado — ver [`docs/configuracion-correo.md`](docs/configuracion-correo.md) | Implementado (desactivado por defecto) |
+| Recuperación de contraseña por email, verificación de correo, notificaciones | **Pendiente** — ver [`docs/pendientes-notificaciones.md`](docs/pendientes-notificaciones.md) |
 | Ofertas, precios promocionales, pasarelas de pago reales | **Fuera de alcance** (el backend de ofertas y notificaciones existe, sin frontend) |
 
 ---
@@ -51,7 +52,9 @@ Requisitos: **JDK 21 o superior** y **MySQL 8.0** local con una base y un usuari
 
    La API queda en `http://localhost:8081`. En desarrollo, la documentación está en `http://localhost:8081/swagger-ui.html`.
 
-También hay un `compose.yaml` (Docker Compose) como alternativa opcional; las pruebas **no** lo usan.
+También hay un `compose.yaml` (Docker Compose) como alternativa opcional, con MailHog para el correo local; las pruebas **no** lo usan.
+
+**Correo:** por seguridad no se envía nada hasta poner `MAIL_ENABLED=true`. Elegir Brevo o MailHog es cambiar variables del `.env` (hay dos bloques listos en `.env.example`); ver [`docs/configuracion-correo.md`](docs/configuracion-correo.md).
 
 ---
 
@@ -66,7 +69,10 @@ Las variables se leen del `.env` de la raíz (ignorado por Git) o del entorno. T
 | `JWT_EXPIRATION` | Vida del token en milisegundos | **requerida** (ej. `3600000` = 1 h) |
 | `SPRING_PROFILES_ACTIVE` | `prod` desactiva Swagger/OpenAPI | sin perfil = desarrollo |
 | `APP_CORS_ALLOWED_ORIGINS` | Orígenes del frontend permitidos | `http://localhost:4200` |
-| `APP_FRONTEND_URL` | URL base del frontend (enlaces de correo) | `http://localhost:4200` |
+| `APP_FRONTEND_URL` | URL base del frontend (botones de los correos) | `http://localhost:4200` |
+| `MAIL_ENABLED` | Activa el envío de correos (**desactivado por defecto**) | `false` |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP: Brevo (`smtp-relay.brevo.com:587`) o MailHog (`localhost:1025`) | `localhost`, `1025` |
+| `MAIL_FROM`, `MAIL_FROM_NAME` | Remitente (verificado en el proveedor) y nombre visible | —, `Vinoteca` |
 | `FORWARD_HEADERS_STRATEGY` | `framework` si hay un proxy inverso de confianza | `none` |
 
 ---

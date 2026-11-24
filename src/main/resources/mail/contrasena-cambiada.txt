@@ -1,0 +1,8 @@
+Cambiaste tu contraseña
+
+Hola [(${name})], te avisamos que la contraseña de tu cuenta se modificó el [(${changedAt})].
+
+Si fuiste vos, no tenés que hacer nada más.
+Si no fuiste vos, comunicate con la tienda cuanto antes para proteger tu cuenta.
+
+[(${homeUrl})]
