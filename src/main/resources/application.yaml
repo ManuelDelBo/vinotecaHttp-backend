@@ -57,6 +57,11 @@ app:
     promotions-enabled: ${MAIL_PROMOTIONS_ENABLED:false}
   upload:
     dir: ${APP_UPLOAD_DIR:uploads}
+  password-recovery:
+    # Recuperacion de contrasena por correo. Apagada por defecto: activarla con PASSWORD_RECOVERY_ENABLED=true
+    # (requiere el correo funcionando: MAIL_ENABLED=true).
+    enabled: ${PASSWORD_RECOVERY_ENABLED:false}
+    max-requests-per-hour-per-account: ${PASSWORD_RECOVERY_MAX_PER_HOUR:3}
   orders:
     expiration:
       enabled: ${ORDER_EXPIRATION_ENABLED:true}

@@ -149,4 +149,22 @@ class VerificationRateLimiterTest {
         clock.advance(Duration.ofMinutes(16));
         assertThatCode(() -> limiter.checkVerification("9.9.9.9")).doesNotThrowAnyException();
     }
+
+    @Test
+    void threeRecoveryRequestsPerHourPerAccount_whateverTheOrigin() {
+        for (int i = 0; i < 3; i++) {
+            limiter.checkAccountRecovery("ana@test.com", 3);
+        }
+
+        assertThatThrownBy(() -> limiter.checkAccountRecovery("ana@test.com", 3))
+                .isInstanceOfSatisfying(TooManyRequestsException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isPositive());
+
+        // Otra cuenta no se ve afectada.
+        assertThatCode(() -> limiter.checkAccountRecovery("luis@test.com", 3)).doesNotThrowAnyException();
+
+        // Pasada la hora, la cuenta vuelve a poder pedir.
+        clock.advance(Duration.ofMinutes(61));
+        assertThatCode(() -> limiter.checkAccountRecovery("ana@test.com", 3)).doesNotThrowAnyException();
+    }
 }

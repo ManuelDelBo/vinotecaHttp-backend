@@ -14,12 +14,10 @@ Estado actualizado tras la tarea «Configurar el servicio de correo electrónico
 
 ### Recuperación de contraseña por correo
 
-Existe la mayor parte (token firmado de 30 minutos y un solo uso, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, pantallas del frontend). Falta:
+**Implementada** (ver [`recuperacion-contrasena.md`](recuperacion-contrasena.md)): correo con el enlace, límite de 3 pedidos por hora por cuenta, interruptor `app.password-recovery.enabled` (apagado por defecto) alineado con el frontend, y las cuentas pendientes reciben la verificación en lugar de la recuperación. Queda:
 
-1. Agregar `sendPasswordResetEmail(to, name, link)` a `IEmailService`, `AfterCommitEmailService` y `EmailService`, con su plantilla (`mail/recuperar-contrasena.html/.txt`).
-2. Llamarlo desde `PasswordService.requestReset` (hay un comentario `PENDIENTE`) con el enlace de `PasswordService.buildResetLink`. No registrar el enlace en logs. Para las cuentas **pendientes de verificar** ya se envía el correo de verificación en su lugar.
-3. Frontend: pasar `PASSWORD_RECOVERY_ENABLED` a `true` (`src/app/config/features.ts`) para mostrar el enlace del login.
-4. Pruebas: un único correo por cuenta activa y ninguno si el email no existe, con la misma respuesta pública.
+- **Prueba manual de punta a punta** con MailHog o Brevo y `PASSWORD_RECOVERY_ENABLED=true`.
+- **Cerrar las sesiones abiertas al cambiar la contraseña** (mejora de seguridad pendiente): hoy siguen vigentes.
 
 ### Verificación de correo en el registro
 

@@ -46,6 +46,12 @@ public class EmailService {
         deliver("contrasena-cambiada", to, () -> renderer.passwordChanged(name, LocalDateTime.now()));
     }
 
+    /** Enlace para restablecer la contrasena (vence a los 30 minutos). No se registra el enlace. */
+    @Async("emailTaskExecutor")
+    public void sendPasswordResetEmail(String to, String name, String resetLink) {
+        deliver("recuperacion-contrasena", to, () -> renderer.passwordReset(name, resetLink));
+    }
+
     /** Verificacion del correo al registrarse (hace tambien de bienvenida). No se registra el enlace. */
     @Async("emailTaskExecutor")
     public void sendEmailVerificationEmail(String to, String name, String verificationLink) {

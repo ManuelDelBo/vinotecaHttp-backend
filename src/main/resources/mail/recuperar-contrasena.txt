@@ -1,0 +1,10 @@
+Restablecé tu contraseña
+
+Hola [(${name})], recibimos un pedido para elegir una contraseña nueva en tu cuenta de [(${brand})] [(${brandSuffix})].
+
+Restablecer mi contraseña:
+[(${resetUrl})]
+
+El enlace vence en [(${validityMinutes})] minutos y solo se puede usar una vez.
+
+Si no lo pediste vos, ignorá este correo: tu contraseña no va a cambiar.

@@ -166,6 +166,25 @@ class EmailServiceSmtpTest {
     // ------------------------------------------------------------------ envio
 
     @Test
+    void thePasswordResetEmail_isDelivered_withTheLink_andTheTokenIsNeverLogged() throws Exception {
+        EmailService service = serviceWith(properties(true, false), sender(port(), null, null), true);
+        String link = "http://localhost:4200/reset-password?token=TOKEN-RECUPERACION-987";
+
+        service.sendPasswordResetEmail("cliente@test.com", "Ana", link);
+
+        MimeMessage[] received = GREEN_MAIL.getReceivedMessages();
+        assertThat(received).hasSize(1);
+        assertThat(received[0].getSubject()).isEqualTo("Restablecé tu contraseña en Vinoteca HTTP");
+        assertThat(received[0].getAllRecipients()[0].toString()).isEqualTo("cliente@test.com");
+        assertThat(bodyOf(received[0], "text/html")).contains("Restablecer mi contraseña").contains(link);
+        assertThat(bodyOf(received[0], "text/plain")).contains(link);
+
+        String everything = String.join(" | ", logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).contains("tipo=recuperacion-contrasena")
+                .doesNotContain("TOKEN-RECUPERACION-987").doesNotContain("reset-password");
+    }
+
+    @Test
     void sendsAnHtmlAndPlainTextEmail_withTheRightSenderAndAccents() throws Exception {
         EmailService service = serviceWith(properties(true, false), sender(port(), null, null), true);
 

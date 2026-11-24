@@ -37,7 +37,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -213,7 +215,7 @@ class UsersAndPasswordsIntegrationTest extends AbstractHttpIntegrationTest {
 
         changePassword(token, PASSWORD, PASSWORD)
                 .andExpect(status().isConflict())
-                .andExpect(content().string(containsString("distinta de la actual")));
+                .andExpect(content().string(containsString("diferente de la actual")));
 
         changePassword(token, PASSWORD, "corta").andExpect(status().isBadRequest());
 
@@ -246,8 +248,9 @@ class UsersAndPasswordsIntegrationTest extends AbstractHttpIntegrationTest {
 
         assertThat(forExisting).isEqualTo(forUnknown).isNotBlank();
 
-        // El envio del enlace por correo esta pendiente (etapa de notificaciones).
-        verifyNoInteractions(emailService);
+        // La cuenta existente recibe el enlace por correo; la inexistente, nada (y no se nota en la respuesta).
+        verify(emailService, times(1)).sendPasswordResetEmail(eq(email), any(), any());
+        verifyNoMoreInteractions(emailService);
     }
 
     @Test
@@ -260,7 +263,7 @@ class UsersAndPasswordsIntegrationTest extends AbstractHttpIntegrationTest {
 
         reset(secondToken, "corta", "198.51.100.102").andExpect(status().isBadRequest());
 
-        reset(secondToken, NEW_PASSWORD, "198.51.100.102").andExpect(status().isNoContent());
+        reset(secondToken, NEW_PASSWORD, "198.51.100.102").andExpect(status().isOk());
         login(email, NEW_PASSWORD);
 
         // Mismo enlace otra vez, y el enlace anterior: ya no sirven.

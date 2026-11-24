@@ -22,7 +22,9 @@ API REST de un ecommerce de vinoteca: catálogo con variantes y stock, carrito, 
 | Carrito, checkout idempotente, pedidos con vencimiento (60 min) y máximo 2 pendientes por cliente | Implementado |
 | Pagos **simulados** (aprobados por defecto) y cancelaciones con devolución de stock | Implementado |
 | Correo electrónico por SMTP (Brevo en producción, MailHog en local), en español y enviado **solo después de confirmar la operación**: bienvenida, cambio de contraseña, pedido recibido, compra confirmada y pedido cancelado — ver [`docs/configuracion-correo.md`](docs/configuracion-correo.md) | Implementado (desactivado por defecto) |
-| Recuperación de contraseña por email, verificación de correo, notificaciones | **Pendiente** — ver [`docs/pendientes-notificaciones.md`](docs/pendientes-notificaciones.md) |
+| Recuperación de contraseña por email | **Implementada**, apagada por defecto (`PASSWORD_RECOVERY_ENABLED`) — ver [`docs/recuperacion-contrasena.md`](docs/recuperacion-contrasena.md) |
+| Verificación de correo | **Implementada** — ver [`docs/verificacion-correo.md`](docs/verificacion-correo.md) |
+| Notificaciones internas | **Pendiente** — ver [`docs/pendientes-notificaciones.md`](docs/pendientes-notificaciones.md) |
 | Ofertas, precios promocionales, pasarelas de pago reales | **Fuera de alcance** (el backend de ofertas y notificaciones existe, sin frontend) |
 
 ---
@@ -113,7 +115,7 @@ Detalle con esquemas en Swagger UI (solo desarrollo).
 
 | Dominio | Rutas |
 |---|---|
-| Auth | `POST /api/auth/{register,login,verify-email,resend-verification,forgot-password,reset-password}` |
+| Auth | `POST /api/auth/{register,login,verify-email,resend-verification,forgot-password,reset-password}`, `GET /api/auth/password-recovery` |
 | Usuarios | `GET/POST /api/users`, `GET/PUT /api/users/{id}`, `DELETE /api/users/{id}` (baja lógica), `PATCH /api/users/{id}/activate`, `GET/PUT /api/users/me`, `PUT /api/users/me/password`, `POST /api/users/me/email-verification` |
 | Catálogo público | `GET /api/catalog/{categories,brands,suppliers,products}`, `GET /api/catalog/products/{id}/variants` |
 | Productos | `GET /api/products/search`, `GET /api/products/{id}`, `POST /api/products`, `POST /api/products/with-variants`, `PUT/DELETE /api/products/{id}`, `PATCH /api/products/{id}/activate` |

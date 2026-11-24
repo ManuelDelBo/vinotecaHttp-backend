@@ -38,6 +38,7 @@ public class VerificationRateLimiter {
     private final Map<String, Deque<Instant>> registrationsByIp = new ConcurrentHashMap<>();
     private final Map<String, Deque<Instant>> resendsByIp = new ConcurrentHashMap<>();
     private final Map<String, Deque<Instant>> registrationsByEmail = new ConcurrentHashMap<>();
+    private final Map<String, Deque<Instant>> recoveriesByAccount = new ConcurrentHashMap<>();
 
     @Autowired
     public VerificationRateLimiter(EmailVerificationProperties properties) {
@@ -90,6 +91,16 @@ public class VerificationRateLimiter {
         // Por correo: solo tope por hora (sin espera minima), asi quien se equivoca y reintenta no queda bloqueado.
         checkPerIp(registrationsByEmail, email, properties.maxResendsPerHour(),
                 "Hubo demasiados registros con ese correo.");
+    }
+
+    /**
+     * Recuperacion de contrasena: tope de pedidos por hora por CUENTA DE DESTINO, vengan de la IP que
+     * vengan (evita inundar la casilla de una persona). La clave sale solo de lo que envia el cliente,
+     * asi que el limite se aplica igual exista o no la cuenta y no revela nada.
+     */
+    public void checkAccountRecovery(String email, int maxPerHour) {
+        checkPerIp(recoveriesByAccount, email, maxPerHour,
+                "Ya se pidieron demasiados enlaces de recuperación para esa cuenta.");
     }
 
     /** Reenvio publico: tope por IP sumando todos los correos (el limite por correo va aparte). */

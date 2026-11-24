@@ -18,6 +18,8 @@ public final class UserValidationRules {
     // el que se valida con @Utf8MaxBytes.
     public static final int PASSWORD_MAX = 72;
     public static final int PASSWORD_MAX_BYTES = 72;
+    // Politica de contrasenas NUEVAS (@PasswordPolicy): al menos una letra y un numero; sin exigir
+    // mayusculas ni simbolos. Espejo de passwordPolicyValidators en el frontend.
 
     // Parte local con letras, digitos, punto y los simbolos habituales; dominio
     // con letras, digitos, punto y guion.

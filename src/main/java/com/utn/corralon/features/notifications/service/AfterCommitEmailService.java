@@ -38,6 +38,11 @@ public class AfterCommitEmailService implements IEmailService {
     }
 
     @Override
+    public void sendPasswordResetEmail(String to, String name, String resetLink) {
+        afterCommit(() -> delegate.sendPasswordResetEmail(to, name, resetLink));
+    }
+
+    @Override
     public void sendEmailVerificationEmail(String to, String name, String verificationLink) {
         afterCommit(() -> delegate.sendEmailVerificationEmail(to, name, verificationLink));
     }

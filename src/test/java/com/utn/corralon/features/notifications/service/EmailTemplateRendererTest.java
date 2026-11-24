@@ -251,6 +251,35 @@ class EmailTemplateRendererTest {
                 .contains("vence en 24 horas");
     }
 
+    @Test
+    void passwordReset_hasTheButton_theValidityInMinutes_andNoVisibleUrl() {
+        String link = "http://localhost:4200/reset-password?token=eyJhbGciOi.PAYLOAD.FIRMA";
+
+        RenderedEmail email = renderer.passwordReset("Ana", link);
+
+        assertCleanRender(email);
+        assertThat(email.subject()).isEqualTo("Restablecé tu contraseña en Vinoteca HTTP");
+        assertThat(email.html())
+                .contains("Restablecé tu contraseña")
+                .contains("Restablecer mi contraseña")
+                .contains("href=\"" + link + "\"")
+                .contains("30</span> minutos")
+                .contains("solo se puede usar una vez")
+                .contains("Si no lo pediste vos")
+                .doesNotContain("copiá y pegá");
+        // El enlace vive solo en el boton: la URL con el token no se muestra como texto.
+        assertThat(visibleText(email.html())).doesNotContain("reset-password").doesNotContain("token=");
+        // La version de texto plano (clientes sin HTML) si lo lleva, porque no tiene boton.
+        assertThat(email.text()).contains("Restablecer mi contraseña:").contains(link).contains("vence en 30 minutos");
+    }
+
+    @Test
+    void passwordReset_escapesTheUsersName() {
+        RenderedEmail email = renderer.passwordReset("<script>alert(1)</script>", "http://localhost:4200/reset-password?token=x");
+
+        assertThat(email.html()).doesNotContain("<script>alert(1)</script>").contains("&lt;script&gt;");
+    }
+
     /** Lo que ve una persona en un cliente con HTML: el contenido sin etiquetas ni atributos (el href no cuenta). */
     private static String visibleText(String html) {
         return html.replaceAll("(?s)<style.*?</style>", "").replaceAll("(?s)<[^>]+>", " ");

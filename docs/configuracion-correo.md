@@ -204,7 +204,7 @@ Nada de esto usa Docker ni red externa, salvo la prueba manual de Brevo, que no 
 Quedan fuera de esta tarea, por decisión del proyecto:
 
 - **Frontend de la verificación de correo** (ver [`verificacion-correo.md`](verificacion-correo.md)).
-- **Recuperación de contraseña por correo.** El pedido ya se valida y limita, pero no envía el enlace: falta agregar el correo y activar el enlace del frontend (`PASSWORD_RECOVERY_ENABLED`). Ver [`pendientes-notificaciones.md`](pendientes-notificaciones.md).
+- **Recuperación de contraseña por correo:** implementada y apagada por defecto; ver [`recuperacion-contrasena.md`](recuperacion-contrasena.md).
 - **Ofertas:** definir a qué usuarios, cuándo y bajo qué condiciones se envían los avisos; después, habilitar `MAIL_PROMOTIONS_ENABLED`.
 - **Dominio propio** con SPF, DKIM y DMARC (sección 5).
 - Reintentos o cola persistente de envíos (hoy, un fallo se registra y se pierde).

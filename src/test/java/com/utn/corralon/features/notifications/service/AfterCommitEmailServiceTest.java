@@ -140,4 +140,24 @@ class AfterCommitEmailServiceTest {
 
         verifyNoInteractions(delegate);
     }
+
+    @Test
+    void thePasswordResetEmail_isSentOnlyAfterTheCommit_andNeverWhenRolledBack() {
+        transaction.executeWithoutResult(status -> {
+            service.sendPasswordResetEmail("ana@test.com", "Ana", "http://localhost:4200/reset-password?token=x");
+
+            verifyNoInteractions(delegate);
+        });
+
+        verify(delegate).sendPasswordResetEmail("ana@test.com", "Ana", "http://localhost:4200/reset-password?token=x");
+
+        EmailService other = mock(EmailService.class);
+        AfterCommitEmailService rollingBack = new AfterCommitEmailService(other);
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            rollingBack.sendPasswordResetEmail("ana@test.com", "Ana", "link");
+            throw new IllegalStateException("se revierte");
+        })).isInstanceOf(IllegalStateException.class);
+
+        verifyNoInteractions(other);
+    }
 }

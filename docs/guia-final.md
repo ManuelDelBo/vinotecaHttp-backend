@@ -82,7 +82,7 @@ La URL del backend sale de `src/environments/`:
 - `environment.ts` (desarrollo): `apiUrl: 'http://localhost:8081'`.
 - `environment.production.ts` (build de producción, reemplaza al anterior): **cambiar `apiUrl` por la URL pública del backend antes de desplegar.**
 
-`src/app/config/features.ts` tiene `PASSWORD_RECOVERY_ENABLED = false`: oculta el enlace «¿Olvidaste tu contraseña?» hasta que exista el envío real de correos.
+La recuperación de contraseña se habilita en el backend con `PASSWORD_RECOVERY_ENABLED=true` (apagada por defecto, requiere `MAIL_ENABLED=true`); el frontend lo consulta en `GET /api/auth/password-recovery` y muestra u oculta «¿Olvidaste tu contraseña?». Ver [`recuperacion-contrasena.md`](recuperacion-contrasena.md).
 
 ## 4. Base de datos
 
@@ -183,7 +183,7 @@ npx ng build                    # compila y valida; avisa si el bundle supera el
 
 Pendiente por decisión del proyecto (ver [`pendientes-notificaciones.md`](pendientes-notificaciones.md)):
 
-- Recuperación de contraseña por email y notificaciones. (El servicio de correo, su envío posterior al commit y la verificación de correo del backend ya están implementados.)
+- Notificaciones internas. (El correo, la verificación de correo y la recuperación de contraseña ya están implementados; esta última se activa con `PASSWORD_RECOVERY_ENABLED`.)
 - **Frontend de la verificación de correo** (pantalla «revisá tu correo», página `/verify-email`, login con `EMAIL_NOT_VERIFIED`, perfil): pendiente. Ver [`verificacion-correo.md`](verificacion-correo.md#pendiente-en-angular).
 - Ofertas, precios promocionales y pasarelas de pago reales.
 - Paginación de listados, menú de Pagos en gestión, límite de reintentos de pago.

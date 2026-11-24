@@ -1,5 +1,6 @@
 package com.utn.corralon.features.auth;
 
+import com.utn.corralon.validation.PasswordPolicy;
 import com.utn.corralon.validation.Utf8MaxBytes;
 import com.utn.corralon.features.user.dto.UserValidationRules;
 import jakarta.validation.constraints.Email;
@@ -42,5 +43,6 @@ public class RegisterRequestDTO {
             message = "Password must have between 8 and 72 characters")
     @Utf8MaxBytes(max = UserValidationRules.PASSWORD_MAX_BYTES,
             message = "Password must not exceed 72 bytes (accented characters take more than one)")
+    @PasswordPolicy
     private String password;
 }

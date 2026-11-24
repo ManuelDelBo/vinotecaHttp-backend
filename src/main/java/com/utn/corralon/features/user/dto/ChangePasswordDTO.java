@@ -1,5 +1,6 @@
 package com.utn.corralon.features.user.dto;
 
+import com.utn.corralon.validation.PasswordPolicy;
 import com.utn.corralon.validation.Utf8MaxBytes;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -25,5 +26,6 @@ public class ChangePasswordDTO {
             message = "Password must have between 8 and 72 characters")
     @Utf8MaxBytes(max = UserValidationRules.PASSWORD_MAX_BYTES,
             message = "Password must not exceed 72 bytes (accented characters take more than one)")
+    @PasswordPolicy
     private String newPassword;
 }

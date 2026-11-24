@@ -1,5 +1,6 @@
 package com.utn.corralon.features.auth;
 
+import com.utn.corralon.features.user.dto.PasswordRecoveryStatusDTO;
 import com.utn.corralon.features.emailVerification.dto.ResendVerificationRequestDTO;
 import com.utn.corralon.features.emailVerification.dto.VerifyEmailRequestDTO;
 import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
@@ -45,10 +46,19 @@ public class AuthController {
         return ResponseEntity.ok(new AuthResponse(token));
     }
 
+    @GetMapping("/password-recovery")
+    @Operation(summary = "Estado de la recuperacion de contrasena",
+            description = "Indica si la recuperacion por correo esta habilitada en este servidor. "
+                    + "El frontend lo usa para mostrar u ocultar la opcion. No depende de ninguna cuenta")
+    public ResponseEntity<PasswordRecoveryStatusDTO> passwordRecoveryStatus() {
+        return ResponseEntity.ok(new PasswordRecoveryStatusDTO(passwordService.isRecoveryEnabled()));
+    }
+
     @PostMapping("/forgot-password")
     @Operation(summary = "Pedir recuperacion de contrasena",
-            description = "Envia un enlace de recuperacion si el email pertenece a una cuenta activa. "
-                    + "La respuesta es siempre la misma")
+            description = "Envia un enlace de recuperacion si el email pertenece a una cuenta activa y verificada "
+                    + "(a una cuenta pendiente le reenvia la verificacion). La respuesta es siempre la misma. "
+                    + "Limites: por correo e IP, y 3 por hora por cuenta de destino")
     public ResponseEntity<String> forgotPassword(
             @Valid @RequestBody ForgotPasswordRequestDTO forgotPasswordRequest,
             HttpServletRequest request) {
@@ -58,15 +68,24 @@ public class AuthController {
 
     @PostMapping("/reset-password")
     @Operation(summary = "Restablecer contrasena",
-            description = "Fija una nueva contrasena con el token recibido por correo (un solo uso, 30 minutos)")
-    public ResponseEntity<Void> resetPassword(
+            description = "Fija una nueva contrasena con el token recibido por correo (un solo uso, 30 minutos). "
+                    + "Politica: 8 a 72 caracteres, al menos una letra y un numero, distinta de la actual. "
+                    + "Si el cambio se confirma, devuelve el token de sesion de la cuenta (como el login), que el "
+                    + "frontend usa cuando la persona presiona «Continuar»")
+    public ResponseEntity<AuthResponse> resetPassword(
             @Valid @RequestBody ResetPasswordRequestDTO resetPasswordRequest,
             HttpServletRequest request) {
-        passwordService.resetPassword(
+        // El servicio termina (y confirma la transaccion) ANTES de emitir la sesion: nunca hay token si
+        // el cambio no se aplico.
+        String username = passwordService.resetPassword(
                 resetPasswordRequest.getToken(),
                 resetPasswordRequest.getNewPassword(),
                 request.getRemoteAddr());
-        return ResponseEntity.noContent().build();
+
+        // Mismo mecanismo que el login y la verificacion de correo: roles y permisos reales de la cuenta.
+        String token = jwtService.generateToken(authService.loadByUsername(username));
+
+        return ResponseEntity.ok(new AuthResponse(token));
     }
 
     @PostMapping("/register")

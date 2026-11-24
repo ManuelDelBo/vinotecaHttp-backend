@@ -1,5 +1,6 @@
 package com.utn.corralon.features.notifications.service;
 
+import com.utn.corralon.features.auth.PasswordResetTokenService;
 import com.utn.corralon.features.offer.dto.OfferResponseDTO;
 import com.utn.corralon.features.offer_product.dto.OfferProductResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
@@ -74,6 +75,16 @@ public class EmailTemplateRenderer {
 
         return render("contrasena-cambiada", "Cambiaste tu contraseña",
                 "Te avisamos que tu contraseña se modificó.", ctx);
+    }
+
+    /** Enlace para elegir una contrasena nueva (vence segun PasswordResetTokenService.VALIDITY). */
+    public RenderedEmail passwordReset(String name, String resetLink) {
+        Context ctx = base(name);
+        ctx.setVariable("resetUrl", resetLink);
+        ctx.setVariable("validityMinutes", PasswordResetTokenService.VALIDITY.toMinutes());
+
+        return render("recuperar-contrasena", "Restablecé tu contraseña en " + brand(),
+                "Elegí una contraseña nueva para tu cuenta.", ctx);
     }
 
     /** Verificacion del registro: el correo hace tambien de bienvenida. */

@@ -69,7 +69,7 @@ class AuthControllerValidationTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana@test.com\"", "\"12345678\"")))
+                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana@test.com\"", "\"clave12345\"")))
                 .andExpect(status().isCreated());
 
         ArgumentCaptor<RegisterRequestDTO> captor = ArgumentCaptor.forClass(RegisterRequestDTO.class);
@@ -92,7 +92,7 @@ class AuthControllerValidationTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana@test.com\"", "\"12345678\"")))
+                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana@test.com\"", "\"clave12345\"")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.email").value("ana@test.com"))
                 .andExpect(jsonPath("$.name").value("Ana"))
@@ -110,7 +110,7 @@ class AuthControllerValidationTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana.lopez@gmail.com\"", "\"12345678\"")))
+                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana.lopez@gmail.com\"", "\"clave12345\"")))
                 .andExpect(status().isCreated());
     }
 
@@ -125,7 +125,7 @@ class AuthControllerValidationTest {
                                   "name": "Ana",
                                   "lastName": "Lopez",
                                   "email": "ana@test.com",
-                                  "password": "12345678",
+                                  "password": "clave12345",
                                   "role": "ROLE_ADMIN"
                                 }
                                 """))
@@ -153,11 +153,14 @@ class AuthControllerValidationTest {
         String name = "\"Ana\"";
         String lastName = "\"Lopez\"";
         String email = "\"ana@test.com\"";
-        String password = "\"12345678\"";
+        String password = "\"clave12345\"";
         return Stream.of(
                 Arguments.of("contrasena vacia", registerJson(name, lastName, email, "\"\""), "password"),
                 Arguments.of("contrasena nula", registerJson(name, lastName, email, "null"), "password"),
                 Arguments.of("contrasena de 7 caracteres", registerJson(name, lastName, email, "\"1234567\""), "password"),
+                Arguments.of("contrasena de 7 caracteres con letras y numeros", registerJson(name, lastName, email, "\"abcdef1\""), "password"),
+                Arguments.of("contrasena sin numeros", registerJson(name, lastName, email, "\"sololetrasaqui\""), "password"),
+                Arguments.of("contrasena sin letras", registerJson(name, lastName, email, "\"1234567890\""), "password"),
                 Arguments.of("contrasena de 73 caracteres",
                         registerJson(name, lastName, email, "\"" + "a".repeat(73) + "\""), "password"),
                 Arguments.of("email sin arroba", registerJson(name, lastName, "\"ana.test.com\"", password), "email"),

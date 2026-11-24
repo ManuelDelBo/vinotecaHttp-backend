@@ -48,6 +48,10 @@ import java.util.UUID;
         "spring.docker.compose.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "app.orders.expiration.enabled=false",
+        // Recuperacion de contrasena habilitada y sin tope por cuenta que moleste a otras suites; el tope
+        // real (3 por hora) y el caso apagado se prueban en PasswordRecovery*IntegrationTest.
+        "app.password-recovery.enabled=true",
+        "app.password-recovery.max-requests-per-hour-per-account=100",
         // La limpieza de registros abandonados se prueba llamando al servicio, no esperando al reloj.
         "app.email-verification.abandoned-cleanup.enabled=false",
         // Las pruebas NUNCA envian correo real, aunque el .env local tenga Brevo configurado.

@@ -109,7 +109,7 @@ class UserDtoValidationTest {
                 .email("empleado@test.com")
                 .name("Ana")
                 .lastName("Lopez")
-                .password("12345678")
+                .password("clave12345")
                 .role(Roles.ROLE_EMPLOYEE)
                 .build();
     }
