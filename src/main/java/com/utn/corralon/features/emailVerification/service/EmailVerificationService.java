@@ -1,5 +1,8 @@
 package com.utn.corralon.features.emailVerification.service;
 
+import java.util.Set;
+import java.util.HashSet;
+import com.utn.corralon.features.user.dto.VerificationStatus;
 import com.utn.corralon.exception.BadRequestException;
 import com.utn.corralon.exception.EmailAlreadyVerifiedException;
 import com.utn.corralon.exception.BusinessRuleException;
@@ -250,6 +253,29 @@ public class EmailVerificationService {
     }
 
     // ------------------------------------------------------------------ estado de cuenta
+
+    /** Ids de los usuarios con un enlace de registro vigente (una consulta para todo un listado). */
+    @Transactional(readOnly = true)
+    public Set<Long> usersWithValidLink() {
+        return new HashSet<>(tokens.findUserIdsWithValidRegistrationLink(LocalDateTime.now()));
+    }
+
+    /** Estado de verificacion de la cuenta a partir de los usuarios con enlace vigente. */
+    public static VerificationStatus statusOf(UserEntity user, Set<Long> usersWithValidLink) {
+        if (user.getEmailVerifiedAt() != null) {
+            return VerificationStatus.VERIFIED;
+        }
+
+        return usersWithValidLink.contains(user.getId())
+                ? VerificationStatus.PENDING
+                : VerificationStatus.LINK_EXPIRED;
+    }
+
+    /** Igual que {@link #statusOf(UserEntity, Set)} para una sola cuenta. */
+    @Transactional(readOnly = true)
+    public VerificationStatus statusOf(UserEntity user) {
+        return statusOf(user, user.getEmailVerifiedAt() != null ? Set.of() : usersWithValidLink());
+    }
 
     /** Cuenta nunca verificada, activa y habilitada: solo puede ser un registro pendiente. */
     @Transactional(readOnly = true)

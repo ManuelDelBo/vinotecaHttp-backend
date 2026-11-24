@@ -48,6 +48,8 @@ import java.util.UUID;
         "spring.docker.compose.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "app.orders.expiration.enabled=false",
+        // La limpieza de registros abandonados se prueba llamando al servicio, no esperando al reloj.
+        "app.email-verification.abandoned-cleanup.enabled=false",
         // Las pruebas NUNCA envian correo real, aunque el .env local tenga Brevo configurado.
         "app.mail.enabled=false",
         // Las suites crean decenas de clientes desde la misma IP: el tope por IP del registro y

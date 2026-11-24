@@ -30,6 +30,42 @@ public interface CredentialsRepository extends JpaRepository<CredentialsEntity, 
             """)
     List<AuthorityRow> findAuthorityRowsByUsername(@Param("username") String username);
 
+    // ---- Totales de la gestion de usuarios (usuarios ACTIVOS, por rol) ----
+
+    @Query("""
+            SELECT COUNT(DISTINCT u.id) FROM CredentialsEntity c
+            JOIN c.usuario u JOIN c.roles r
+            WHERE r.role = :role AND u.active = true
+            """)
+    long countActiveByRole(@Param("role") Roles role);
+
+    /** Con el correo confirmado: es lo que cuenta la tarjeta de Clientes. */
+    @Query("""
+            SELECT COUNT(DISTINCT u.id) FROM CredentialsEntity c
+            JOIN c.usuario u JOIN c.roles r
+            WHERE r.role = :role AND u.active = true AND u.emailVerifiedAt IS NOT NULL
+            """)
+    long countActiveVerifiedByRole(@Param("role") Roles role);
+
+    /** Sin confirmar el correo (enlace vigente o vencido). */
+    @Query("""
+            SELECT COUNT(DISTINCT u.id) FROM CredentialsEntity c
+            JOIN c.usuario u JOIN c.roles r
+            WHERE r.role = :role AND u.active = true AND u.emailVerifiedAt IS NULL
+            """)
+    long countActiveUnverifiedByRole(@Param("role") Roles role);
+
+    /** Sin confirmar el correo y con el enlace de registro todavia vigente. */
+    @Query("""
+            SELECT COUNT(DISTINCT u.id) FROM CredentialsEntity c
+            JOIN c.usuario u JOIN c.roles r
+            WHERE r.role = :role AND u.active = true AND u.emailVerifiedAt IS NULL
+              AND EXISTS (SELECT 1 FROM EmailVerificationTokenEntity t
+                           WHERE t.user = u AND t.usedAt IS NULL AND t.expiresAt > :now
+                             AND LOWER(t.email) = LOWER(u.email))
+            """)
+    long countActiveUnverifiedWithValidLinkByRole(@Param("role") Roles role, @Param("now") java.time.LocalDateTime now);
+
     interface AuthorityRow {
         Boolean getEnabled();
 

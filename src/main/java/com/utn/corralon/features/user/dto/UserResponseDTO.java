@@ -21,6 +21,8 @@ public class UserResponseDTO {
     private Boolean active;
     /** true si el correo ya fue verificado. */
     private Boolean emailVerified;
+    /** VERIFIED, PENDING (enlace vigente) o LINK_EXPIRED (enlace vencido, la cuenta sigue existiendo). */
+    private VerificationStatus verificationStatus;
     /** Direccion nueva pendiente de confirmar (solo en el perfil propio y al pedir un cambio). */
     private String pendingEmail;
 }

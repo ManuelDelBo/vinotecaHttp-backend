@@ -96,11 +96,16 @@ public class UserService implements IUserService {
 
     @Override
     public List<UserResponseDTO> getAll() {
+        Set<Long> usersWithValidLink = emailVerification.usersWithValidLink();
+
         return userRepository.findAllByActiveTrue().stream()
+                .filter(user -> !UserPurgeService.isAnonymized(user.getEmail()))
                 .map(user -> {
                     CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
                             .orElse(null);
-                    return userMapper.toResponse(user, credentials);
+                    UserResponseDTO dto = userMapper.toResponse(user, credentials);
+                    dto.setVerificationStatus(EmailVerificationService.statusOf(user, usersWithValidLink));
+                    return dto;
                 })
                 .toList();
     }
@@ -112,7 +117,9 @@ public class UserService implements IUserService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with ID: ", externalId));
         CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
                 .orElseThrow(() -> new ResourceNotFoundException("Credentials not found for user: ", externalId));
-        return userMapper.toResponse(user, credentials);
+        UserResponseDTO dto = userMapper.toResponse(user, credentials);
+        dto.setVerificationStatus(emailVerification.statusOf(user));
+        return dto;
     }
 
     @Override
@@ -438,6 +445,8 @@ public class UserService implements IUserService {
         existing.setName(dto.getName());
         existing.setLastName(dto.getLastName());
         existing.setPassword(encoded);
+        // Es un registro nuevo: el plazo de 7 dias para confirmar el correo empieza de nuevo.
+        existing.setCreatedAt(LocalDateTime.now());
         credentials.setPassword(encoded);
 
         UserEntity saved = userRepository.save(existing);
@@ -450,11 +459,17 @@ public class UserService implements IUserService {
 
     @Override
     public List<UserResponseDTO> getInactiveUsers() {
+        Set<Long> usersWithValidLink = emailVerification.usersWithValidLink();
+
         return userRepository.findAllByActiveFalse().stream()
+                // Las cuentas anonimizadas (eliminadas) no se listan.
+                .filter(user -> !UserPurgeService.isAnonymized(user.getEmail()))
                 .map(user -> {
                     CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
                             .orElse(null);
-                    return userMapper.toResponse(user, credentials);
+                    UserResponseDTO dto = userMapper.toResponse(user, credentials);
+                    dto.setVerificationStatus(EmailVerificationService.statusOf(user, usersWithValidLink));
+                    return dto;
                 })
                 .toList();
     }
@@ -464,6 +479,7 @@ public class UserService implements IUserService {
     public void activate(UUID externalId) {
         UserEntity entity = userRepository.findByExternalId(externalId)
                 .filter(user -> !user.getActive())
+                .filter(user -> !UserPurgeService.isAnonymized(user.getEmail()))
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Cannot be activated. User not found with ID: ", externalId)
                 );

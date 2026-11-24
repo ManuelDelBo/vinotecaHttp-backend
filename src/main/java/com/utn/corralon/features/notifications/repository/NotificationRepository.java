@@ -12,5 +12,7 @@ import java.util.UUID;
 public interface NotificationRepository extends JpaRepository<NotificationEntity, Long> {
     Optional<NotificationEntity> findByExternalId(UUID externalId);
     List<NotificationEntity> findAllByUser_ExternalIdOrderByCreatedAtDesc(UUID userExternalId);
+    boolean existsByUser_ExternalId(UUID userExternalId);
+
     void deleteAllByUser_ExternalId(UUID userExternalId); // Para marcar todas como leidas o eliminarlas
 }

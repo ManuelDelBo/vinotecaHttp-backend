@@ -1,5 +1,10 @@
 package com.utn.corralon.features.user.controller;
 
+import com.utn.corralon.features.user.service.UserSummaryService;
+import com.utn.corralon.features.user.dto.UserSummaryDTO;
+import com.utn.corralon.features.user.service.UserPurgeService;
+import com.utn.corralon.features.user.dto.UserPurgeResponseDTO;
+import com.utn.corralon.features.user.dto.UserPurgeRequestDTO;
 import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
 import com.utn.corralon.features.user.dto.ChangePasswordDTO;
 import com.utn.corralon.features.user.dto.UserProfileUpdateDTO;
@@ -32,6 +37,8 @@ public class UserController {
     private final IUserService userService;
     private final PasswordService passwordService;
     private final EmailVerificationService emailVerificationService;
+    private final UserPurgeService userPurgeService;
+    private final UserSummaryService userSummaryService;
 
     @PostMapping
     @PreAuthorize("hasAuthority('USER_CREATE')")
@@ -46,6 +53,15 @@ public class UserController {
     @Operation(summary = "Listar usuarios", description = "Retorna todos los usuarios del sistema")
     public ResponseEntity<List<UserResponseDTO>> getAll() {
         return ResponseEntity.ok(userService.getAll());
+    }
+
+    @GetMapping("/summary")
+    @PreAuthorize("hasAuthority('USER_LIST')")
+    @Operation(summary = "Totales de la gestion de usuarios",
+            description = "Administradores, empleados y clientes VERIFICADOS (activos). Los clientes pendientes de "
+                    + "verificacion o con el enlace vencido se informan aparte y no se suman a los verificados")
+    public ResponseEntity<UserSummaryDTO> summary() {
+        return ResponseEntity.ok(userSummaryService.summary());
     }
 
     @GetMapping("/me")
@@ -141,6 +157,26 @@ public class UserController {
             Authentication authentication) {
         userService.delete(externalId, authentication.getName());
         return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{externalId}/permanent")
+    @PreAuthorize("hasAuthority('USER_DELETE') and hasAuthority('ROLE_ADMIN')")
+    @Operation(summary = "Eliminar definitivamente un cliente deshabilitado",
+            description = "Solo ADMIN. Libera el correo de un cliente DESHABILITADO: sin pedidos se borra por completo; "
+                    + "con pedidos se anonimiza para conservar el historial. Exige repetir el correo exacto de la cuenta")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Cuenta eliminada o anonimizada"),
+            @ApiResponse(responseCode = "400", description = "El correo de confirmacion no coincide"),
+            @ApiResponse(responseCode = "403", description = "No es administrador"),
+            @ApiResponse(responseCode = "404", description = "Usuario no encontrado"),
+            @ApiResponse(responseCode = "409", description = "Cuenta habilitada, administrativa, propia o con pedidos pendientes")
+    })
+    public ResponseEntity<UserPurgeResponseDTO> purge(
+            @Parameter(description = "ID externo del usuario") @PathVariable UUID externalId,
+            @RequestBody @Valid UserPurgeRequestDTO request,
+            Authentication authentication) {
+        return ResponseEntity.ok(
+                userPurgeService.purge(externalId, request.getConfirmEmail(), authentication.getName()));
     }
 
     @GetMapping("/inactive")

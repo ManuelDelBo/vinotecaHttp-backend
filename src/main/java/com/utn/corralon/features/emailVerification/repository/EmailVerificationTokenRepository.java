@@ -37,6 +37,21 @@ public interface EmailVerificationTokenRepository extends JpaRepository<EmailVer
             """)
     int invalidatePending(@Param("user") UserEntity user, @Param("now") LocalDateTime now);
 
+    /**
+     * Ids de los usuarios con un enlace de VERIFICACION DE REGISTRO vigente (sin usar y sin vencer, y
+     * para su direccion actual: un enlace de cambio de correo no cuenta).
+     */
+    @Query("""
+            SELECT DISTINCT t.user.id FROM EmailVerificationTokenEntity t
+             WHERE t.usedAt IS NULL AND t.expiresAt > :now AND LOWER(t.email) = LOWER(t.user.email)
+            """)
+    List<Long> findUserIdsWithValidRegistrationLink(@Param("now") LocalDateTime now);
+
+    /** Borra todos los tokens del usuario (eliminacion definitiva de la cuenta). */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM EmailVerificationTokenEntity t WHERE t.user = :user")
+    int deleteByUser(@Param("user") UserEntity user);
+
     /** Tokens emitidos al usuario desde el instante indicado, usados o no. */
     long countByUserAndCreatedAtAfter(UserEntity user, LocalDateTime since);
 
