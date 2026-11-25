@@ -117,10 +117,16 @@ public class EmailTemplateRenderer {
                 "Tenés tiempo hasta " + (view.expiresAt() == null ? "el vencimiento" : view.expiresAt()) + " para pagarlo.", ctx);
     }
 
-    public RenderedEmail purchaseConfirmed(String name, OrderResponseDTO order) {
+    /**
+     * Compra confirmada. Todo sale de los datos guardados del pedido; la fecha de compra es la de
+     * aprobacion del pago ({@code paidAt}) y, si faltara, la de creacion del pedido.
+     */
+    public RenderedEmail purchaseConfirmed(String name, OrderResponseDTO order, LocalDateTime paidAt) {
         Context ctx = base(name);
         OrderView view = view(order);
         ctx.setVariable("order", view);
+        ctx.setVariable("purchaseDate", paidAt != null ? DATE_TIME.format(paidAt) : view.createdAt());
+        ctx.setVariable("subtotal", subtotal(order));
 
         return render("compra-confirmada", "Compra confirmada: pedido " + view.number(),
                 "Acreditamos el pago de tu pedido " + view.number() + ".", ctx);
@@ -217,6 +223,19 @@ public class EmailTemplateRenderer {
                 items,
                 money(order.getTotal()),
                 frontendUrl + "/orders/" + order.getExternalId());
+    }
+
+    /** Suma de los subtotales guardados de cada item. Hoy el pedido no tiene envio ni descuentos: coincide con el total. */
+    private static String subtotal(OrderResponseDTO order) {
+        if (order.getItems() == null || order.getItems().isEmpty()) {
+            return money(order.getTotal());
+        }
+
+        BigDecimal sum = BigDecimal.ZERO;
+        for (OrderItemResponseDTO item : order.getItems()) {
+            sum = sum.add(item.getSubtotal() == null ? BigDecimal.ZERO : item.getSubtotal());
+        }
+        return money(sum);
     }
 
     private static String address(OrderResponseDTO order) {

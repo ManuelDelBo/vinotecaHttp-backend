@@ -4,10 +4,11 @@
 <body>
 <div id="content">
 <h1 class="h1 txt" style="margin:0 0 16px 0;font-family:Georgia, 'Times New Roman', serif;font-size:28px;font-weight:500;letter-spacing:-0.8px;line-height:1.2;color:#282127;">¡Compra confirmada!</h1>
-<p class="txt" style="margin:0 0 14px 0;color:#282127;">Hola <span th:text="${name}">Ana</span>, acreditamos el pago de tu pedido. ¡Gracias por tu compra!</p>
-<div th:replace="~{_layout :: orderSummary(${order})}"></div>
-<p class="txt" style="margin:14px 0 0 0;font-size:14px;color:#282127;"><strong th:text="${order.deliveryLabel}">Retiro en el local</strong><span th:if="${order.deliveryDetail != ''}"><br><span class="muted" style="color:#71666c;" th:text="${order.deliveryDetail}">Calle 123</span></span></p>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Hola <span th:text="${name}">Ana</span>, acreditamos el pago de tu pedido y tu compra quedó confirmada. Este es el detalle:</p>
+<div th:replace="~{_layout :: purchaseSummary(${order}, ${purchaseDate}, ${subtotal})}"></div>
+<p class="txt" style="margin:14px 0 0 0;font-size:14px;color:#282127;"><span class="muted" style="color:#71666c;">Entrega</span><br><strong th:text="${order.deliveryLabel}">Retiro en el local</strong><span th:if="${order.deliveryDetail != ''}"><br><span class="muted" style="color:#71666c;" th:text="${order.deliveryDetail}">Calle 123</span></span></p>
 <div th:replace="~{_layout :: button(${order.url}, 'Ver mi pedido')}"></div>
+<p class="muted" style="margin:22px 0 0 0;font-size:14px;color:#71666c;">Gracias por elegir <span th:text="${brand + ' ' + brandSuffix}">Vinoteca HTTP</span>. ¡Que disfrutes tu compra!</p>
 </div>
 </body>
 </html>

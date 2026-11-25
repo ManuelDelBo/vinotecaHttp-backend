@@ -71,16 +71,18 @@ public class EmailService {
     }
 
     /**
-     * Cambio de estado de un pedido. "PAID" es la compra confirmada (pago
-     * acreditado); cualquier otro estado usa el aviso generico.
+     * Compra confirmada: el pago se aprobo. Se arma solo con los datos guardados del pedido y del pago
+     * (items, precios, entrega) y la fecha de aprobacion del pago.
      */
     @Async("emailTaskExecutor")
+    public void sendPurchaseConfirmationEmail(String to, String name, OrderResponseDTO order, LocalDateTime paidAt) {
+        deliver("compra-confirmada", to, () -> renderer.purchaseConfirmed(name, order, paidAt));
+    }
+
+    /** Aviso generico de cambio de estado de un pedido (la compra confirmada tiene su propio metodo). */
+    @Async("emailTaskExecutor")
     public void sendOrderStatusChangedEmail(String to, String name, OrderResponseDTO order, String newStatus) {
-        if ("PAID".equals(newStatus)) {
-            deliver("compra-confirmada", to, () -> renderer.purchaseConfirmed(name, order));
-        } else {
-            deliver("estado-pedido", to, () -> renderer.orderStatusChanged(name, order, newStatus));
-        }
+        deliver("estado-pedido", to, () -> renderer.orderStatusChanged(name, order, newStatus));
     }
 
     @Async("emailTaskExecutor")
@@ -110,6 +112,12 @@ public class EmailService {
 
         if (!properties.enabled()) {
             log.info("Correo omitido (desactivado): tipo={} destinatario={}", kind, masked);
+            return;
+        }
+
+        // Sin destinatario no hay a quien escribir: se omite sin error (y sin armar el correo).
+        if (to == null || to.isBlank()) {
+            log.warn("Correo omitido (sin destinatario): tipo={}", kind);
             return;
         }
 

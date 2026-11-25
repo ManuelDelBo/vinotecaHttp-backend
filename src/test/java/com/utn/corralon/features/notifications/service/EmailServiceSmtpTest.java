@@ -208,17 +208,92 @@ class EmailServiceSmtpTest {
         assertThat(bodyOf(message, "text/plain")).contains("María Peña").contains("Pagalo antes del");
     }
 
+    private static final LocalDateTime PAID_AT = LocalDateTime.of(2026, 11, 20, 18, 31);
+
+    private static OrderResponseDTO paidOrder() {
+        OrderResponseDTO order = order();
+        order.setStatus(OrderStatus.PAID);
+        order.setExpiresAt(null);
+        return order;
+    }
+
     @Test
-    void thePaidStatus_sendsThePurchaseConfirmation_andOtherStatusesTheGenericNotice() throws Exception {
+    void thePurchaseConfirmation_arrivesOnce_withHtmlAndPlainText_andTheStoredOrderData() throws Exception {
         EmailService service = serviceWith(properties(true, false), sender(port(), null, null), true);
 
-        service.sendOrderStatusChangedEmail("cliente@test.com", "Ana", order(), "PAID");
+        service.sendPurchaseConfirmationEmail("cliente@test.com", "María Peña", paidOrder(), PAID_AT);
+
+        MimeMessage[] received = GREEN_MAIL.getReceivedMessages();
+        assertThat(received).hasSize(1);
+        MimeMessage message = received[0];
+        assertThat(message.getSubject()).isEqualTo("Compra confirmada: pedido #ABCDEF12");
+        assertThat(message.getAllRecipients()[0].toString()).isEqualTo("cliente@test.com");
+        assertThat(contentTypes(message)).contains("multipart/alternative", "text/plain", "text/html");
+
+        // La fecha de compra es la de aprobacion del pago, no la de creacion del pedido (18:30).
+        for (String body : new String[]{bodyOf(message, "text/html"), bodyOf(message, "text/plain")}) {
+            assertThat(body).contains("María Peña").contains("#ABCDEF12")
+                    .contains("20/11/2026 18:31")
+                    .contains("Malbec Reserva").contains("750 ml")
+                    .contains("$ 1.450,25").contains("$ 2.900,50")
+                    .contains("Subtotal").contains("Total")
+                    .contains("Retiro en el local")
+                    .contains("http://localhost:4200/orders/")
+                    .doesNotContain("Pagalo antes");
+        }
+        assertThat(bodyOf(message, "text/html")).contains("Precio unit.").contains("Gracias por elegir");
+        assertThat(bodyOf(message, "text/plain")).contains("Cantidad: 2").contains("Precio unitario: $ 1.450,25");
+    }
+
+    @Test
+    void otherStatuses_keepUsingTheGenericNotice() throws Exception {
+        EmailService service = serviceWith(properties(true, false), sender(port(), null, null), true);
+
         service.sendOrderStatusChangedEmail("cliente@test.com", "Ana", order(), "CANCELLED");
 
         MimeMessage[] received = GREEN_MAIL.getReceivedMessages();
-        assertThat(received).hasSize(2);
-        assertThat(received[0].getSubject()).isEqualTo("Compra confirmada: pedido #ABCDEF12");
-        assertThat(received[1].getSubject()).isEqualTo("Actualizamos tu pedido #ABCDEF12");
+        assertThat(received).hasSize(1);
+        assertThat(received[0].getSubject()).isEqualTo("Actualizamos tu pedido #ABCDEF12");
+    }
+
+    @Test
+    void thePurchaseConfirmation_isSkippedWhenDisabled() {
+        EmailService service = serviceWith(properties(false, false), sender(port(), null, null), true);
+
+        service.sendPurchaseConfirmationEmail("cliente@test.com", "Ana", paidOrder(), PAID_AT);
+
+        assertThat(GREEN_MAIL.getReceivedMessages()).isEmpty();
+        assertThat(logs.list).anyMatch(event -> event.getFormattedMessage().contains("desactivado")
+                && event.getFormattedMessage().contains("tipo=compra-confirmada"));
+    }
+
+    @Test
+    void withoutARecipient_theEmailIsSkipped_withoutErrors() {
+        EmailService service = serviceWith(properties(true, false), sender(port(), null, null), true);
+
+        assertThatCode(() -> {
+            service.sendPurchaseConfirmationEmail(null, "Ana", paidOrder(), PAID_AT);
+            service.sendPurchaseConfirmationEmail("  ", "Ana", paidOrder(), PAID_AT);
+            service.sendPurchaseConfirmationEmail("", "Ana", paidOrder(), PAID_AT);
+        }).doesNotThrowAnyException();
+
+        assertThat(GREEN_MAIL.getReceivedMessages()).isEmpty();
+        assertThat(logs.list).filteredOn(event -> event.getFormattedMessage().contains("sin destinatario")).hasSize(3);
+        assertThat(logs.list).noneMatch(event -> event.getFormattedMessage().contains("No se pudo enviar"));
+    }
+
+    @Test
+    void anSmtpFailure_whileConfirmingAPurchase_isLoggedWithoutDataAndNeverThrown() {
+        // Puerto 9 (discard) sin servicio: conexion rechazada.
+        EmailService service = serviceWith(properties(true, false), sender(9, null, null), true);
+
+        assertThatCode(() -> service.sendPurchaseConfirmationEmail("ana.perez@test.com", "Ana", paidOrder(), PAID_AT))
+                .doesNotThrowAnyException();
+
+        String everything = String.join("\n", logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+        assertThat(everything).contains("No se pudo enviar el correo").contains("tipo=compra-confirmada")
+                .contains("a***@test.com")
+                .doesNotContain("ana.perez@test.com").doesNotContain("Malbec").doesNotContain("2.900");
     }
 
     @Test

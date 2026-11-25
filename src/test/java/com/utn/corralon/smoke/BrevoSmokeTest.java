@@ -83,7 +83,7 @@ class BrevoSmokeTest {
 
         try {
             service.sendWelcomeEmail(to, "Cliente de prueba");
-            service.sendOrderStatusChangedEmail(to, "Cliente de prueba", sampleOrder(OrderStatus.PAID), "PAID");
+            service.sendPurchaseConfirmationEmail(to, "Cliente de prueba", sampleOrder(OrderStatus.PAID), java.time.LocalDateTime.now());
             service.sendOrderCancelledEmail(to, "Cliente de prueba", sampleOrder(OrderStatus.CANCELLED),
                     "Venció el plazo para pagar el pedido.");
         } finally {

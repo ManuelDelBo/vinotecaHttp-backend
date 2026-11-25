@@ -39,6 +39,8 @@ class AfterCommitEmailServiceTest {
         }
     }
 
+    private static final java.time.LocalDateTime PAID_AT = java.time.LocalDateTime.of(2026, 11, 20, 18, 31);
+
     private final EmailService delegate = mock(EmailService.class);
     private final AfterCommitEmailService service = new AfterCommitEmailService(delegate);
     private final TransactionTemplate transaction = new TransactionTemplate(new FakeTransactionManager());
@@ -81,12 +83,12 @@ class AfterCommitEmailServiceTest {
 
         transaction.executeWithoutResult(status -> {
             service.sendOrderCreatedEmail("ana@test.com", "Ana", order);
-            service.sendOrderStatusChangedEmail("ana@test.com", "Ana", order, "PAID");
+            service.sendPurchaseConfirmationEmail("ana@test.com", "Ana", order, PAID_AT);
             verifyNoInteractions(delegate);
         });
 
         verify(delegate).sendOrderCreatedEmail("ana@test.com", "Ana", order);
-        verify(delegate).sendOrderStatusChangedEmail("ana@test.com", "Ana", order, "PAID");
+        verify(delegate).sendPurchaseConfirmationEmail("ana@test.com", "Ana", order, PAID_AT);
     }
 
     @Test

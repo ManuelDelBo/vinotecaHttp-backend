@@ -123,7 +123,7 @@ Todos están en español y salen **después de confirmar la transacción** (secc
 | Alta de un usuario por un administrador | Bienvenida | `UserService.create` |
 | Cambio de contraseña (propia o por reseteo administrativo) | Contraseña cambiada | `UserService`, `PasswordService` |
 | Checkout: el pedido se crea (queda `PENDING_PAYMENT`) | **Pedido recibido**, con fecha límite de pago | `OrderService.createFromCart` |
-| El pago se acredita (`PAID`, solo en `PaymentService`) | **Compra confirmada** | `PaymentService.pay` |
+| El pago se acredita (`PAID`, solo en `PaymentService`) | **Compra confirmada** | `PaymentService.pay` → `IEmailService.sendPurchaseConfirmationEmail` |
 | El pedido se cancela (cliente, tienda, vencimiento o pago rechazado) | Pedido cancelado, con el motivo | `OrderLifecycleService` |
 | Activación de una oferta | Promoción — **bloqueada** (`MAIL_PROMOTIONS_ENABLED=false`) | `OfferService` |
 
@@ -133,6 +133,19 @@ Sobre duplicados y falsas confirmaciones:
 - Repetir un checkout con la misma `Idempotency-Key` devuelve el pedido original y **no** envía otro correo.
 - Un pago rechazado cancela el pedido y envía «cancelado», no «confirmado».
 - Un checkout que falla (carrito vacío, sin stock) revierte la operación y **no envía nada**.
+
+### Correo de compra confirmada
+
+Método propio: `IEmailService.sendPurchaseConfirmationEmail(to, name, order, paidAt)` (ya no se usa el aviso genérico de estado para `PAID`).
+
+- **Cuándo:** una sola vez, cuando `PaymentService.pay` deja el pedido en `PAID` y confirma la transacción (`AfterCommitEmailService`). Si algo falla antes del commit, no sale nada.
+- **Un solo correo:** el pago se hace con el pedido bloqueado y exige `PENDING_PAYMENT`; un segundo pago (repetido o simultáneo) responde error y no envía otro correo.
+- **Datos:** solo los guardados. Destinatario y nombre: el cliente del pedido en la base. Items, nombres, cantidades, precios unitarios, subtotales, total, tipo de entrega y dirección: el pedido guardado (las capturas hechas al comprar). **Fecha de compra: la fecha de aprobación del pago** (`payments.created_at`; la simulación aprueba en el mismo instante en que registra el pago). El frontend solo envía el id del pedido y el medio de pago.
+- **Contenido:** saludo, «¡Compra confirmada!», número de pedido, fecha de compra, tabla con producto, cantidad, precio unitario y subtotal por línea, **Subtotal** y **Total** (hoy iguales: el pedido no tiene costo de envío ni descuentos), entrega («Retiro en el local» o «Envío a domicilio» con la dirección), botón «Ver mi pedido» y agradecimiento. HTML responsive con la identidad de la tienda (colores, Georgia, modo oscuro) y versión de texto plano con el mismo contenido (`mail/compra-confirmada.html` y `.txt`, fragmento `purchaseSummary` de `_layout.html`).
+- **Errores de SMTP:** se registran (tipo, destinatario enmascarado y causa) y **no** revierten ni modifican la compra ni el pago.
+- **Sin destinatario:** si el email está vacío, el envío se omite con un aviso en el log y sin error.
+- **`MAIL_ENABLED=false`:** no se arma ni se envía nada.
+- **Limitación:** no hay registro persistente de envíos ni reintentos. Si la aplicación se cae entre el commit y el envío, o la cola de correos (100) se llena, el correo se pierde (nunca se duplica).
 
 ## 7. Seguridad y logs
 
@@ -170,11 +183,14 @@ Cada plantilla se revisó visualmente en ancho móvil (375 px) y de escritorio, 
 | `MailSetupTest` | Validación al arrancar, modo automático (Brevo/MailHog), producción | `./mvnw test` |
 | `EmailTemplateRendererTest` | Español, escape, enlaces, aspecto, cada correo | `./mvnw test` |
 | `AfterCommitEmailServiceTest` | Commit envía; rollback no; fallo posterior no revierte | `./mvnw test` |
-| `EmailServiceSmtpTest` | Envío SMTP real contra un servidor en memoria (GreenMail): remitente, tildes, texto+HTML, autenticación, fallos, logs sin secretos | `./mvnw test` |
+| `EmailServiceSmtpTest` | Envío SMTP real contra un servidor en memoria (GreenMail): remitente, tildes, texto+HTML, autenticación, fallos, logs sin secretos; compra confirmada (contenido, sin destinatario, desactivado, servidor caído) | `./mvnw test` |
+| `PurchaseConfirmationEmailIntegrationTest` | Compra y pago por HTTP con la cadena real de correo hacia GreenMail: un solo correo, datos guardados, retiro y envío, sin duplicados (pago repetido, simultáneo, checkout repetido), fallo SMTP sin afectar pedido ni pago, correo desactivado | `.\scripts\it-db.ps1 maven verify -Pintegration` |
+| `PurchaseRejectedPaymentIntegrationTest` | Un pago rechazado no envía la confirmación (cancela y avisa la cancelación) | ídem |
 | `MailMaskingTest` | Enmascarado de direcciones | `./mvnw test` |
 | `BrevoSmokeTest` | **Manual**: 3 correos reales con Brevo | `.\scripts\mail-smoke.ps1 -To <correo> -Confirm ENVIAR` |
+| `MailHogSmokeTest` | **Manual** y opcional: envía la compra confirmada al MailHog local (1025) y la busca en su API (8025); se saltea si MailHog no está levantado. No sale ningún correo afuera | `./mvnw test -Dtest=MailHogSmokeTest` |
 
-Nada de esto usa Docker ni red externa, salvo la prueba manual de Brevo, que no corre sola.
+Nada de esto usa Docker ni red externa, salvo las pruebas manuales: la de Brevo (no corre sola) y la de MailHog (solo habla con el contenedor local).
 
 ## 10. Despliegue
 

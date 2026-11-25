@@ -137,9 +137,11 @@ class EmailTemplateRendererTest {
         assertThat(email.html() + email.text()).doesNotContain("Compra confirmada");
     }
 
+    private static final LocalDateTime PAID_AT = LocalDateTime.of(2026, 11, 20, 18, 31);
+
     @Test
     void purchaseConfirmed_confirmsThePaymentAndShowsTheDeliveryAddress() {
-        RenderedEmail email = renderer.purchaseConfirmed("Ana", order(DeliveryType.DELIVERY, OrderStatus.PAID));
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", order(DeliveryType.DELIVERY, OrderStatus.PAID), PAID_AT);
 
         assertCleanRender(email);
         assertThat(email.subject()).isEqualTo("Compra confirmada: pedido #ABCDEF12");
@@ -149,6 +151,90 @@ class EmailTemplateRendererTest {
                 .contains("Envío a domicilio")
                 .contains("Av. San Martín 1234, piso 3, depto. B, Rosario (CP 2000)")
                 .doesNotContain("Pagalo antes");
+    }
+
+    @Test
+    void purchaseConfirmed_showsQuantityUnitPriceSubtotalAndTotal_inHtmlAndPlainText() {
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", order(DeliveryType.PICKUP, OrderStatus.PAID), PAID_AT);
+
+        assertCleanRender(email);
+        assertThat(email.html())
+                .contains("Producto").contains("Cant.").contains("Precio unit.")
+                .contains("Malbec Reserva").contains("750 ml")
+                .contains("$ 1.450,25").contains("$ 2.900,50")
+                .contains("Subtotal").contains("$ 4.350,50")
+                .contains("Gracias por elegir");
+        // Mismo contenido en el texto plano.
+        assertThat(email.text())
+                .contains("Cantidad: 2").contains("Precio unitario: $ 1.450,25")
+                .contains("Subtotal: $ 2.900,50").contains("Total: $ 4.350,50")
+                .contains("Gracias por elegir");
+    }
+
+    @Test
+    void purchaseConfirmed_usesThePaymentDateAsPurchaseDate() {
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", order(DeliveryType.PICKUP, OrderStatus.PAID), PAID_AT);
+
+        // El pedido se creo a las 18:30; el pago se aprobo a las 18:31.
+        assertThat(email.html()).contains("Fecha de compra").contains("20/11/2026 18:31");
+        assertThat(email.text()).contains("Fecha de compra: 20/11/2026 18:31");
+        assertThat(email.html() + email.text()).doesNotContain("18:30");
+    }
+
+    @Test
+    void purchaseConfirmed_withoutPaymentDate_fallsBackToTheOrderDate() {
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", order(DeliveryType.PICKUP, OrderStatus.PAID), null);
+
+        assertCleanRender(email);
+        assertThat(email.text()).contains("Fecha de compra: 20/11/2026 18:30");
+    }
+
+    @Test
+    void purchaseConfirmed_forAPickup_hasNoAddress_andForADelivery_hasIt() {
+        RenderedEmail pickup = renderer.purchaseConfirmed("Ana", order(DeliveryType.PICKUP, OrderStatus.PAID), PAID_AT);
+        RenderedEmail delivery = renderer.purchaseConfirmed("Ana", order(DeliveryType.DELIVERY, OrderStatus.PAID), PAID_AT);
+
+        assertThat(pickup.html() + pickup.text()).contains("Retiro en el local").doesNotContain("Av. San Martín");
+        assertThat(delivery.html() + delivery.text()).contains("Envío a domicilio")
+                .contains("Av. San Martín 1234, piso 3, depto. B, Rosario (CP 2000)");
+    }
+
+    @Test
+    void purchaseConfirmed_sumsTheStoredItemSubtotals_forSeveralItems() {
+        OrderResponseDTO order = order(DeliveryType.PICKUP, OrderStatus.PAID);
+        OrderItemResponseDTO second = new OrderItemResponseDTO();
+        second.setProductName("Torrontés");
+        second.setQuantity(1);
+        second.setUnitPrice(new BigDecimal("1450.00"));
+        second.setSubtotal(new BigDecimal("1450.00"));
+        order.setItems(List.of(order.getItems().get(0), second));
+        order.setTotal(new BigDecimal("4350.50"));
+
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", order, PAID_AT);
+
+        assertThat(email.text()).contains("Subtotal: $ 4.350,50").contains("Total: $ 4.350,50")
+                .contains("Torrontés").contains("Precio unitario: $ 1.450,00");
+    }
+
+    @Test
+    void purchaseConfirmed_escapesUserDataInTheHtml() {
+        OrderResponseDTO order = order(DeliveryType.DELIVERY, OrderStatus.PAID);
+        order.getItems().get(0).setProductName("<script>alert(1)</script>");
+        order.setDeliveryStreet("<b>Calle</b>");
+
+        RenderedEmail email = renderer.purchaseConfirmed("<i>Ana</i>", order, PAID_AT);
+
+        assertThat(email.html()).doesNotContain("<script>").doesNotContain("<b>Calle").doesNotContain("<i>Ana");
+        assertThat(email.text()).contains("<script>alert(1)</script>");
+    }
+
+    @Test
+    void purchaseConfirmed_isResponsive_andKeepsTheBrandStyle() {
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", order(DeliveryType.PICKUP, OrderStatus.PAID), PAID_AT);
+
+        assertThat(email.html())
+                .contains("name=\"viewport\"").contains("max-width: 620px").contains("prefers-color-scheme: dark")
+                .contains("#673451").contains("#c5a77b").contains("Georgia");
     }
 
     @Test

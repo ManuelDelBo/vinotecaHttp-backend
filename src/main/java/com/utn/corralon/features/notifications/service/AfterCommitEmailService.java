@@ -9,6 +9,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.LocalDateTime;
+
 /**
  * Implementacion de {@link IEmailService} que usan los servicios de negocio.
  *
@@ -55,6 +57,11 @@ public class AfterCommitEmailService implements IEmailService {
     @Override
     public void sendOrderCreatedEmail(String to, String name, OrderResponseDTO order) {
         afterCommit(() -> delegate.sendOrderCreatedEmail(to, name, order));
+    }
+
+    @Override
+    public void sendPurchaseConfirmationEmail(String to, String name, OrderResponseDTO order, LocalDateTime paidAt) {
+        afterCommit(() -> delegate.sendPurchaseConfirmationEmail(to, name, order, paidAt));
     }
 
     @Override
