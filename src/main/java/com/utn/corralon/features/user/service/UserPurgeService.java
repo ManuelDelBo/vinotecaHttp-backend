@@ -145,6 +145,8 @@ public class UserPurgeService {
         user.setEmail(anonymizedEmail);
         user.setName("Usuario");
         user.setLastName("eliminado");
+        // La fecha de nacimiento tambien es un dato personal: queda un valor neutro (la columna es NOT NULL).
+        user.setBirthDate(com.utn.corralon.features.user.dto.UserValidationRules.ANONYMIZED_BIRTH_DATE);
         user.setPassword(unusableHash);
         user.setActive(false);
 

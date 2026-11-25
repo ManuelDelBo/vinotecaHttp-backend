@@ -1,5 +1,7 @@
 package com.utn.corralon.features.user.dto;
 
+import java.time.LocalDate;
+import com.utn.corralon.validation.AdultBirthDate;
 import com.utn.corralon.validation.PasswordPolicy;
 import com.utn.corralon.validation.Utf8MaxBytes;
 import com.utn.corralon.features.auth.Roles;
@@ -37,6 +39,10 @@ public class UserRequestDTO {
             message = "Password must not exceed 72 bytes (accented characters take more than one)")
     @PasswordPolicy
     private String password;
+
+    @NotNull(message = "Birth date is required")
+    @AdultBirthDate
+    private LocalDate birthDate;
 
     @NotNull
     private Roles role;

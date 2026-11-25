@@ -175,6 +175,8 @@ class UserPurgeIntegrationTest extends AbstractHttpIntegrationTest {
         assertThat(anonymized.getLastName()).isEqualTo("eliminado");
         assertThat(anonymized.getActive()).isFalse();
         assertThat(anonymized.getPassword()).isNotEqualTo(originalPasswordHash);
+        // La fecha de nacimiento es un dato personal: queda el valor neutro (la columna es NOT NULL).
+        assertThat(anonymized.getBirthDate()).isEqualTo(java.time.LocalDate.of(1900, 1, 1));
 
         transaction().executeWithoutResult(status -> {
             CredentialsEntity credentials = credentialsRepository.findByUsername(anonymized.getEmail()).orElseThrow();
@@ -424,7 +426,7 @@ class UserPurgeIntegrationTest extends AbstractHttpIntegrationTest {
     }
 
     private static UserRequestDTO staff(String email, Roles role) {
-        return UserRequestDTO.builder()
+        return UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(email).name("Staff").lastName("Test").password(PASSWORD).role(role).build();
     }
 

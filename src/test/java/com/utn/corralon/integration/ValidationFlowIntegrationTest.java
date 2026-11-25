@@ -67,6 +67,7 @@ class ValidationFlowIntegrationTest extends AbstractMySqlIntegrationTest {
                                   "lastName": "Lopez",
                                   "email": "%s",
                                   "password": "%s",
+                                  "birthDate": "1990-05-20",
                                   "role": "ROLE_ADMIN"
                                 }
                                 """.formatted(email, PASSWORD)))
@@ -105,7 +106,7 @@ class ValidationFlowIntegrationTest extends AbstractMySqlIntegrationTest {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "Ana", "lastName": "Lopez", "email": "%s", "password": "1234567"}
+                                {"name": "Ana", "lastName": "Lopez", "email": "%s", "password": "1234567", "birthDate": "1990-05-20"}
                                 """.formatted(email)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.password").exists());
@@ -113,7 +114,7 @@ class ValidationFlowIntegrationTest extends AbstractMySqlIntegrationTest {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "Ana", "lastName": "Lopez", "email": "sin-arroba", "password": "%s"}
+                                {"name": "Ana", "lastName": "Lopez", "email": "sin-arroba", "password": "%s", "birthDate": "1990-05-20"}
                                 """.formatted(PASSWORD)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.email").exists());
@@ -257,7 +258,7 @@ class ValidationFlowIntegrationTest extends AbstractMySqlIntegrationTest {
     private String adminToken() throws Exception {
         String email = "admin-" + shortId() + "@test.com";
 
-        userService.create(UserRequestDTO.builder()
+        userService.create(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(email)
                 .name("Admin")
                 .lastName("Test")

@@ -72,11 +72,11 @@ class PasswordPolicyTest {
 
     @Test
     void theSamePolicyAppliesWhereverANewPasswordIsChosen() {
-        assertThat(validator.validate(RegisterRequestDTO.builder().name("Ana").lastName("Lopez")
+        assertThat(validator.validate(RegisterRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30)).name("Ana").lastName("Lopez")
                 .email("a@test.com").password("sololetras").build())).isNotEmpty();
         assertThat(validator.validate(ChangePasswordDTO.builder().currentPassword("x")
                 .newPassword("12345678").build())).isNotEmpty();
-        assertThat(validator.validate(UserRequestDTO.builder().name("Ana").lastName("Lopez")
+        assertThat(validator.validate(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30)).name("Ana").lastName("Lopez")
                 .email("a@test.com").password("12345678").build())
                 .stream().anyMatch(v -> v.getPropertyPath().toString().equals("password"))).isTrue();
         assertThat(validator.validate(UserUpdateDTO.builder().name("Ana").lastName("Lopez")

@@ -59,7 +59,7 @@ public abstract class AbstractHttpIntegrationTest extends AbstractMySqlIntegrati
         return mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "Ana", "lastName": "Lopez", "email": "%s", "password": "%s"}
+                                {"name": "Ana", "lastName": "Lopez", "email": "%s", "password": "%s", "birthDate": "1990-05-20"}
                                 """.formatted(email, PASSWORD)))
                 .andExpect(status().isCreated());
     }
@@ -80,7 +80,7 @@ public abstract class AbstractHttpIntegrationTest extends AbstractMySqlIntegrati
     protected String adminToken() throws Exception {
         String email = "admin-" + shortId() + "@test.com";
 
-        userService.create(UserRequestDTO.builder()
+        userService.create(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(email)
                 .name("Admin")
                 .lastName("Test")

@@ -126,6 +126,7 @@ class AuthControllerValidationTest {
                                   "lastName": "Lopez",
                                   "email": "ana@test.com",
                                   "password": "clave12345",
+                                  "birthDate": "1990-05-20",
                                   "role": "ROLE_ADMIN"
                                 }
                                 """))
@@ -222,7 +223,8 @@ class AuthControllerValidationTest {
                   "name": %s,
                   "lastName": %s,
                   "email": %s,
-                  "password": %s
+                  "password": %s,
+                  "birthDate": "1990-05-20"
                 }
                 """.formatted(name, lastName, email, password);
     }

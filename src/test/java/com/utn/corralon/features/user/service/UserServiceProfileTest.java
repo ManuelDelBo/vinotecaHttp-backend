@@ -97,11 +97,13 @@ class UserServiceProfileTest {
 
         UserResponseDTO result = userService.updateProfile(
                 email,
-                new UserProfileUpdateDTO("  Nombre nuevo  ", " Apellido nuevo ", "  nuevo@test.com  ")
+                new UserProfileUpdateDTO("  Nombre nuevo  ", " Apellido nuevo ", "  nuevo@test.com  ", java.time.LocalDate.of(1990, 5, 20))
         );
 
         assertThat(user.getName()).isEqualTo("Nombre nuevo");
         assertThat(user.getLastName()).isEqualTo("Apellido nuevo");
+        assertThat(user.getBirthDate()).isEqualTo(java.time.LocalDate.of(1990, 5, 20));
+        assertThat(result.getBirthDate()).isEqualTo(java.time.LocalDate.of(1990, 5, 20));
         // El correo actual sigue vigente hasta confirmar el nuevo: no se toca el usuario ni sus credenciales.
         assertThat(user.getEmail()).isEqualTo(email);
         assertThat(credentials.getUsername()).isEqualTo(email);
@@ -137,7 +139,7 @@ class UserServiceProfileTest {
 
         userService.updateProfile(
                 email,
-                new UserProfileUpdateDTO("Nombre nuevo", "Apellido nuevo", email)
+                new UserProfileUpdateDTO("Nombre nuevo", "Apellido nuevo", email, java.time.LocalDate.of(1990, 5, 20))
         );
 
         verify(userRepository, never()).existsByEmail(any());
@@ -162,7 +164,7 @@ class UserServiceProfileTest {
 
         assertThatThrownBy(() -> userService.updateProfile(
                 email,
-                new UserProfileUpdateDTO("Nombre", "Apellido", newEmail)
+                new UserProfileUpdateDTO("Nombre", "Apellido", newEmail, java.time.LocalDate.of(1990, 5, 20))
         ))
                 .isInstanceOf(EmailAlreadyExistsException.class)
                 .hasMessage("El email ya está registrado");
@@ -179,7 +181,7 @@ class UserServiceProfileTest {
 
         assertThatThrownBy(() -> userService.updateProfile(
                 email,
-                new UserProfileUpdateDTO("Nombre", "Apellido", email)
+                new UserProfileUpdateDTO("Nombre", "Apellido", email, java.time.LocalDate.of(1990, 5, 20))
         ))
                 .isInstanceOf(ResourceNotFoundException.class);
 
@@ -201,7 +203,7 @@ class UserServiceProfileTest {
 
         assertThatThrownBy(() -> userService.updateProfile(
                 email,
-                new UserProfileUpdateDTO("Nombre", "Apellido", email)
+                new UserProfileUpdateDTO("Nombre", "Apellido", email, java.time.LocalDate.of(1990, 5, 20))
         ))
                 .isInstanceOf(ResourceNotFoundException.class);
 
@@ -214,6 +216,6 @@ class UserServiceProfileTest {
                 .map(Field::getName)
                 .collect(Collectors.toSet());
 
-        assertThat(fields).containsExactlyInAnyOrder("name", "lastName", "email");
+        assertThat(fields).containsExactlyInAnyOrder("name", "lastName", "email", "birthDate");
     }
 }

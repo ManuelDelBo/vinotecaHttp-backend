@@ -53,7 +53,7 @@ Registrar el correo de una cuenta que **nunca se verificó** reemplaza sus datos
 
 | Método y ruta | Quién | Respuesta |
 |---|---|---|
-| `POST /api/auth/register` | Público | `201` `{…, emailVerificationRequired: true}` (sin token) |
+| `POST /api/auth/register` (con `birthDate`, ver [`registro-fecha-nacimiento.md`](registro-fecha-nacimiento.md)) | Público | `201` `{…, emailVerificationRequired: true}` (sin token) |
 | `POST /api/auth/verify-email` `{token}` | Público | `200` `{token}`; `400`; `409`; `429` |
 | `POST /api/auth/resend-verification` `{email}` | Público | `200` (siempre igual); `429` |
 | `POST /api/auth/login` | Público | `200`, `401` o `403` con `EMAIL_NOT_VERIFIED` |

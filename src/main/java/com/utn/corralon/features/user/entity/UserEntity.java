@@ -1,5 +1,6 @@
 package com.utn.corralon.features.user.entity;
 
+import java.time.LocalDate;
 import com.utn.corralon.features.address.entity.AddressEntity;
 import com.utn.corralon.features.user.dto.UserValidationRules;
 import jakarta.persistence.*;
@@ -46,6 +47,10 @@ public class UserEntity {
 
     @Column(name = "createdAt", nullable = false)
     private LocalDateTime createdAt;
+
+    /** Fecha de nacimiento: dato de calendario (sin hora ni zona horaria). Es obligatoria y de mayor de edad. */
+    @Column(name = "birthDate", nullable = false)
+    private LocalDate birthDate;
 
     /**
      * Fecha en que se verifico el correo. Nulo = cuenta pendiente de

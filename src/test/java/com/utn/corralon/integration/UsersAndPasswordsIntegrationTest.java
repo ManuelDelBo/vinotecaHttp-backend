@@ -316,7 +316,7 @@ class UsersAndPasswordsIntegrationTest extends AbstractHttpIntegrationTest {
     }
 
     private UserResponseDTO createStaff(String email, Roles role) {
-        return userService.create(UserRequestDTO.builder()
+        return userService.create(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(email).name("Staff").lastName("Test").password(PASSWORD).role(role).build());
     }
 

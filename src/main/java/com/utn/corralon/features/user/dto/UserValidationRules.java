@@ -12,6 +12,14 @@ public final class UserValidationRules {
 
     public static final int EMAIL_MAX = 255;
 
+    // Fecha de nacimiento (@AdultBirthDate): mayoria de edad y limite inferior razonable. Deben coincidir
+    // con el frontend (birthDateValidator en user-rules.ts). El limite inferior tambien protege a la base:
+    // el tipo DATE de MySQL no admite anios menores a 1000.
+    public static final int MIN_AGE = 18;
+    public static final java.time.LocalDate BIRTH_DATE_MIN = java.time.LocalDate.of(1900, 1, 1);
+    // Valor neutro que se guarda al anonimizar una cuenta (la columna es NOT NULL).
+    public static final java.time.LocalDate ANONYMIZED_BIRTH_DATE = BIRTH_DATE_MIN;
+
     public static final int PASSWORD_MIN = 8;
     // BCrypt solo admite 72 BYTES. El limite en caracteres evita textos
     // enormes; el limite en bytes (UTF-8) es el que realmente importa y es

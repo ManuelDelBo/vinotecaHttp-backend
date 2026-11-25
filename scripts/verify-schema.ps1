@@ -10,8 +10,10 @@
     4. Aplica V2_00, V2_01..V2_05, V2_06A..D y V2_99. Con SOLO etapa2, validate debe
        seguir FALLANDO (las entidades ya requieren etapa3).
     4b. Aplica etapa3 (V3_01 y V3_99: verificacion de correo, con backfill).
+    4c. Aplica etapa4 (V4_01 y V4_99: fecha de nacimiento, con backfill ficticio) y comprueba que
+        el resto de las columnas de users no cambia.
     5. Comprueba que, CON los scripts, ddl-auto=validate PASA con las entidades actuales.
-    6. Prueba V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
+    6. Prueba V4_90, V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
 
   Requisitos: instancia activa (scripts\it-db.ps1 start) y Maven (MAVEN_CMD).
   Uso:  .\scripts\verify-schema.ps1
@@ -26,6 +28,7 @@ $bin    = 'C:\Program Files\MySQL\MySQL Server 8.0\bin'
 $mysql  = Join-Path $bin 'mysql.exe'
 $sqlDir = Join-Path $PSScriptRoot '..\db\manual\etapa2' | Resolve-Path
 $sql3Dir = Join-Path $PSScriptRoot '..\db\manual\etapa3' | Resolve-Path
+$sql4Dir = Join-Path $PSScriptRoot '..\db\manual\etapa4' | Resolve-Path
 $mvn    = if ($env:MAVEN_CMD) { $env:MAVEN_CMD } else { 'mvn' }
 
 if ($schema -notlike '*_test') { throw "El esquema '$schema' no termina en _test." }
@@ -111,13 +114,33 @@ $post3 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir 'V3_99__po
 if ($post3 -match 'FALTANTE|ERROR') { Write-Host $post3; throw 'V3_99 informa objetos FALTANTES o usuarios sin verificar.' }
 Write-Host '   OK: V3_99 sin faltantes; los usuarios existentes quedaron verificados'
 
+Write-Host '   Control negativo: con etapa2 y etapa3 pero SIN etapa4, validate debe seguir fallando (falta birth_date)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa4.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Sin etapa4 validate paso: las entidades no estan exigiendo birth_date.' }
+Write-Host '   OK: validate falla sin etapa4'
+
+Write-Host '4c) Scripts V4 (fecha de nacimiento)'
+# Huella de TODAS las columnas de users salvo birth_date, antes y despues: V4_01 no debe tocar nada mas.
+$fingerprintQuery = "SET SESSION group_concat_max_len = 10000000; SELECT MD5(GROUP_CONCAT(CONCAT_WS('|', id, email, name, last_name, password, active+0, created_at, IFNULL(email_verified_at, 'NULL'), HEX(external_id)) ORDER BY id SEPARATOR ';')) AS huella, COUNT(*) AS usuarios FROM ${schema}.users;"
+$before4 = Invoke-Mysql $itPw 'corralon_it' $schema $null $fingerprintQuery | Out-String
+Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql4Dir 'V4_01__birth_date.sql') $null | Out-Null
+$after4 = Invoke-Mysql $itPw 'corralon_it' $schema $null $fingerprintQuery | Out-String
+if ($before4 -ne $after4) { Write-Host $before4; Write-Host $after4; throw 'V4_01 modifico columnas de users distintas de birth_date.' }
+Write-Host '   OK: el resto de las columnas de users no cambio'
+$post4 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql4Dir 'V4_99__postvalidacion.sql') $null | Out-String
+if ($post4 -match 'FALTANTE|ERROR') { Write-Host $post4; throw 'V4_99 informa objetos FALTANTES, usuarios sin fecha o menores de edad.' }
+$distinct = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT COUNT(DISTINCT birth_date) AS fechas, MIN(birth_date) = DATE_SUB(CURDATE(), INTERVAL 18 YEAR) AS es_hoy_menos_18 FROM ${schema}.users;" | Out-String
+if ($distinct -notmatch '\|\s+1\s+\|\s+1\s+\|') { Write-Host $distinct; throw 'Los usuarios existentes no comparten una unica fecha igual a hoy menos 18 anios.' }
+Write-Host '   OK: V4_99 sin faltantes; todos los usuarios existentes quedaron con la misma fecha (hoy menos 18 anios)'
+
 Write-Host '5) ddl-auto=validate con las entidades actuales'
 $script:lastLog = Join-Path $env:TEMP 'verify-schema-migrated.log'
 if ((Invoke-SchemaTest) -ne 0) { throw "validate FALLA con el esquema migrado. Ver $script:lastLog" }
 Write-Host '   OK: las entidades actuales son compatibles con el esquema migrado'
 
 if (-not $SkipRollback) {
-    Write-Host '6) Rollback V3_90 y V2_90, y reaplicacion'
+    Write-Host '6) Rollback V4_90, V3_90 y V2_90, y reaplicacion'
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql4Dir 'V4_90__rollback.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir 'V3_90__rollback.sql') $null | Out-Null
     # V2_90 trae comentados los bloques de los CHECK opcionales (06A..06D), que solo
     # hay que descomentar si se aplicaron. Aca se aplicaron todos: se descomentan en
@@ -132,6 +155,7 @@ if (-not $SkipRollback) {
     Apply $core
     Apply $optional
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir $stage3) $null | Out-Null
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql4Dir 'V4_01__birth_date.sql') $null | Out-Null
     $script:lastLog = Join-Path $env:TEMP 'verify-schema-reapplied.log'
     if ((Invoke-SchemaTest) -ne 0) { throw "validate falla tras reaplicar. Ver $script:lastLog" }
     Write-Host '   OK: reaplicados, validate pasa'

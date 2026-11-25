@@ -115,7 +115,7 @@ class RegistrationRateLimitIntegrationTest extends AbstractHttpIntegrationTest {
                 })
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"name": "Ana", "lastName": "Lopez", "email": "%s", "password": "%s"}
+                        {"name": "Ana", "lastName": "Lopez", "email": "%s", "password": "%s", "birthDate": "1990-05-20"}
                         """.formatted(email, PASSWORD)));
     }
 

@@ -296,7 +296,7 @@ class PasswordRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Ana\", \"lastName\": \"Lopez\", \"email\": \"" + newEmail()
-                                + "\", \"password\": \"12345678\"}"))
+                                + "\", \"password\": \"12345678\", \"birthDate\": \"1990-05-20\"}"))
                 .andExpect(status().isBadRequest());
 
         String email = newEmail();

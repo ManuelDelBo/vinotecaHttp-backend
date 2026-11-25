@@ -193,6 +193,7 @@ public abstract class AbstractMySqlIntegrationTest {
                     .name("Comprador")
                     .lastName("Test")
                     .password("no-se-usa")
+                    .birthDate(java.time.LocalDate.of(1990, 5, 20))
                     .active(true)
                     .createdAt(LocalDateTime.now())
                     .build());

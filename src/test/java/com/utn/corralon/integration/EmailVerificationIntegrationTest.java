@@ -452,7 +452,7 @@ class EmailVerificationIntegrationTest extends AbstractHttpIntegrationTest {
     void anAdministratorCreatesVerifiedAccounts_thatCanLogInAtOnce() throws Exception {
         String email = "empleado-" + shortId() + "@test.com";
 
-        userService.create(UserRequestDTO.builder()
+        userService.create(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(email).name("Eva").lastName("Gomez").password(PASSWORD).role(Roles.ROLE_EMPLOYEE).build());
 
         assertThat(userOf(email).getEmailVerifiedAt()).isNotNull();
@@ -490,7 +490,7 @@ class EmailVerificationIntegrationTest extends AbstractHttpIntegrationTest {
         String admin = adminToken();
         String email = "empleado-" + shortId() + "@test.com";
         String newAddress = "empleado-nuevo-" + shortId() + "@test.com";
-        UUID id = userService.create(UserRequestDTO.builder()
+        UUID id = userService.create(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(email).name("Eva").lastName("Gomez").password(PASSWORD).role(Roles.ROLE_EMPLOYEE).build())
                 .getExternalId();
 
@@ -762,13 +762,13 @@ class EmailVerificationIntegrationTest extends AbstractHttpIntegrationTest {
 
     private static String registerJson(String email, String password, String name) {
         return """
-                {"name": "%s", "lastName": "Lopez", "email": "%s", "password": "%s"}
+                {"name": "%s", "lastName": "Lopez", "email": "%s", "password": "%s", "birthDate": "1990-05-20"}
                 """.formatted(name, email, password);
     }
 
     private static String updateJson(String name, String lastName, String email) {
         return """
-                {"name": "%s", "lastName": "%s", "email": "%s"}
+                {"name": "%s", "lastName": "%s", "email": "%s", "birthDate": "1990-05-20"}
                 """.formatted(name, lastName, email);
     }
 

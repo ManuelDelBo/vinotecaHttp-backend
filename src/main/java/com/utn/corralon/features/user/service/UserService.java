@@ -88,6 +88,7 @@ public class UserService implements IUserService {
                 .name(dto.getName())
                 .lastName(dto.getLastName())
                 .password(dto.getPassword())
+                .birthDate(dto.getBirthDate())
                 .role(Roles.ROLE_CUSTOMER)
                 .build();
 
@@ -131,6 +132,7 @@ public class UserService implements IUserService {
                 .orElseThrow(() -> new ResourceNotFoundException("Credentials not found for user: ", email));
         UserResponseDTO response = userMapper.toResponse(user, credentials);
         emailVerification.pendingEmailOf(user).ifPresent(response::setPendingEmail);
+        response.setBirthDate(user.getBirthDate()); // solo en el perfil propio
         return response;
     }
 
@@ -277,6 +279,7 @@ public class UserService implements IUserService {
 
         entity.setName(dto.getName().trim());
         entity.setLastName(dto.getLastName().trim());
+        entity.setBirthDate(dto.getBirthDate());
 
         UserEntity updated = userRepository.save(entity);
 
@@ -293,6 +296,7 @@ public class UserService implements IUserService {
         }
 
         UserResponseDTO response = userMapper.toResponse(updated, credentials);
+        response.setBirthDate(updated.getBirthDate()); // solo en el perfil propio
         if (emailChanged) {
             response.setPendingEmail(newEmail);
         }
@@ -444,6 +448,7 @@ public class UserService implements IUserService {
 
         existing.setName(dto.getName());
         existing.setLastName(dto.getLastName());
+        existing.setBirthDate(dto.getBirthDate());
         existing.setPassword(encoded);
         // Es un registro nuevo: el plazo de 7 dias para confirmar el correo empieza de nuevo.
         existing.setCreatedAt(LocalDateTime.now());

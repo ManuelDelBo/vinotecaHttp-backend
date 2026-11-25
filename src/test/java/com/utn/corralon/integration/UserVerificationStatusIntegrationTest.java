@@ -123,7 +123,7 @@ class UserVerificationStatusIntegrationTest extends AbstractHttpIntegrationTest 
         mockMvc.perform(put("/api/users/me")
                         .header(HttpHeaders.AUTHORIZATION, bearer(session))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\": \"Ana\", \"lastName\": \"Lopez\", \"email\": \"" + newEmail() + "\"}"))
+                        .content("{\"name\": \"Ana\", \"lastName\": \"Lopez\", \"email\": \"" + newEmail() + "\", \"birthDate\": \"1990-05-20\"}"))
                 .andExpect(status().isOk());
 
         Summary after = summary(admin);
@@ -139,9 +139,9 @@ class UserVerificationStatusIntegrationTest extends AbstractHttpIntegrationTest 
 
         String customer = newEmail();
         registerCustomer(customer);
-        userService.create(UserRequestDTO.builder()
+        userService.create(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(newEmail()).name("Staff").lastName("Test").password(PASSWORD).role(Roles.ROLE_ADMIN).build());
-        userService.create(UserRequestDTO.builder()
+        userService.create(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(newEmail()).name("Staff").lastName("Test").password(PASSWORD).role(Roles.ROLE_EMPLOYEE).build());
 
         Summary withNew = summary(admin);
@@ -161,7 +161,7 @@ class UserVerificationStatusIntegrationTest extends AbstractHttpIntegrationTest 
     void administratorsAndEmployeesCreatedByAdministrationAreVerified() throws Exception {
         String admin = adminToken();
         String staff = newEmail();
-        userService.create(UserRequestDTO.builder()
+        userService.create(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(staff).name("Staff").lastName("Test").password(PASSWORD).role(Roles.ROLE_EMPLOYEE).build());
 
         assertThat(statusOf(listing(admin), staff)).isEqualTo("VERIFIED");

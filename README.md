@@ -94,7 +94,7 @@ Las pruebas de integración usan una instancia MySQL **independiente** (`127.0.0
 
 ## Autenticación y roles
 
-1. `POST /api/auth/register` crea un cliente (siempre `ROLE_CUSTOMER`) **pendiente de verificación**: no devuelve token ni inicia sesión. El usuario confirma su correo con el enlace que recibe (`POST /api/auth/verify-email`), lo que activa la cuenta y devuelve el token de sesión.
+1. `POST /api/auth/register` (con `birthDate` obligatoria, de una persona de al menos 18 años: ver [`docs/registro-fecha-nacimiento.md`](docs/registro-fecha-nacimiento.md)) crea un cliente (siempre `ROLE_CUSTOMER`) **pendiente de verificación**: no devuelve token ni inicia sesión. El usuario confirma su correo con el enlace que recibe (`POST /api/auth/verify-email`), lo que activa la cuenta y devuelve el token de sesión.
 2. `POST /api/auth/login` devuelve el JWT. Cinco intentos fallidos en 15 minutos bloquean temporalmente al par usuario+IP.
 3. Se envía como `Authorization: Bearer <token>`. El backend revalida al usuario en cada petición: una cuenta deshabilitada o con permisos cambiados deja de funcionar enseguida.
 

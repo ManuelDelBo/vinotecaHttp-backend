@@ -182,7 +182,7 @@ class AbandonedRegistrationCleanupIntegrationTest extends AbstractHttpIntegratio
     @Test
     void aStaffAccountWithoutVerification_isNeverDeleted() throws Exception {
         String email = newEmail();
-        userService.create(UserRequestDTO.builder()
+        userService.create(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(email).name("Staff").lastName("Test").password(PASSWORD).role(Roles.ROLE_EMPLOYEE).build());
         jdbc.update("UPDATE users SET email_verified_at = NULL, created_at = ? WHERE email = ?",
                 LocalDateTime.now().minusDays(30), email);
@@ -248,7 +248,7 @@ class AbandonedRegistrationCleanupIntegrationTest extends AbstractHttpIntegratio
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Ana\", \"lastName\": \"Lopez\", \"email\": \"" + email
-                                + "\", \"password\": \"" + PASSWORD + "\"}"))
+                                + "\", \"password\": \"" + PASSWORD + "\", \"birthDate\": \"1990-05-20\"}"))
                 .andExpect(status().isCreated());
 
         cleanup.cleanup(LocalDateTime.now());

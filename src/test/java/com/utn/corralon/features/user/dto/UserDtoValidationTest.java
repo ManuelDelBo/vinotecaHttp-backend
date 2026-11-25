@@ -79,7 +79,7 @@ class UserDtoValidationTest {
         request.setEmail(email);
 
         UserProfileUpdateDTO profile = UserProfileUpdateDTO.builder()
-                .name("Ana").lastName("Lopez").email(email).build();
+                .name("Ana").lastName("Lopez").email(email).birthDate(java.time.LocalDate.of(1990, 5, 20)).build();
 
         UserEntity entity = UserEntity.builder().email(email).build();
 
@@ -95,7 +95,7 @@ class UserDtoValidationTest {
         request.setEmail(email);
 
         UserProfileUpdateDTO profile = UserProfileUpdateDTO.builder()
-                .name("Ana").lastName("Lopez").email(email).build();
+                .name("Ana").lastName("Lopez").email(email).birthDate(java.time.LocalDate.of(1990, 5, 20)).build();
 
         UserEntity entity = UserEntity.builder().email(email).build();
 
@@ -105,7 +105,7 @@ class UserDtoValidationTest {
     }
 
     private UserRequestDTO validUserRequest() {
-        return UserRequestDTO.builder()
+        return UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email("empleado@test.com")
                 .name("Ana")
                 .lastName("Lopez")
