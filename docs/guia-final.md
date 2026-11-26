@@ -96,6 +96,8 @@ V2_00 (solo lectura) → backup verificado → V2_01..V2_05 → V2_06A..D (opcio
 
 Estado de la verificación (2026-11-17): los scripts se probaron **solo en una base descartable** — línea base reconstruida de las entidades previas a la etapa 2, con datos de ejemplo — y con ellos `ddl-auto=validate` pasa con las entidades actuales; sin ellos, falla. También se probó el rollback `V2_90`. **Ningún script se ejecutó nunca en la base de desarrollo**, y hacerlo requiere autorización explícita y un backup previo.
 
+**Etapa 5 (carrito de invitado, VHT-46):** `db/manual/etapa5` (`V5_01`, `V5_99`, rollback `V5_90`) crea la tabla `cart_transfers` (idempotencia de la transferencia del carrito de invitado) y se aplica **después** de las etapas 2 a 4 y **antes** de desplegar esta versión; no modifica ningún dato existente. Detalle: [`carrito-invitado.md`](carrito-invitado.md). Verificada solo en base descartable; pendiente de aplicar en la base de desarrollo.
+
 **Etapa 4 (fecha de nacimiento):** `db/manual/etapa4` (`V4_01`, `V4_99`, rollback `V4_90`) se aplica **después** de la etapa 3 y asigna a los usuarios existentes una fecha ficticia (hoy menos 18 años); ver [`registro-fecha-nacimiento.md`](registro-fecha-nacimiento.md). Pendiente de aplicar en la base de desarrollo.
 
 **Etapa 3 (verificación de correo):** `db/manual/etapa3` (`V3_01`, `V3_99`, rollback `V3_90`) se aplica **después** de la etapa 2 y marca como verificados a los usuarios existentes. Se verificó solo en la base descartable; no se aplicó en la de desarrollo. Detalle y orden de despliegue: [`verificacion-correo.md`](verificacion-correo.md) y [`../db/manual/etapa3/README.md`](../db/manual/etapa3/README.md).

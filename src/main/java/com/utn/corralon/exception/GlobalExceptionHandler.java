@@ -51,6 +51,18 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.CONFLICT)
                 .body(ex.getMessage());
     }
+    // Transferencia del carrito de invitado rechazada por completo: el cuerpo lista cada linea y su motivo.
+    @ExceptionHandler(CartTransferUnavailableException.class)
+    public ResponseEntity<Map<String, Object>> handleCartTransferUnavailable(CartTransferUnavailableException ex) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("code", CartTransferUnavailableException.CODE);
+        body.put("message", ex.getMessage());
+        body.put("problems", ex.getProblems());
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(body);
+    }
+
     @ExceptionHandler(BadRequestException.class)
     public ResponseEntity<String> handleBadRequest(BadRequestException ex) {
         return ResponseEntity

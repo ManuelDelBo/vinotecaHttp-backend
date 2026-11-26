@@ -12,8 +12,10 @@
     4b. Aplica etapa3 (V3_01 y V3_99: verificacion de correo, con backfill).
     4c. Aplica etapa4 (V4_01 y V4_99: fecha de nacimiento, con backfill ficticio) y comprueba que
         el resto de las columnas de users no cambia.
+    4d. Aplica etapa5 (V5_01 y V5_99: tabla cart_transfers, idempotencia de la transferencia del carrito
+        de invitado) y comprueba que no cambia ningun dato de users.
     5. Comprueba que, CON los scripts, ddl-auto=validate PASA con las entidades actuales.
-    6. Prueba V4_90, V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
+    6. Prueba V5_90, V4_90, V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
 
   Requisitos: instancia activa (scripts\it-db.ps1 start) y Maven (MAVEN_CMD).
   Uso:  .\scripts\verify-schema.ps1
@@ -29,6 +31,7 @@ $mysql  = Join-Path $bin 'mysql.exe'
 $sqlDir = Join-Path $PSScriptRoot '..\db\manual\etapa2' | Resolve-Path
 $sql3Dir = Join-Path $PSScriptRoot '..\db\manual\etapa3' | Resolve-Path
 $sql4Dir = Join-Path $PSScriptRoot '..\db\manual\etapa4' | Resolve-Path
+$sql5Dir = Join-Path $PSScriptRoot '..\db\manual\etapa5' | Resolve-Path
 $mvn    = if ($env:MAVEN_CMD) { $env:MAVEN_CMD } else { 'mvn' }
 
 if ($schema -notlike '*_test') { throw "El esquema '$schema' no termina en _test." }
@@ -133,13 +136,32 @@ $distinct = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT COUNT(DISTINC
 if ($distinct -notmatch '\|\s+1\s+\|\s+1\s+\|') { Write-Host $distinct; throw 'Los usuarios existentes no comparten una unica fecha igual a hoy menos 18 anios.' }
 Write-Host '   OK: V4_99 sin faltantes; todos los usuarios existentes quedaron con la misma fecha (hoy menos 18 anios)'
 
+Write-Host '   Control negativo: con etapa2, etapa3 y etapa4 pero SIN etapa5, validate debe seguir fallando (falta cart_transfers)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa5.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Sin etapa5 validate paso: las entidades no estan exigiendo cart_transfers.' }
+Write-Host '   OK: validate falla sin etapa5'
+
+Write-Host '4d) Scripts V5 (transferencia del carrito de invitado)'
+# V5_01 solo CREA una tabla: la huella de users (y el conteo de carritos) debe quedar igual.
+$usersBefore5 = Invoke-Mysql $itPw 'corralon_it' $schema $null $fingerprintQuery | Out-String
+$cartsBefore5 = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT (SELECT COUNT(*) FROM ${schema}.carts) AS carritos, (SELECT COUNT(*) FROM ${schema}.cart_items) AS items;" | Out-String
+Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql5Dir 'V5_01__cart_transfers.sql') $null | Out-Null
+$usersAfter5 = Invoke-Mysql $itPw 'corralon_it' $schema $null $fingerprintQuery | Out-String
+$cartsAfter5 = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT (SELECT COUNT(*) FROM ${schema}.carts) AS carritos, (SELECT COUNT(*) FROM ${schema}.cart_items) AS items;" | Out-String
+if ($usersBefore5 -ne $usersAfter5 -or $cartsBefore5 -ne $cartsAfter5) { throw 'V5_01 modifico datos existentes (users, carts o cart_items).' }
+Write-Host '   OK: V5_01 no modifico ningun dato existente'
+$post5 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql5Dir 'V5_99__postvalidacion.sql') $null | Out-String
+if ($post5 -match 'FALTANTE|ERROR') { Write-Host $post5; throw 'V5_99 informa objetos FALTANTES.' }
+Write-Host '   OK: V5_99 sin faltantes (tabla, columnas, clave unica y clave foranea)'
+
 Write-Host '5) ddl-auto=validate con las entidades actuales'
 $script:lastLog = Join-Path $env:TEMP 'verify-schema-migrated.log'
 if ((Invoke-SchemaTest) -ne 0) { throw "validate FALLA con el esquema migrado. Ver $script:lastLog" }
 Write-Host '   OK: las entidades actuales son compatibles con el esquema migrado'
 
 if (-not $SkipRollback) {
-    Write-Host '6) Rollback V4_90, V3_90 y V2_90, y reaplicacion'
+    Write-Host '6) Rollback V5_90, V4_90, V3_90 y V2_90, y reaplicacion'
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql5Dir 'V5_90__rollback.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql4Dir 'V4_90__rollback.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir 'V3_90__rollback.sql') $null | Out-Null
     # V2_90 trae comentados los bloques de los CHECK opcionales (06A..06D), que solo
@@ -156,6 +178,7 @@ if (-not $SkipRollback) {
     Apply $optional
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir $stage3) $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql4Dir 'V4_01__birth_date.sql') $null | Out-Null
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql5Dir 'V5_01__cart_transfers.sql') $null | Out-Null
     $script:lastLog = Join-Path $env:TEMP 'verify-schema-reapplied.log'
     if ((Invoke-SchemaTest) -ne 0) { throw "validate falla tras reaplicar. Ver $script:lastLog" }
     Write-Host '   OK: reaplicados, validate pasa'
