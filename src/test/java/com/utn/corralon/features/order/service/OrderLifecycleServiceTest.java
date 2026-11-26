@@ -108,7 +108,7 @@ class OrderLifecycleServiceTest {
                 eq("user@test.com"),
                 eq("Ana"),
                 any(OrderResponseDTO.class),
-                eq("Order expired")
+                eq("Venció el plazo para pagar el pedido.")
         );
     }
 
@@ -284,7 +284,7 @@ class OrderLifecycleServiceTest {
                 eq("user@test.com"),
                 eq("Ana"),
                 any(OrderResponseDTO.class),
-                eq("Payment was rejected")
+                eq("No se pudo acreditar el pago.")
         );
     }
 

@@ -10,5 +10,8 @@ RUN mvn clean package -DskipTests -B
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
+# La imagen arranca con el perfil de produccion (sin Swagger). compose.yaml lo
+# sobrescribe con "dev" para el entorno local.
+ENV SPRING_PROFILES_ACTIVE=prod
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]

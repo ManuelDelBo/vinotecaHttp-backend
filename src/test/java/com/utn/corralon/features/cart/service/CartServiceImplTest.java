@@ -3,11 +3,13 @@ package com.utn.corralon.features.cart.service;
 import com.utn.corralon.exception.BadRequestException;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
+import com.utn.corralon.exception.StockInsufficientException;
 import com.utn.corralon.features.cart.dto.CartRequestDTO;
 import com.utn.corralon.features.cart.dto.CartResponseDTO;
 import com.utn.corralon.features.cart.dto.CheckoutResultDTO;
 import com.utn.corralon.features.cart.entity.CartEntity;
 import com.utn.corralon.features.cart.repository.CartRepository;
+import com.utn.corralon.features.cart_item.dto.CartItemAvailability;
 import com.utn.corralon.features.cart_item.dto.CartItemQuantityUpdateDTO;
 import com.utn.corralon.features.cart_item.dto.CartItemRequestDTO;
 import com.utn.corralon.features.cart_item.dto.CartItemResponseDTO;
@@ -24,6 +26,7 @@ import com.utn.corralon.features.pricing.service.PricingService;
 import com.utn.corralon.features.product.entity.ProductEntity;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import com.utn.corralon.features.productVariant.repository.ProductVariantRepository;
+import com.utn.corralon.features.stockMovement.service.IStockService;
 import com.utn.corralon.features.user.entity.UserEntity;
 import com.utn.corralon.features.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,6 +96,9 @@ class CartServiceImplTest {
 
     @Mock
     private PlatformTransactionManager transactionManager;
+
+    @Mock
+    private IStockService stockService;
 
     @InjectMocks
     private CartServiceImpl cartService;
@@ -316,6 +322,266 @@ class CartServiceImplTest {
                 .build();
     }
 
+    // ---------------------------------------------------------------------
+    // CAR-01 / CAR-02 / CAR-03 y cantidades
+    // ---------------------------------------------------------------------
+
+    @Test
+    void addCartItem_shouldAddTheVariantEvenIfAnotherItemIsNoLongerAvailable() {
+        ProductVariantEntity disabled = variant(UUID.randomUUID(), "A", "100.00", 10, false);
+        ProductVariantEntity added = variant(UUID.randomUUID(), "B", "50.00", 10, true);
+        CartEntity cart = cart(List.of(cartItem(disabled, 1)));
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
+        when(productVariantRepository.findByExternalId(added.getExternalId())).thenReturn(Optional.of(added));
+        when(cartRepository.save(cart)).thenReturn(cart);
+        stubModelMapper();
+        when(pricingService.calculateUnitPrice(disabled, 1)).thenReturn(new BigDecimal("100.00"));
+        when(pricingService.calculateUnitPrice(added, 2)).thenReturn(new BigDecimal("50.00"));
+
+        CartResponseDTO response = cartService.addCartItem(
+                USER_EMAIL, itemRequest(added.getExternalId(), 2));
+
+        assertThat(quantityOf(cart, added)).isEqualTo(2);
+        assertThat(quantityOf(cart, disabled)).isEqualTo(1);
+
+        CartItemResponseDTO disabledItem = itemOf(response, disabled);
+        assertThat(disabledItem.getAvailable()).isFalse();
+        assertThat(disabledItem.getAvailability()).isEqualTo(CartItemAvailability.VARIANT_INACTIVE);
+        assertThat(disabledItem.getAvailableStock()).isZero();
+
+        CartItemResponseDTO addedItem = itemOf(response, added);
+        assertThat(addedItem.getAvailable()).isTrue();
+        assertThat(addedItem.getAvailability()).isEqualTo(CartItemAvailability.AVAILABLE);
+        assertThat(addedItem.getAvailableStock()).isEqualTo(10);
+
+        // El total solo cuenta el item disponible y el carrito no es comprable
+        // hasta quitar el que no lo esta.
+        assertThat(response.getTotalAmount()).isEqualByComparingTo("100.00");
+        assertThat(response.getPurchasable()).isFalse();
+    }
+
+    @Test
+    void addCartItem_shouldSumUnitsWhenTheVariantIsAlreadyInTheCart() {
+        ProductVariantEntity variant = variant(UUID.randomUUID(), "A", "100.00", 10, true);
+        CartEntity cart = cart(List.of(cartItem(variant, 3)));
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
+        when(productVariantRepository.findByExternalId(variant.getExternalId())).thenReturn(Optional.of(variant));
+        when(cartRepository.save(cart)).thenReturn(cart);
+        stubModelMapper();
+        when(pricingService.calculateUnitPrice(variant, 5)).thenReturn(new BigDecimal("100.00"));
+
+        CartResponseDTO response = cartService.addCartItem(
+                USER_EMAIL, itemRequest(variant.getExternalId(), 2));
+
+        assertThat(cart.getCartItems()).hasSize(1);
+        assertThat(quantityOf(cart, variant)).isEqualTo(5);
+        assertThat(response.getPurchasable()).isTrue();
+        assertThat(response.getTotalAmount()).isEqualByComparingTo("500.00");
+    }
+
+    @Test
+    void addCartItem_shouldRejectAnInactiveVariantNamingIt() {
+        ProductVariantEntity disabled = variant(UUID.randomUUID(), "750ml", "100.00", 10, false);
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.empty());
+        when(productVariantRepository.findByExternalId(disabled.getExternalId())).thenReturn(Optional.of(disabled));
+
+        assertThatThrownBy(() -> cartService.addCartItem(
+                USER_EMAIL, itemRequest(disabled.getExternalId(), 1)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessage("\"Producto 750ml - 750ml\" ya no está disponible para la venta.");
+
+        verify(cartRepository, never()).save(any(CartEntity.class));
+    }
+
+    @Test
+    void addCartItem_shouldRejectMoreUnitsThanStockCountingWhatIsAlreadyInTheCart() {
+        ProductVariantEntity variant = variant(UUID.randomUUID(), "750ml", "100.00", 4, true);
+        CartEntity cart = cart(List.of(cartItem(variant, 3)));
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
+        when(productVariantRepository.findByExternalId(variant.getExternalId())).thenReturn(Optional.of(variant));
+
+        assertThatThrownBy(() -> cartService.addCartItem(
+                USER_EMAIL, itemRequest(variant.getExternalId(), 2)))
+                .isInstanceOf(StockInsufficientException.class)
+                .hasMessage("No hay stock suficiente de \"Producto 750ml - 750ml\": "
+                        + "la cantidad solicitada es 5 y quedan 4.");
+
+        assertThat(quantityOf(cart, variant)).isEqualTo(3);
+        verify(cartRepository, never()).save(any(CartEntity.class));
+    }
+
+    @Test
+    void addCartItem_shouldRejectAVariantWithoutStock() {
+        ProductVariantEntity variant = variant(UUID.randomUUID(), "750ml", "100.00", 0, true);
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.empty());
+        when(productVariantRepository.findByExternalId(variant.getExternalId())).thenReturn(Optional.of(variant));
+
+        assertThatThrownBy(() -> cartService.addCartItem(
+                USER_EMAIL, itemRequest(variant.getExternalId(), 1)))
+                .isInstanceOf(StockInsufficientException.class)
+                .hasMessage("\"Producto 750ml - 750ml\" no tiene stock disponible.");
+    }
+
+    @Test
+    void addCartItem_shouldRejectQuantitiesBelowOneWithoutChangingThem() {
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.empty());
+
+        for (Integer invalid : new Integer[]{-3, 0, null}) {
+            CartItemRequestDTO request = CartItemRequestDTO.builder()
+                    .productVariantId(UUID.randomUUID())
+                    .quantity(invalid)
+                    .build();
+
+            assertThatThrownBy(() -> cartService.addCartItem(USER_EMAIL, request))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessage("La cantidad mínima es 1.");
+        }
+
+        verify(cartRepository, never()).save(any(CartEntity.class));
+        verifyNoInteractions(productVariantRepository);
+    }
+
+    @Test
+    void updateCartItemQuantity_shouldRejectQuantitiesBelowOneAndKeepTheItem() {
+        ProductVariantEntity variant = variant(UUID.randomUUID(), "A", "100.00", 10, true);
+        CartEntity cart = cart(List.of(cartItem(variant, 2)));
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
+
+        for (Integer invalid : new Integer[]{-3, 0, null}) {
+            assertThatThrownBy(() -> cartService.updateCartItemQuantity(
+                    USER_EMAIL, variant.getExternalId(), new CartItemQuantityUpdateDTO(invalid)))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessage("La cantidad mínima es 1.");
+        }
+
+        // Ni se transforma en otra cantidad ni se elimina el item.
+        assertThat(quantityOf(cart, variant)).isEqualTo(2);
+        verify(cartRepository, never()).save(any(CartEntity.class));
+    }
+
+    @Test
+    void updateCartItemQuantity_shouldAllowLoweringTheQuantityToWhatIsLeftInStock() {
+        ProductVariantEntity variant = variant(UUID.randomUUID(), "A", "100.00", 2, true);
+        CartEntity cart = cart(List.of(cartItem(variant, 5)));
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
+        when(cartRepository.save(cart)).thenReturn(cart);
+        stubModelMapper();
+        when(pricingService.calculateUnitPrice(variant, 2)).thenReturn(new BigDecimal("100.00"));
+
+        CartResponseDTO response = cartService.updateCartItemQuantity(
+                USER_EMAIL, variant.getExternalId(), new CartItemQuantityUpdateDTO(2));
+
+        assertThat(quantityOf(cart, variant)).isEqualTo(2);
+        assertThat(response.getPurchasable()).isTrue();
+    }
+
+    @Test
+    void updateCartItemQuantity_shouldRejectChangingAnItemThatIsNoLongerAvailable() {
+        ProductVariantEntity disabled = variant(UUID.randomUUID(), "750ml", "100.00", 10, false);
+        CartEntity cart = cart(List.of(cartItem(disabled, 2)));
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
+
+        assertThatThrownBy(() -> cartService.updateCartItemQuantity(
+                USER_EMAIL, disabled.getExternalId(), new CartItemQuantityUpdateDTO(1)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("ya no está disponible para la venta");
+
+        assertThat(quantityOf(cart, disabled)).isEqualTo(2);
+    }
+
+    @Test
+    void createOrUpdateCart_shouldKeepAnUnavailableItemWhenItsQuantityDoesNotGrow() {
+        ProductVariantEntity disabled = variant(UUID.randomUUID(), "A", "100.00", 10, false);
+        ProductVariantEntity added = variant(UUID.randomUUID(), "B", "50.00", 10, true);
+        CartEntity cart = cart(List.of(cartItem(disabled, 2)));
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
+        when(productVariantRepository.findByExternalId(added.getExternalId())).thenReturn(Optional.of(added));
+        when(cartRepository.save(cart)).thenReturn(cart);
+        stubModelMapper();
+        when(pricingService.calculateUnitPrice(disabled, 2)).thenReturn(new BigDecimal("100.00"));
+        when(pricingService.calculateUnitPrice(added, 1)).thenReturn(new BigDecimal("50.00"));
+
+        CartRequestDTO request = CartRequestDTO.builder()
+                .items(List.of(
+                        itemRequest(disabled.getExternalId(), 2),
+                        itemRequest(added.getExternalId(), 1)))
+                .build();
+
+        CartResponseDTO response = cartService.createOrUpdateCart(USER_EMAIL, request);
+
+        assertThat(cart.getCartItems()).hasSize(2);
+        assertThat(response.getPurchasable()).isFalse();
+        assertThat(response.getTotalAmount()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    void createOrUpdateCart_shouldStillRejectAskingForMoreUnitsOfAnUnavailableItem() {
+        ProductVariantEntity disabled = variant(UUID.randomUUID(), "A", "100.00", 10, false);
+        CartEntity cart = cart(List.of(cartItem(disabled, 2)));
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
+
+        CartRequestDTO request = CartRequestDTO.builder()
+                .items(List.of(itemRequest(disabled.getExternalId(), 3)))
+                .build();
+
+        assertThatThrownBy(() -> cartService.createOrUpdateCart(USER_EMAIL, request))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("ya no está disponible para la venta");
+
+        assertThat(quantityOf(cart, disabled)).isEqualTo(2);
+    }
+
+    @Test
+    void checkout_whenAnItemIsNoLongerAvailable_shouldRejectNamingItWithoutCreatingTheOrder() {
+        ProductVariantEntity disabled = variant(UUID.randomUUID(), "750ml", "100.00", 10, false);
+        ProductVariantEntity available = variant(UUID.randomUUID(), "1500ml", "200.00", 10, true);
+        CartEntity cart = cart(List.of(cartItem(disabled, 1), cartItem(available, 1)));
+        String idempotencyKey = "key-unavailable-item";
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(orderRepository.findByUserAndIdempotencyKey(user, idempotencyKey)).thenReturn(Optional.empty());
+        when(cartRepository.findByUserForUpdate(user)).thenReturn(Optional.of(cart));
+
+        assertThatThrownBy(() -> cartService.checkout(USER_EMAIL, null, DeliveryType.PICKUP, idempotencyKey))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("No se puede finalizar la compra")
+                .hasMessageContaining("\"Producto 750ml - 750ml\" ya no está disponible para la venta")
+                .hasMessageNotContaining("1500ml");
+
+        // El lock se toma antes de validar, para decidir con datos confirmados.
+        verify(stockService).lockVariantsForUpdate(any());
+        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any());
+        assertThat(cart.getCartItems()).hasSize(2);
+    }
+
+    private CartItemResponseDTO itemOf(CartResponseDTO response, ProductVariantEntity variant) {
+        return response.getCartItems().stream()
+                .filter(item -> variant.getExternalId().equals(item.getProductVariantExternalId()))
+                .findFirst()
+                .orElseThrow();
+    }
+
     private CartItemEntity cartItem(ProductVariantEntity variant, int quantity) {
         return CartItemEntity.builder()
                 .externalId(UUID.randomUUID())
@@ -390,8 +656,6 @@ class CartServiceImplTest {
         when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
         when(orderRepository.findByUserAndIdempotencyKey(user, idempotencyKey)).thenReturn(Optional.empty());
         when(cartRepository.findByUserForUpdate(user)).thenReturn(Optional.of(cart));
-        when(productVariantRepository.findByExternalIdForUpdate(var1Id)).thenReturn(Optional.of(var1));
-        when(productVariantRepository.findByExternalIdForUpdate(var2Id)).thenReturn(Optional.of(var2));
         when(orderService.createFromCart(cart, addressId, DeliveryType.DELIVERY, idempotencyKey, expectedHash))
                 .thenReturn(createdOrderDTO);
 
@@ -403,10 +667,11 @@ class CartServiceImplTest {
         assertThat(cart.getCartItems()).isEmpty();
         verify(cartRepository).save(cart);
 
-        // Verifica que los locks pesimistas se solicitaron en orden deterministico (var2Id < var1Id)
-        InOrder inOrder = Mockito.inOrder(productVariantRepository);
-        inOrder.verify(productVariantRepository).findByExternalIdForUpdate(var2Id);
-        inOrder.verify(productVariantRepository).findByExternalIdForUpdate(var1Id);
+        // El bloqueo de variantes se delega en StockService (que ordena los IDs
+        // y relee cada variante bajo lock) y ocurre antes de crear el pedido.
+        InOrder inOrder = Mockito.inOrder(stockService, orderService);
+        inOrder.verify(stockService).lockVariantsForUpdate(List.of(var1Id, var2Id));
+        inOrder.verify(orderService).createFromCart(cart, addressId, DeliveryType.DELIVERY, idempotencyKey, expectedHash);
     }
 
     @Test
@@ -438,7 +703,7 @@ class CartServiceImplTest {
         assertThat(result.getOrder()).isEqualTo(existingDTO);
 
         verify(cartRepository, never()).findByUserForUpdate(any());
-        verify(productVariantRepository, never()).findByExternalIdForUpdate(any());
+        verify(stockService, never()).lockVariantsForUpdate(any());
         verify(orderService, never()).createFromCart(any(), any(), any(), any(), any());
     }
 
@@ -555,7 +820,7 @@ class CartServiceImplTest {
         assertThat(result.getOrder()).isEqualTo(existingDTO);
 
         verify(orderService, never()).createFromCart(any(), any(), any(), any(), any());
-        verify(productVariantRepository, never()).findByExternalIdForUpdate(any());
+        verify(stockService, never()).lockVariantsForUpdate(any());
         verify(cartRepository, never()).save(any(CartEntity.class));
     }
 
@@ -579,15 +844,15 @@ class CartServiceImplTest {
         when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
         when(orderRepository.findByUserAndIdempotencyKey(user, idempotencyKey)).thenReturn(Optional.empty());
         when(cartRepository.findByUserForUpdate(user)).thenReturn(Optional.of(cart));
-        when(productVariantRepository.findByExternalIdForUpdate(varId)).thenReturn(Optional.of(var));
-        when(orderService.createFromCart(cart, addressId, DeliveryType.DELIVERY, idempotencyKey, expectedHash))
-                .thenThrow(new BusinessRuleException("Insufficient stock"));
 
         assertThatThrownBy(() -> cartService.checkout(USER_EMAIL, addressId, DeliveryType.DELIVERY, idempotencyKey))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessage("Insufficient stock");
+                .hasMessageContaining("No se puede finalizar la compra")
+                .hasMessageContaining("Producto 750ml - 750ml")
+                .hasMessageContaining("la cantidad solicitada es 5 y quedan 1");
 
         assertThat(cart.getCartItems()).isNotEmpty();
+        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any());
         verify(cartRepository, never()).save(cart);
     }
 
@@ -671,7 +936,6 @@ class CartServiceImplTest {
 
         when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
         when(cartRepository.findByUserForUpdate(user)).thenReturn(Optional.of(cart));
-        when(productVariantRepository.findByExternalIdForUpdate(varId)).thenReturn(Optional.of(var));
         when(orderMapper.toResponseDTO(savedOrder)).thenReturn(orderDTO);
 
         when(orderRepository.findByUserAndIdempotencyKey(user, idempotencyKey)).thenAnswer(inv -> {

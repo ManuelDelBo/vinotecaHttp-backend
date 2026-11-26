@@ -1,0 +1,11 @@
+Tu pedido fue cancelado
+
+Hola [(${name})], el pedido [(${order.number})] fue cancelado.
+
+Motivo: [(${reason})]
+
+Total del pedido: [(${order.total})]
+
+El stock reservado se liberó. Podés volver a hacer tu pedido cuando quieras.
+
+Seguir comprando: [(${catalogUrl})]

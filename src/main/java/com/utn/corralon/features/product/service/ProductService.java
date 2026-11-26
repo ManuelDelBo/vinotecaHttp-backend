@@ -1,5 +1,7 @@
 package com.utn.corralon.features.product.service;
 
+import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
+import com.utn.corralon.features.stockMovement.service.IStockService;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.features.brand.entity.BrandEntity;
@@ -22,6 +24,7 @@ import lombok.AllArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -35,6 +38,7 @@ public class ProductService implements IProductService{
     private final ProductVariantRepository productVariantRepository;
 
     private final ProductMapper productMapper;
+    private final IStockService stockService;
 
     //CREATE
     @Transactional
@@ -123,6 +127,12 @@ public class ProductService implements IProductService{
         ProductEntity product = productRepository.findByExternalIdAndActiveTrue(externalId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found. ID: ", externalId));
 
+        // Mismo orden de bloqueo que el checkout y las cancelaciones: evita un
+        // interbloqueo si alguien esta comprando estas variantes ahora mismo.
+        stockService.lockVariantsForUpdate(product.getProductVariants().stream()
+                .map(ProductVariantEntity::getExternalId)
+                .toList());
+
         List<DisabledVariantDTO> disabledVariants = product.getProductVariants()
                         .stream()
                         .map(variant -> {
@@ -155,7 +165,7 @@ public class ProductService implements IProductService{
     //ACTIVATE despues del delete
     @Transactional
     @Override
-    public void activate(UUID externalId) {
+    public int activate(UUID externalId, boolean activateVariants) {
         ProductEntity product = productRepository.findByExternalId(externalId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found. ID: ", externalId));
 
@@ -177,6 +187,34 @@ public class ProductService implements IProductService{
 
         product.setActive(true);
         productRepository.save(product);
+
+        if (!activateVariants || product.getProductVariants() == null) {
+            return 0;
+        }
+
+        // Reactivacion explicita de las variantes, pedida por quien activa el
+        // producto. No se puede distinguir cuales se habian desactivado a
+        // mano: se reactivan todas las inactivas.
+        List<ProductVariantEntity> inactiveVariants = product.getProductVariants().stream()
+                .filter(variant -> !Boolean.TRUE.equals(variant.getActive()))
+                .toList();
+
+        inactiveVariants.forEach(variant -> variant.setActive(true));
+
+        return inactiveVariants.size();
+    }
+
+    // Catalogo publico: solo productos con al menos una variante activa, con
+    // los que tienen stock primero.
+    @Transactional
+    @Override
+    public List<ProductResponseDTO> searchCatalog(String name, UUID supplierId, UUID categoryId, UUID brandId) {
+        return search(name, supplierId, categoryId, brandId).stream()
+                .filter(product -> Boolean.TRUE.equals(product.getHasActiveVariants()))
+                .sorted(Comparator
+                        .comparing((ProductResponseDTO product) -> !Boolean.TRUE.equals(product.getAvailable()))
+                        .thenComparing(ProductResponseDTO::getName, String.CASE_INSENSITIVE_ORDER))
+                .toList();
     }
 
     //SEARCH WITH FILTERS

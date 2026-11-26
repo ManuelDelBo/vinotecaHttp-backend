@@ -24,4 +24,19 @@ public class OrderAdminResponseDTO {
     private LocalDateTime createdAt;
     private DeliveryType deliveryType;
     private List<OrderItemResponseDTO> items;
+
+    // Vencimiento del plazo de pago y datos de la cancelacion, si hubo.
+    private LocalDateTime expiresAt;
+    private String cancellationReason;
+    private LocalDateTime cancelledAt;
+
+    // Direccion de entrega tal como era al confirmar el pedido. No depende de
+    // que el cliente conserve esa direccion en su perfil.
+    private String deliveryStreet;
+    private String deliveryStreetNumber;
+    private String deliveryFloor;
+    private String deliveryApartmentNumber;
+    private String deliveryCity;
+    private String deliveryZipCode;
+
 }

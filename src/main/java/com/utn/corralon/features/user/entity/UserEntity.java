@@ -1,6 +1,8 @@
 package com.utn.corralon.features.user.entity;
 
+import java.time.LocalDate;
 import com.utn.corralon.features.address.entity.AddressEntity;
+import com.utn.corralon.features.user.dto.UserValidationRules;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import lombok.*;
@@ -28,7 +30,7 @@ public class UserEntity {
     private UUID externalId;
 
     @Column(name = "email", nullable = false, unique = true)
-    @Email(message = "Email is not valid", regexp = "^[a-zA-Z0-9_!#$%&'*+/=?`{|}~^-]+@[a-zA-Z0-9.-]+$")
+    @Email(message = "Email is not valid", regexp = UserValidationRules.EMAIL_REGEX)
     private String email;
 
     @Column(name = "name", nullable = false)
@@ -45,6 +47,17 @@ public class UserEntity {
 
     @Column(name = "createdAt", nullable = false)
     private LocalDateTime createdAt;
+
+    /** Fecha de nacimiento: dato de calendario (sin hora ni zona horaria). Es obligatoria y de mayor de edad. */
+    @Column(name = "birthDate", nullable = false)
+    private LocalDate birthDate;
+
+    /**
+     * Fecha en que se verifico el correo. Nulo = cuenta pendiente de
+     * verificacion: no puede iniciar sesion hasta confirmarlo.
+     */
+    @Column(name = "emailVerifiedAt")
+    private LocalDateTime emailVerifiedAt;
 
     @OneToMany(mappedBy = "user")
     private List<AddressEntity> addresses;

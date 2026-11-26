@@ -17,6 +17,11 @@ public class OrderItemResponseDTO {
 
     private UUID productVariantExternalId;
 
+    // Nombre del producto y de la variante al momento de la compra: el
+    // historial no cambia si despues se renombran o se desactivan.
+    private String productName;
+    private String variantAttribute;
+
     private Integer quantity;
 
     private BigDecimal unitPrice;

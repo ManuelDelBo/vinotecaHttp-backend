@@ -222,7 +222,8 @@ public class ProductVariantService implements IProductVariantService {
                 dto.getVariantId(),
                 dto.getQuantity(),
                 dto.getReason(),
-                resolveUserId(username)
+                resolveUserId(username),
+                dto.getExpectedStock()
         );
 
         return productVariantMapper.toResponse(variant);

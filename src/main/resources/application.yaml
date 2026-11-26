@@ -32,17 +32,36 @@ spring:
     port: ${MAIL_PORT:1025}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
-    properties:
-      mail:
-        smtp:
-          auth: ${MAIL_AUTH:false}
-          starttls:
-            enable: ${MAIL_STARTTLS:false}
+    # Autenticacion, STARTTLS y timeouts de SMTP los aplica MailSetup a partir de
+    # app.mail.* (con usuario definido: autenticacion + STARTTLS obligatorio).
 
 app:
   base-url: ${APP_BASE_URL:http://localhost:8080}
+  # URL del frontend: los enlaces de los correos apuntan aca.
+  frontend-url: ${APP_FRONTEND_URL:http://localhost:4200}
+  # Correo electronico. Brevo (produccion) o MailHog (local) se eligen solo con
+  # variables de entorno: ver docs/configuracion-correo.md.
+  mail:
+    # Por seguridad no se envia nada hasta habilitarlo explicitamente.
+    enabled: ${MAIL_ENABLED:false}
+    # Remitente: tiene que ser una direccion verificada en el proveedor (Brevo).
+    from: ${MAIL_FROM:}
+    from-name: ${MAIL_FROM_NAME:Vinoteca}
+    # Vacio = automatico: con MAIL_USERNAME definido se usa autenticacion y STARTTLS.
+    auth: ${MAIL_AUTH:}
+    starttls: ${MAIL_STARTTLS:}
+    connection-timeout: 5s
+    read-timeout: 10s
+    write-timeout: 10s
+    # Avisos masivos de promociones: bloqueados hasta la tarea de ofertas.
+    promotions-enabled: ${MAIL_PROMOTIONS_ENABLED:false}
   upload:
     dir: ${APP_UPLOAD_DIR:uploads}
+  password-recovery:
+    # Recuperacion de contrasena por correo. Apagada por defecto: activarla con PASSWORD_RECOVERY_ENABLED=true
+    # (requiere el correo funcionando: MAIL_ENABLED=true).
+    enabled: ${PASSWORD_RECOVERY_ENABLED:false}
+    max-requests-per-hour-per-account: ${PASSWORD_RECOVERY_MAX_PER_HOUR:3}
   orders:
     expiration:
       enabled: ${ORDER_EXPIRATION_ENABLED:true}
@@ -55,7 +74,13 @@ jwt:
 
 server:
   port: 8081
+  # Detras de un proxy inverso, poner FORWARD_HEADERS_STRATEGY=framework para que
+  # la IP del cliente (limite de intentos) sea la real y no la del proxy.
+  # Por defecto "none": sin proxy confiable, X-Forwarded-For se ignora y no se puede falsificar.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
 
+# Documentacion de la API (Swagger UI / OpenAPI): habilitada por defecto para
+# desarrollo local; el perfil "prod" (application-prod.yaml) la desactiva.
 springdoc:
   swagger-ui:
     path: /swagger-ui.html

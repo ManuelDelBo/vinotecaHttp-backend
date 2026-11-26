@@ -1,0 +1,84 @@
+package com.utn.corralon.features.user.service;
+
+import com.utn.corralon.features.auth.CredentialsRepository;
+import com.utn.corralon.features.auth.RolesRepository;
+import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
+import com.utn.corralon.features.notifications.service.IEmailService;
+import com.utn.corralon.features.user.dto.UserResponseDTO;
+import com.utn.corralon.features.user.entity.UserEntity;
+import com.utn.corralon.features.user.mapper.UserMapper;
+import com.utn.corralon.features.user.repository.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.modelmapper.ModelMapper;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class UserServiceListingTest {
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private CredentialsRepository credentialsRepository;
+
+    @Mock
+    private RolesRepository rolesRepository;
+
+    @Mock
+    private PasswordEncoder passwordEncoder;
+
+    @Mock
+    private IEmailService emailService;
+
+    @Mock
+    private EmailVerificationService emailVerification;
+
+    private UserService userService;
+
+    private UserEntity userWithoutCredentials() {
+        UserEntity user = new UserEntity();
+        user.setEmail("sin.credenciales@test.com");
+        user.setName("Sin");
+        user.setLastName("Credenciales");
+        user.setActive(true);
+        return user;
+    }
+
+    private UserService service() {
+        return new UserService(userRepository, new UserMapper(new ModelMapper()),
+                credentialsRepository, rolesRepository, passwordEncoder, emailService, emailVerification);
+    }
+
+    @Test
+    void getAll_doesNotFailWhenAUserHasNoCredentials() {
+        UserEntity orphan = userWithoutCredentials();
+        when(userRepository.findAllByActiveTrue()).thenReturn(List.of(orphan));
+        when(credentialsRepository.findByUsername(orphan.getEmail())).thenReturn(Optional.empty());
+
+        List<UserResponseDTO> users = service().getAll();
+
+        assertThat(users).hasSize(1);
+        assertThat(users.get(0).getRoles()).isEmpty();
+    }
+
+    @Test
+    void getInactiveUsers_doesNotFailWhenAUserHasNoCredentials() {
+        UserEntity orphan = userWithoutCredentials();
+        orphan.setActive(false);
+        when(userRepository.findAllByActiveFalse()).thenReturn(List.of(orphan));
+        when(credentialsRepository.findByUsername(orphan.getEmail())).thenReturn(Optional.empty());
+
+        assertThat(service().getInactiveUsers()).hasSize(1);
+    }
+}

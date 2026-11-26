@@ -1,0 +1,9 @@
+¡Te damos la bienvenida, [(${name})]!
+
+Tu cuenta en [(${brand})] [(${brandSuffix})] está lista. Ya podés explorar nuestra selección de vinos, armar tu carrito y hacer tus pedidos.
+
+Explorar vinos: [(${catalogUrl})]
+
+Si no creaste esta cuenta, ignorá este correo o comunicate con la tienda.
+
+Los mejores vinos de LATAM.

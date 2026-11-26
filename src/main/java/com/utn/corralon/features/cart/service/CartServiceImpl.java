@@ -9,6 +9,7 @@ import com.utn.corralon.features.cart.dto.CartResponseDTO;
 import com.utn.corralon.features.cart.dto.CheckoutResultDTO;
 import com.utn.corralon.features.cart.entity.CartEntity;
 import com.utn.corralon.features.cart.repository.CartRepository;
+import com.utn.corralon.features.cart_item.dto.CartItemAvailability;
 import com.utn.corralon.features.cart_item.dto.CartItemRequestDTO;
 import com.utn.corralon.features.cart_item.dto.CartItemResponseDTO;
 import com.utn.corralon.features.cart_item.dto.CartItemQuantityUpdateDTO;
@@ -16,13 +17,16 @@ import com.utn.corralon.features.cart_item.entity.CartItemEntity;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.order.entity.OrderEntity;
 import com.utn.corralon.features.order.enums.DeliveryType;
+import com.utn.corralon.features.order.enums.OrderStatus;
 import com.utn.corralon.features.order.mapper.OrderMapper;
 import com.utn.corralon.features.order.repository.OrderRepository;
 import com.utn.corralon.features.order.service.OrderService;
 import com.utn.corralon.features.order.util.CheckoutCanonicalPayload;
+import com.utn.corralon.features.order.util.OrderExpirationPolicy;
 import com.utn.corralon.features.pricing.service.PricingService;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import com.utn.corralon.features.productVariant.repository.ProductVariantRepository;
+import com.utn.corralon.features.stockMovement.service.IStockService;
 import com.utn.corralon.features.user.entity.UserEntity;
 import com.utn.corralon.features.user.repository.UserRepository;
 import org.modelmapper.ModelMapper;
@@ -33,9 +37,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -53,7 +59,10 @@ public class CartServiceImpl implements ICartService {
     private final PricingService pricingService;
     private final OrderRepository orderRepository;
     private final OrderMapper orderMapper;
+    private static final String QUOTE = "\"";
+
     private final PlatformTransactionManager transactionManager;
+    private final IStockService stockService;
     private TransactionTemplate transactionTemplate;
 
     public CartServiceImpl(
@@ -65,7 +74,9 @@ public class CartServiceImpl implements ICartService {
             PricingService pricingService,
             OrderRepository orderRepository,
             OrderMapper orderMapper,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            IStockService stockService) {
+        this.stockService = stockService;
         this.cartRepository = cartRepository;
         this.userRepository = userRepository;
         this.productVariantRepository = productVariantRepository;
@@ -107,13 +118,6 @@ public class CartServiceImpl implements ICartService {
                         .cartItems(new ArrayList<>())
                         .build());
 
-        // Mapear los ítems existentes del carrito para una búsqueda eficiente
-        Map<UUID, CartItemEntity> existingItemsMap = cart.getCartItems().stream()
-                .collect(Collectors.toMap(
-                        item -> item.getProductVariant().getExternalId(),
-                        item -> item
-                ));
-
         // Mapear los ítems entrantes de la solicitud para una búsqueda eficiente
         Map<UUID, CartItemRequestDTO> incomingItemsMap = cartRequest.getItems().stream()
                 .collect(Collectors.toMap(
@@ -130,28 +134,18 @@ public class CartServiceImpl implements ICartService {
             CartItemRequestDTO incomingItemRequest = incomingItemsMap.get(productVariantId);
 
             if (incomingItemRequest != null) {
-                ProductVariantEntity productVariant = productVariantRepository.findByExternalId(productVariantId)
-                        .orElseThrow(() -> new ResourceNotFoundException(
-                                "ProductVariant not found with ID: ", productVariantId));
+                int newQuantity = requireValidQuantity(incomingItemRequest.getQuantity());
 
-                // Validar si el producto está activo
-                if (!productVariant.getActive()) {
-                    throw new BusinessRuleException(
-                            "Product variant with ID " + productVariantId
-                                    + " is not active and cannot be added to cart.");
+                // Un ítem que ya estaba en el carrito solo se revalida si se
+                // piden más unidades. Así, una variante que se deshabilitó
+                // después de agregarla no impide modificar el resto del
+                // carrito: queda marcada como no disponible hasta que el
+                // cliente la quite.
+                if (newQuantity > existingItem.getQuantity()) {
+                    ensureCanBePurchased(existingItem.getProductVariant(), newQuantity);
                 }
 
-                if (!productVariant.getProduct().isActive()) {
-                    throw new BusinessRuleException(
-                            "Product with ID " + productVariant.getProduct().getExternalId()
-                                    + " is not active and cannot be added to cart.");
-                }
-
-                if (productVariant.getStock() < incomingItemRequest.getQuantity()) {
-                    throw new StockInsufficientException(productVariant.getExternalId().toString());
-                }
-
-                existingItem.setQuantity(incomingItemRequest.getQuantity());
+                existingItem.setQuantity(newQuantity);
                 incomingItemsMap.remove(productVariantId);
             } else {
                 itemsToRemove.add(existingItem);
@@ -171,29 +165,58 @@ public class CartServiceImpl implements ICartService {
                             "ProductVariant not found with ID: ",
                             newItemRequest.getProductVariantId()));
 
-            // Validar si el producto está activo
-            if (!productVariant.getActive()) {
-                throw new BusinessRuleException(
-                        "Product variant with ID " + newItemRequest.getProductVariantId()
-                                + " is not active and cannot be added to cart.");
-            }
-
-            if (!productVariant.getProduct().isActive()) {
-                throw new BusinessRuleException(
-                        "Product with ID " + productVariant.getProduct().getExternalId()
-                                + " is not active and cannot be added to cart.");
-            }
-
-            if (productVariant.getStock() < newItemRequest.getQuantity()) {
-                throw new StockInsufficientException(productVariant.getExternalId().toString());
-            }
+            int quantity = requireValidQuantity(newItemRequest.getQuantity());
+            ensureCanBePurchased(productVariant, quantity);
 
             CartItemEntity newCartItem = CartItemEntity.builder()
                     .productVariant(productVariant)
-                    .quantity(newItemRequest.getQuantity())
+                    .quantity(quantity)
                     .build();
 
             cart.addCartItem(newCartItem);
+        }
+
+        CartEntity savedCart = cartRepository.save(cart);
+
+        return mapCartToResponseDTO(savedCart);
+    }
+
+    @Transactional
+    @Override
+    public CartResponseDTO addCartItem(String username, CartItemRequestDTO request) {
+        UserEntity user = getActiveUser(username);
+
+        CartEntity cart = cartRepository.findByUser(user)
+                .orElseGet(() -> CartEntity.builder()
+                        .user(user)
+                        .cartItems(new ArrayList<>())
+                        .build());
+
+        UUID productVariantId = request.getProductVariantId();
+        int quantityToAdd = requireValidQuantity(request.getQuantity());
+
+        ProductVariantEntity productVariant = productVariantRepository.findByExternalId(productVariantId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "ProductVariant not found with ID: ", productVariantId));
+
+        CartItemEntity existingItem = cart.getCartItems().stream()
+                .filter(item -> item.getProductVariant().getExternalId().equals(productVariantId))
+                .findFirst()
+                .orElse(null);
+
+        int newQuantity = (existingItem != null ? existingItem.getQuantity() : 0) + quantityToAdd;
+
+        // Solo se valida la variante que se está agregando. Los demás ítems
+        // del carrito (aunque alguno ya no esté disponible) no se tocan.
+        ensureCanBePurchased(productVariant, newQuantity);
+
+        if (existingItem != null) {
+            existingItem.setQuantity(newQuantity);
+        } else {
+            cart.addCartItem(CartItemEntity.builder()
+                    .productVariant(productVariant)
+                    .quantity(newQuantity)
+                    .build());
         }
 
         CartEntity savedCart = cartRepository.save(cart);
@@ -221,40 +244,21 @@ public class CartServiceImpl implements ICartService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Cart item for product variant not found with ID: ", productVariantId));
 
-        Integer newQuantity = updateDTO.getQuantity();
+        // La cantidad mínima es 1. Un valor menor es un error: no se
+        // convierte en otra cantidad ni elimina el ítem (para eso existe
+        // removeCartItem).
+        int newQuantity = requireValidQuantity(updateDTO.getQuantity());
 
-        // Si la nueva cantidad es 0, eliminar el ítem del carrito
-        if (newQuantity <= 0) {
-            cart.removeCartItem(cartItemToUpdate);
-        } else {
-            ProductVariantEntity productVariant = cartItemToUpdate.getProductVariant();
+        ensureCanBePurchased(cartItemToUpdate.getProductVariant(), newQuantity);
 
-            // Validar si el producto está activo
-            if (!productVariant.getActive()) {
-                throw new BusinessRuleException(
-                        "Product variant with ID " + productVariantId
-                                + " is not active and cannot be updated in cart.");
-            }
-
-            if (!productVariant.getProduct().isActive()) {
-                throw new BusinessRuleException(
-                        "Product with ID " + productVariant.getProduct().getExternalId()
-                                + " is not active and cannot be updated in cart.");
-            }
-
-            // Validar stock para la nueva cantidad
-            if (productVariant.getStock() < newQuantity) {
-                throw new StockInsufficientException(productVariant.getExternalId().toString());
-            }
-
-            cartItemToUpdate.setQuantity(newQuantity);
-        }
+        cartItemToUpdate.setQuantity(newQuantity);
 
         CartEntity savedCart = cartRepository.save(cart);
 
         return mapCartToResponseDTO(savedCart);
     }
 
+    @Transactional(readOnly = true)
     @Override
     public CartResponseDTO getCart(String username) {
         UserEntity user = getActiveUser(username);
@@ -294,18 +298,12 @@ public class CartServiceImpl implements ICartService {
                     CartItemResponseDTO itemResponseDTO = modelMapper.map(
                             cartItemEntity, CartItemResponseDTO.class);
 
-                    itemResponseDTO.setCartExternalId(cart.getExternalId());
-
-                    itemResponseDTO.setProductName(
-                            cartItemEntity.getProductVariant().getProduct().getName());
-
-                    itemResponseDTO.setVariantAttribute(
-                            cartItemEntity.getProductVariant().getAttribute());
-
-                    itemResponseDTO.setProductVariantExternalId(
-                            cartItemEntity.getProductVariant().getExternalId());
-
                     ProductVariantEntity productVariant = cartItemEntity.getProductVariant();
+
+                    itemResponseDTO.setCartExternalId(cart.getExternalId());
+                    itemResponseDTO.setProductName(productVariant.getProduct().getName());
+                    itemResponseDTO.setVariantAttribute(productVariant.getAttribute());
+                    itemResponseDTO.setProductVariantExternalId(productVariant.getExternalId());
 
                     BigDecimal unitPrice = pricingService.calculateUnitPrice(
                             productVariant,
@@ -313,20 +311,103 @@ public class CartServiceImpl implements ICartService {
 
                     itemResponseDTO.setUnitPrice(unitPrice);
 
+                    CartItemAvailability availability =
+                            availabilityOf(productVariant, cartItemEntity.getQuantity());
+
+                    itemResponseDTO.setAvailability(availability);
+                    itemResponseDTO.setAvailable(availability == CartItemAvailability.AVAILABLE);
+                    itemResponseDTO.setAvailableStock(purchasableStock(productVariant));
+
                     return itemResponseDTO;
                 })
                 .toList();
 
         responseDTO.setCartItems(itemDTOs);
 
+        // El total solo cuenta lo que hoy se puede comprar.
         BigDecimal totalAmount = itemDTOs.stream()
+                .filter(item -> Boolean.TRUE.equals(item.getAvailable()))
                 .map(item -> item.getUnitPrice().multiply(
                         BigDecimal.valueOf(item.getQuantity())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         responseDTO.setTotalAmount(totalAmount);
+        responseDTO.setPurchasable(!itemDTOs.isEmpty()
+                && itemDTOs.stream().allMatch(item -> Boolean.TRUE.equals(item.getAvailable())));
 
         return responseDTO;
+    }
+
+    // -------------------------------------------------------------------------
+    // Disponibilidad: única definición de "se puede comprar", usada al agregar,
+    // al cambiar cantidades, al mostrar el carrito y al iniciar el checkout.
+    // -------------------------------------------------------------------------
+
+    private CartItemAvailability availabilityOf(ProductVariantEntity variant, int quantity) {
+        return CartAvailabilityRules.availabilityOf(variant, quantity);
+    }
+
+    private int purchasableStock(ProductVariantEntity variant) {
+        return CartAvailabilityRules.purchasableStock(variant);
+    }
+
+    /** Mensaje para el cliente si la variante no se puede comprar, o null si se puede. */
+    private String unavailabilityMessage(ProductVariantEntity variant, int quantity) {
+        String label = QUOTE + describe(variant) + QUOTE;
+
+        return switch (availabilityOf(variant, quantity)) {
+            case AVAILABLE -> null;
+            case VARIANT_INACTIVE, PRODUCT_INACTIVE ->
+                    label + " ya no está disponible para la venta.";
+            case OUT_OF_STOCK ->
+                    label + " no tiene stock disponible.";
+            case INSUFFICIENT_STOCK ->
+                    "No hay stock suficiente de " + label + ": la cantidad solicitada es "
+                            + quantity + " y quedan " + variant.getStock() + ".";
+        };
+    }
+
+    private void ensureCanBePurchased(ProductVariantEntity variant, int quantity) {
+        CartItemAvailability availability = availabilityOf(variant, quantity);
+
+        if (availability == CartItemAvailability.AVAILABLE) {
+            return;
+        }
+
+        String message = unavailabilityMessage(variant, quantity);
+
+        if (availability == CartItemAvailability.OUT_OF_STOCK
+                || availability == CartItemAvailability.INSUFFICIENT_STOCK) {
+            throw new StockInsufficientException(message);
+        }
+
+        throw new BusinessRuleException(message);
+    }
+
+    /** El checkout exige que todos los ítems del carrito estén disponibles. */
+    private void ensureCartIsPurchasable(CartEntity cart) {
+        List<String> problems = cart.getCartItems().stream()
+                .map(item -> unavailabilityMessage(item.getProductVariant(), item.getQuantity()))
+                .filter(Objects::nonNull)
+                .toList();
+
+        if (!problems.isEmpty()) {
+            throw new BusinessRuleException(
+                    "No se puede finalizar la compra. " + String.join(" ", problems)
+                            + " Quitá o ajustá esos productos en el carrito.");
+        }
+    }
+
+    private String describe(ProductVariantEntity variant) {
+        return CartAvailabilityRules.describe(variant);
+    }
+
+    private int requireValidQuantity(Integer quantity) {
+        if (quantity == null || quantity < 1) {
+            throw new BadRequestException("La cantidad mínima es 1.");
+        }
+
+        return quantity;
     }
 
     private UserEntity getActiveUser(String username) {
@@ -441,8 +522,20 @@ public class CartServiceImpl implements ICartService {
                     throw new BusinessRuleException("Cart is empty");
                 }
 
+                // Limite de pedidos pendientes. Se controla aca, con el lock
+                // del carrito ya tomado: dos confirmaciones simultaneas del
+                // mismo cliente quedan en fila y la segunda ve el pedido que
+                // creo la primera. Va despues de resolver los reintentos
+                // idempotentes (que devuelven el pedido ya creado y no
+                // generan uno nuevo) y antes de tocar stock.
+                ensurePendingOrderLimitNotReached(user);
+
                 // Bloquear las variantes involucradas en orden deterministico
                 lockVariantsInDeterministicOrder(cart);
+
+                // Con el estado ya confirmado bajo lock: si algun item no se
+                // puede comprar, se informa cual antes de crear el pedido.
+                ensureCartIsPurchasable(cart);
 
                 // Crear orden con idempotencia y descontar stock
                 OrderResponseDTO orderResponse = orderService.createFromCart(
@@ -459,6 +552,17 @@ public class CartServiceImpl implements ICartService {
             return orderRepository.findByUserAndIdempotencyKey(user, idempotencyKey)
                     .map(order -> resolveExistingOrder(order, requestHash))
                     .orElseThrow(() -> ex);
+        }
+    }
+
+    private void ensurePendingOrderLimitNotReached(UserEntity user) {
+        long pendingOrders = orderRepository.countPayableByUser(
+                user, OrderStatus.PENDING_PAYMENT, LocalDateTime.now());
+
+        if (pendingOrders >= OrderExpirationPolicy.MAX_PENDING_ORDERS) {
+            throw new BusinessRuleException(
+                    "Ya tenés " + pendingOrders + " órdenes pendientes de pago, que es el máximo permitido. "
+                            + "Pagá o cancelá alguna antes de generar una nueva.");
         }
     }
 
@@ -482,15 +586,12 @@ public class CartServiceImpl implements ICartService {
     }
 
     private void lockVariantsInDeterministicOrder(CartEntity cart) {
-        List<UUID> sortedVariantIds = cart.getCartItems().stream()
+        List<UUID> variantIds = cart.getCartItems().stream()
                 .map(item -> item.getProductVariant().getExternalId())
-                .distinct()
-                .sorted()
                 .toList();
 
-        for (UUID variantId : sortedVariantIds) {
-            productVariantRepository.findByExternalIdForUpdate(variantId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Product variant not found with ID: ", variantId));
-        }
+        // StockService ordena los IDs, toma el lock y relee cada variante bajo
+        // ese lock: a partir de aca stock, precio y estado son los confirmados.
+        stockService.lockVariantsForUpdate(variantIds);
     }
 }

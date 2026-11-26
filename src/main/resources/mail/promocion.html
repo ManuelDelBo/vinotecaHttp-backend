@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{_layout :: shell(${subject}, ${preheader}, ~{::#content})}">
+<body>
+<div id="content">
+<h1 class="h1 txt" style="margin:0 0 16px 0;font-family:Georgia, 'Times New Roman', serif;font-size:28px;font-weight:500;letter-spacing:-0.8px;line-height:1.2;color:#282127;">Nueva promoción: <span th:text="${offerName}">Oferta</span></h1>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Hola <span th:text="${name}">Ana</span>, tenemos una promoción para vos.</p>
+<p class="surf2 txt" style="margin:0 0 14px 0;padding:14px 16px;background:#ece3d9;border-radius:9px;font-size:14px;color:#282127;"><strong><span th:text="${discount}">10</span>% de descuento</strong><br>Válida del <span th:text="${validFrom}">01/01/2026</span> al <span th:text="${validUntil}">31/01/2026</span>.</p>
+<div th:replace="~{_layout :: button(${catalogUrl}, 'Ver la promoción')}"></div>
+<p class="muted" style="margin:0 0 12px 0;font-size:13px;color:#71666c;">Recibís este aviso porque tenés una cuenta en la tienda.</p>
+</div>
+</body>
+</html>

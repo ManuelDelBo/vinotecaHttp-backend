@@ -7,11 +7,14 @@ import com.utn.corralon.features.productVariant.repository.ProductVariantReposit
 import com.utn.corralon.features.stockMovement.entity.StockMovementEntity;
 import com.utn.corralon.features.stockMovement.enums.StockMovementType;
 import com.utn.corralon.features.stockMovement.repository.StockMovementRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.UUID;
 
 @Service
@@ -20,6 +23,7 @@ public class StockService implements IStockService {
 
     private final ProductVariantRepository productVariantRepository;
     private final StockMovementRepository stockMovementRepository;
+    private final EntityManager entityManager;
 
     @Override
     @Transactional
@@ -79,11 +83,42 @@ public class StockService implements IStockService {
                                                    Integer quantityDelta,
                                                    String reason,
                                                    Long createdByUserId) {
+        return registerAdjustment(variantExternalId, quantityDelta, reason, createdByUserId, null);
+    }
+
+    @Override
+    @Transactional
+    public ProductVariantEntity registerAdjustment(UUID variantExternalId,
+                                                   Integer quantityDelta,
+                                                   String reason,
+                                                   Long createdByUserId,
+                                                   Integer expectedStock) {
         int delta = requireNonZero(quantityDelta, "Adjustment quantity");
         ProductVariantEntity variant = getActiveVariantForUpdate(variantExternalId);
 
+        // Con el lock tomado y el stock real leido: si no es el que el usuario
+        // veia, la diferencia que calculo ya no lleva al valor que queria.
+        if (expectedStock != null && !expectedStock.equals(variant.getStock())) {
+            throw new BusinessRuleException(
+                    "El stock cambió mientras preparabas el ajuste: ahora es "
+                            + variant.getStock() + ". Revisá el valor y confirmá de nuevo.");
+        }
+
         return applyMovement(variant, delta, delta, StockMovementType.ADJUSTMENT,
                 reason, null, null, createdByUserId);
+    }
+
+    @Override
+    @Transactional
+    public void lockVariantsForUpdate(Collection<UUID> variantExternalIds) {
+        if (variantExternalIds == null) {
+            return;
+        }
+
+        variantExternalIds.stream()
+                .distinct()
+                .sorted()
+                .forEach(this::getVariantForUpdate);
     }
 
     private ProductVariantEntity applyMovement(ProductVariantEntity variant,
@@ -128,9 +163,31 @@ public class StockService implements IStockService {
     }
 
     private ProductVariantEntity getVariantForUpdate(UUID variantExternalId) {
-        return productVariantRepository.findByExternalIdForUpdate(variantExternalId)
+        ProductVariantEntity variant = productVariantRepository.findByExternalId(variantExternalId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Product variant not found with ID:", variantExternalId));
+
+        // La variante suele estar ya cargada en esta transaccion (por ejemplo a
+        // traves de un item del carrito o del pedido) con el stock que tenia
+        // en ese momento. Una consulta JPQL con lock devuelve esa misma
+        // instancia SIN actualizar sus datos, asi que otra transaccion pudo
+        // vender unidades mientras esperabamos y no nos enterariamos.
+        //
+        // Por eso el lock se toma con refresh: emite SELECT ... FOR UPDATE por
+        // ID y pisa el estado en memoria con el valor confirmado en la base.
+        //
+        // Si esta transaccion ya tiene el lock, la instancia ya esta
+        // actualizada y nadie mas pudo modificar la fila: no se relee. (En ese
+        // caso Hibernate emitiria un SELECT sin lock, que bajo REPEATABLE READ
+        // devuelve la foto vieja de la transaccion.)
+        if (entityManager.getLockMode(variant) != LockModeType.PESSIMISTIC_WRITE) {
+            // El flush previo evita que refresh descarte cambios propios aun
+            // no enviados a la base.
+            entityManager.flush();
+            entityManager.refresh(variant, LockModeType.PESSIMISTIC_WRITE);
+        }
+
+        return variant;
     }
 
     private int requirePositive(Integer quantity, String label) {

@@ -1,0 +1,7 @@
+Actualizamos tu pedido
+
+Hola [(${name})], el estado de tu pedido [(${order.number})] cambió a: [(${newStatus})].
+
+Total: [(${order.total})]
+
+Ver mi pedido: [(${order.url})]

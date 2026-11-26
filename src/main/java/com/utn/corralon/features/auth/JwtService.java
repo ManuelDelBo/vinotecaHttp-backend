@@ -5,7 +5,6 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
@@ -37,17 +36,6 @@ public class JwtService {
                 .collect(Collectors.toList());
         claims.put("roles", roles);
         return buildToken(claims, userDetails, jwtExpiration);
-    }
-    public List<GrantedAuthority> extractAuthorities(String token) {
-        Claims claims = extractAllClaims(token);
-        List<?> rawRoles = claims.get("roles", List.class);
-        if (rawRoles == null) {
-            return java.util.Collections.emptyList();
-        }
-        return rawRoles.stream()
-                .map(Object::toString)
-                .map(SimpleGrantedAuthority::new)
-                .collect(Collectors.toList());
     }
     private <T> T extractClaim(String token, Function<Claims, T>
             claimsResolver) {

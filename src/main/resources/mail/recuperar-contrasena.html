@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{_layout :: shell(${subject}, ${preheader}, ~{::#content})}">
+<body>
+<div id="content">
+<h1 class="h1 txt" style="margin:0 0 16px 0;font-family:Georgia, 'Times New Roman', serif;font-size:28px;font-weight:500;letter-spacing:-0.8px;line-height:1.2;color:#282127;">Restablecé tu contraseña</h1>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Hola <span th:text="${name}">Ana</span>, recibimos un pedido para elegir una contraseña nueva en tu cuenta de <strong><span th:text="${brand + ' ' + brandSuffix}">Vinoteca HTTP</span></strong>.</p>
+<div th:replace="~{_layout :: button(${resetUrl}, 'Restablecer mi contraseña')}"></div>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;font-size:14px;">El enlace vence en <strong><span th:text="${validityMinutes}">30</span> minutos</strong> y solo se puede usar una vez.</p>
+<p class="muted" style="margin:0 0 12px 0;font-size:13px;color:#71666c;">Si no lo pediste vos, ignorá este correo: tu contraseña no va a cambiar.</p>
+</div>
+</body>
+</html>

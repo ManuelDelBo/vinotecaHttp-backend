@@ -1,6 +1,7 @@
 package com.utn.corralon.features.auth;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -30,6 +31,11 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final RestAuthenticationEntryPoint restAuthenticationEntryPoint;
 
+    // Origenes del frontend autorizados, separados por coma. Por defecto, el
+    // de desarrollo.
+    @Value("${app.cors.allowed-origins:http://localhost:4200}")
+    private List<String> allowedOrigins;
+
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -49,9 +55,13 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll()
                         .requestMatchers("/uploads/**").permitAll()
+                        // Vista previa del carrito de invitado: solo consulta, sin sesion.
+                        .requestMatchers(HttpMethod.POST, "/api/carts/guest/preview").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/products/search",
-                                "/api/products/*"
+                                "/api/products/*",
+                                // Filtros y variantes del catalogo para visitantes.
+                                "/api/catalog/**"
                         ).permitAll()
                         .anyRequest().authenticated())
                 .securityContext(ctx -> ctx.requireExplicitSave(false))
@@ -72,7 +82,7 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
 
-        configuration.setAllowedOrigins(List.of("http://localhost:4200"));
+        configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(
                 List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
         );

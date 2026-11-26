@@ -44,15 +44,49 @@ class ProductMapperTest {
     }
 
     @Test
-    void toResponse_shouldReturnNullWhenThereAreNoAvailableVariants() {
+    void toResponse_shouldShowThePriceOfTheCheapestActiveVariantWhenThereIsNoStock() {
         ProductEntity product = product(
                 variant("750 ml", "1500.00", 0, true),
-                variant("1 L", "1200.00", 2, false)
+                variant("375 ml", "900.00", 0, true),
+                variant("1 L", "700.00", 2, false)
+        );
+
+        ProductResponseDTO response = productMapper.toResponse(product);
+
+        // Sin stock, pero visible con su precio: la variante inactiva no cuenta.
+        assertThat(response.getMinPrice()).isEqualByComparingTo("900.00");
+        assertThat(response.getAvailable()).isFalse();
+        assertThat(response.getAvailableStock()).isZero();
+        assertThat(response.getHasActiveVariants()).isTrue();
+    }
+
+    @Test
+    void toResponse_shouldReportNoPriceAndNoActiveVariantsWhenAllAreInactive() {
+        ProductEntity product = product(
+                variant("750 ml", "1500.00", 5, false)
         );
 
         ProductResponseDTO response = productMapper.toResponse(product);
 
         assertThat(response.getMinPrice()).isNull();
+        assertThat(response.getHasActiveVariants()).isFalse();
+        assertThat(response.getAvailable()).isFalse();
+    }
+
+    @Test
+    void toResponse_shouldAddUpTheStockOfEveryActiveVariant() {
+        ProductEntity product = product(
+                variant("750 ml", "1500.00", 3, true),
+                variant("375 ml", "900.00", 0, true),
+                variant("1 L", "700.00", 9, false)
+        );
+
+        ProductResponseDTO response = productMapper.toResponse(product);
+
+        assertThat(response.getAvailableStock()).isEqualTo(3);
+        assertThat(response.getAvailable()).isTrue();
+        // Con stock disponible, el precio "desde" es el de una variante que se puede comprar.
+        assertThat(response.getMinPrice()).isEqualByComparingTo("1500.00");
     }
 
     @Test

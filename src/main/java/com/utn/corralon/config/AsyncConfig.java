@@ -1,5 +1,6 @@
 package com.utn.corralon.config;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -7,6 +8,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.concurrent.Executor;
 
+@Slf4j
 @Configuration
 @EnableAsync
 public class AsyncConfig {
@@ -18,6 +20,14 @@ public class AsyncConfig {
         executor.setMaxPoolSize(5);
         executor.setQueueCapacity(100);
         executor.setThreadNamePrefix("email-");
+        // Si la cola de correos se llena, el correo se descarta y se registra: la
+        // excepcion por defecto llegaria hasta la operacion de negocio que lo pidio.
+        executor.setRejectedExecutionHandler((task, pool) ->
+                log.error("Cola de correos llena: se descarto un correo (tareas en cola: {})",
+                        pool.getQueue().size()));
+        // Al apagar la aplicacion se da un margen para terminar los envios en curso.
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(10);
         executor.initialize();
         return executor;
     }

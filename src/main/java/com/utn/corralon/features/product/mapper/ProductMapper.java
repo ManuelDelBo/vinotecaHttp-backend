@@ -54,19 +54,38 @@ public class ProductMapper {
                 .findFirst()
                 .orElseGet(() -> images.isEmpty() ? null : images.get(0).getUrl()));
 
-        response.setMinPrice(resolveMinPrice(product));
+        List<ProductVariantEntity> activeVariants = product.getProductVariants() == null
+                ? List.of()
+                : product.getProductVariants().stream()
+                        .filter(variant -> Boolean.TRUE.equals(variant.getActive()))
+                        .toList();
+
+        int availableStock = activeVariants.stream()
+                .mapToInt(variant -> variant.getStock() == null ? 0 : Math.max(variant.getStock(), 0))
+                .sum();
+
+        response.setHasActiveVariants(!activeVariants.isEmpty());
+        response.setAvailableStock(availableStock);
+        response.setAvailable(availableStock > 0);
+        response.setMinPrice(resolveMinPrice(activeVariants));
 
         return response;
     }
 
-    private BigDecimal resolveMinPrice(ProductEntity product) {
-        if (product.getProductVariants() == null) {
-            return null;
-        }
-
-        return product.getProductVariants().stream()
-                .filter(variant -> Boolean.TRUE.equals(variant.getActive()))
+    /**
+     * Precio "desde": la variante activa mas economica con stock; si ninguna
+     * tiene stock, la variante activa mas economica.
+     */
+    private BigDecimal resolveMinPrice(List<ProductVariantEntity> activeVariants) {
+        BigDecimal cheapestInStock = cheapestPrice(activeVariants.stream()
                 .filter(variant -> variant.getStock() != null && variant.getStock() > 0)
+                .toList());
+
+        return cheapestInStock != null ? cheapestInStock : cheapestPrice(activeVariants);
+    }
+
+    private BigDecimal cheapestPrice(List<ProductVariantEntity> variants) {
+        return variants.stream()
                 .map(ProductVariantEntity::getPrice)
                 .filter(Objects::nonNull)
                 .filter(price -> price.compareTo(BigDecimal.ZERO) > 0)

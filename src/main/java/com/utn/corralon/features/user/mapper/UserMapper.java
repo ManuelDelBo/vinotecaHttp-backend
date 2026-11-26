@@ -22,15 +22,24 @@ public class UserMapper {
     }
 
     public UserResponseDTO toResponse(UserEntity user) {
-        return modelMapper.map(user, UserResponseDTO.class);
+        UserResponseDTO dto = modelMapper.map(user, UserResponseDTO.class);
+        dto.setEmailVerified(user.getEmailVerifiedAt() != null);
+        dto.setBirthDate(null); // dato personal: solo se expone en el perfil propio
+        return dto;
     }
 
     public UserResponseDTO toResponse(UserEntity user, CredentialsEntity credentials) {
         UserResponseDTO dto = modelMapper.map(user, UserResponseDTO.class);
-        List<Roles> roles = credentials.getRoles().stream()
-                .map(RoleEntity::getRole)
-                .toList();
+        // Un usuario sin credenciales (o sin roles) se lista sin roles en lugar
+        // de romper todo el listado.
+        List<Roles> roles = credentials == null || credentials.getRoles() == null
+                ? List.of()
+                : credentials.getRoles().stream()
+                        .map(RoleEntity::getRole)
+                        .toList();
         dto.setRoles(roles);
+        dto.setEmailVerified(user.getEmailVerifiedAt() != null);
+        dto.setBirthDate(null); // dato personal: solo se expone en el perfil propio
         return dto;
     }
 

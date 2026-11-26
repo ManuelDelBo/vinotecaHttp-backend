@@ -6,6 +6,7 @@ import com.utn.corralon.features.auth.CredentialsEntity;
 import com.utn.corralon.features.auth.CredentialsRepository;
 import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.auth.RolesRepository;
+import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
 import com.utn.corralon.features.notifications.service.IEmailService;
 import com.utn.corralon.features.user.dto.UserProfileUpdateDTO;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
@@ -55,11 +56,14 @@ class UserServiceProfileTest {
     @Mock
     private IEmailService emailService;
 
+    @Mock
+    private EmailVerificationService emailVerification;
+
     @InjectMocks
     private UserService userService;
 
     @Test
-    void updateProfile_shouldUpdateNameLastNameAndEmail() {
+    void updateProfile_shouldUpdateNameAndLastName_andKeepTheCurrentEmailUntilTheNewOneIsConfirmed() {
         String email = "cliente@test.com";
         String newEmail = "nuevo@test.com";
 
@@ -93,16 +97,22 @@ class UserServiceProfileTest {
 
         UserResponseDTO result = userService.updateProfile(
                 email,
-                new UserProfileUpdateDTO("  Nombre nuevo  ", " Apellido nuevo ", "  nuevo@test.com  ")
+                new UserProfileUpdateDTO("  Nombre nuevo  ", " Apellido nuevo ", "  nuevo@test.com  ", java.time.LocalDate.of(1990, 5, 20))
         );
 
         assertThat(user.getName()).isEqualTo("Nombre nuevo");
         assertThat(user.getLastName()).isEqualTo("Apellido nuevo");
-        assertThat(user.getEmail()).isEqualTo(newEmail);
-        assertThat(credentials.getUsername()).isEqualTo(newEmail);
+        assertThat(user.getBirthDate()).isEqualTo(java.time.LocalDate.of(1990, 5, 20));
+        assertThat(result.getBirthDate()).isEqualTo(java.time.LocalDate.of(1990, 5, 20));
+        // El correo actual sigue vigente hasta confirmar el nuevo: no se toca el usuario ni sus credenciales.
+        assertThat(user.getEmail()).isEqualTo(email);
+        assertThat(credentials.getUsername()).isEqualTo(email);
         assertThat(result).isSameAs(response);
+        assertThat(result.getPendingEmail()).isEqualTo(newEmail);
+        // Se pide confirmar la direccion NUEVA desde su casilla.
+        verify(emailVerification).sendEmailChangeConfirmation(user, newEmail);
         verify(userRepository).save(user);
-        verify(credentialsRepository).save(credentials);
+        verify(credentialsRepository, never()).save(any(CredentialsEntity.class));
     }
 
     @Test
@@ -129,7 +139,7 @@ class UserServiceProfileTest {
 
         userService.updateProfile(
                 email,
-                new UserProfileUpdateDTO("Nombre nuevo", "Apellido nuevo", email)
+                new UserProfileUpdateDTO("Nombre nuevo", "Apellido nuevo", email, java.time.LocalDate.of(1990, 5, 20))
         );
 
         verify(userRepository, never()).existsByEmail(any());
@@ -154,7 +164,7 @@ class UserServiceProfileTest {
 
         assertThatThrownBy(() -> userService.updateProfile(
                 email,
-                new UserProfileUpdateDTO("Nombre", "Apellido", newEmail)
+                new UserProfileUpdateDTO("Nombre", "Apellido", newEmail, java.time.LocalDate.of(1990, 5, 20))
         ))
                 .isInstanceOf(EmailAlreadyExistsException.class)
                 .hasMessage("El email ya está registrado");
@@ -171,7 +181,7 @@ class UserServiceProfileTest {
 
         assertThatThrownBy(() -> userService.updateProfile(
                 email,
-                new UserProfileUpdateDTO("Nombre", "Apellido", email)
+                new UserProfileUpdateDTO("Nombre", "Apellido", email, java.time.LocalDate.of(1990, 5, 20))
         ))
                 .isInstanceOf(ResourceNotFoundException.class);
 
@@ -193,7 +203,7 @@ class UserServiceProfileTest {
 
         assertThatThrownBy(() -> userService.updateProfile(
                 email,
-                new UserProfileUpdateDTO("Nombre", "Apellido", email)
+                new UserProfileUpdateDTO("Nombre", "Apellido", email, java.time.LocalDate.of(1990, 5, 20))
         ))
                 .isInstanceOf(ResourceNotFoundException.class);
 
@@ -206,6 +216,6 @@ class UserServiceProfileTest {
                 .map(Field::getName)
                 .collect(Collectors.toSet());
 
-        assertThat(fields).containsExactlyInAnyOrder("name", "lastName", "email");
+        assertThat(fields).containsExactlyInAnyOrder("name", "lastName", "email", "birthDate");
     }
 }

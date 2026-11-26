@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{_layout :: shell(${subject}, ${preheader}, ~{::#content})}">
+<body>
+<div id="content">
+<h1 class="h1 txt" style="margin:0 0 16px 0;font-family:Georgia, 'Times New Roman', serif;font-size:28px;font-weight:500;letter-spacing:-0.8px;line-height:1.2;color:#282127;">Recibimos tu pedido</h1>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Hola <span th:text="${name}">Ana</span>, tu pedido quedó registrado y reservamos tu stock. Para confirmar la compra, falta que lo pagues.</p>
+<div th:replace="~{_layout :: orderSummary(${order})}"></div>
+<p class="txt" style="margin:14px 0 0 0;font-size:14px;color:#282127;"><strong th:text="${order.deliveryLabel}">Retiro en el local</strong><span th:if="${order.deliveryDetail != ''}"><br><span class="muted" style="color:#71666c;" th:text="${order.deliveryDetail}">Calle 123</span></span></p>
+<p class="surf2 txt" style="margin:20px 0 0 0;padding:14px 16px;background:#ece3d9;border-radius:9px;font-size:14px;color:#282127;" th:if="${order.expiresAt != null}"><strong>Pagalo antes del <span th:text="${order.expiresAt}">01/01/2026 11:00</span>.</strong> Si no lo pagás a tiempo, el pedido se cancela automáticamente y se libera el stock.</p>
+<div th:replace="~{_layout :: button(${order.url}, 'Pagar mi pedido')}"></div>
+</div>
+</body>
+</html>
