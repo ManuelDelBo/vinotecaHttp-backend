@@ -1,0 +1,10 @@
+Confirmá tu dirección de correo
+
+¡Hola [(${name})]! Gracias por registrarte en [(${brand})] [(${brandSuffix})]. Para activar tu cuenta, confirmá que esta dirección de correo es tuya.
+
+Confirmar mi dirección de correo:
+[(${verifyUrl})]
+
+El enlace vence en [(${validityHours})] horas y solo se puede usar una vez.
+
+Si no creaste esta cuenta, ignorá este correo: no se activará.

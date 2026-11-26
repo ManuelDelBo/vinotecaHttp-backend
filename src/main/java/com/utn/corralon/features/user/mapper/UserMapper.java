@@ -22,7 +22,10 @@ public class UserMapper {
     }
 
     public UserResponseDTO toResponse(UserEntity user) {
-        return modelMapper.map(user, UserResponseDTO.class);
+        UserResponseDTO dto = modelMapper.map(user, UserResponseDTO.class);
+        dto.setEmailVerified(user.getEmailVerifiedAt() != null);
+        dto.setBirthDate(null); // dato personal: solo se expone en el perfil propio
+        return dto;
     }
 
     public UserResponseDTO toResponse(UserEntity user, CredentialsEntity credentials) {
@@ -35,6 +38,8 @@ public class UserMapper {
                         .map(RoleEntity::getRole)
                         .toList();
         dto.setRoles(roles);
+        dto.setEmailVerified(user.getEmailVerifiedAt() != null);
+        dto.setBirthDate(null); // dato personal: solo se expone en el perfil propio
         return dto;
     }
 

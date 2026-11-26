@@ -48,6 +48,18 @@ import java.util.UUID;
         "spring.docker.compose.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "app.orders.expiration.enabled=false",
+        // Recuperacion de contrasena habilitada y sin tope por cuenta que moleste a otras suites; el tope
+        // real (3 por hora) y el caso apagado se prueban en PasswordRecovery*IntegrationTest.
+        "app.password-recovery.enabled=true",
+        "app.password-recovery.max-requests-per-hour-per-account=100",
+        // La limpieza de registros abandonados se prueba llamando al servicio, no esperando al reloj.
+        "app.email-verification.abandoned-cleanup.enabled=false",
+        // Las pruebas NUNCA envian correo real, aunque el .env local tenga Brevo configurado.
+        "app.mail.enabled=false",
+        // Las suites crean decenas de clientes desde la misma IP: el tope por IP del registro y
+        // del reenvio se sube aqui; sus valores reales se prueban en RegistrationRateLimitIntegrationTest.
+        "app.email-verification.max-registrations-per-ip-per-hour=100000",
+        "app.email-verification.max-resends-per-ip-per-hour=100000",
         // Las imagenes de las pruebas no se mezclan con uploads/ del repositorio.
         "app.upload.dir=target/it-uploads",
         "jwt.secret=integration-test-secret-key-only-for-tests-0123456789-abcdefghij",
@@ -181,6 +193,7 @@ public abstract class AbstractMySqlIntegrationTest {
                     .name("Comprador")
                     .lastName("Test")
                     .password("no-se-usa")
+                    .birthDate(java.time.LocalDate.of(1990, 5, 20))
                     .active(true)
                     .createdAt(LocalDateTime.now())
                     .build());

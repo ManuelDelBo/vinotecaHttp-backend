@@ -58,12 +58,18 @@ npm install
 | `JWT_EXPIRATION` | Vida del token en ms | **requerida** (`3600000` = 1 h) |
 | `SPRING_PROFILES_ACTIVE` | Perfil. `prod` desactiva Swagger/OpenAPI | vacío = desarrollo |
 | `APP_CORS_ALLOWED_ORIGINS` | Orígenes del frontend, separados por coma | `http://localhost:4200` |
-| `APP_FRONTEND_URL` | URL base del frontend (enlaces de correo, a futuro) | `http://localhost:4200` |
+| `APP_FRONTEND_URL` | URL base del frontend (botones de los correos) | `http://localhost:4200` |
 | `APP_UPLOAD_DIR` | Carpeta de imágenes subidas | `uploads` |
 | `APP_BASE_URL` | URL pública de la API | `http://localhost:8080` |
 | `ORDER_EXPIRATION_ENABLED` | Activa el proceso que vence pedidos | `true` |
 | `FORWARD_HEADERS_STRATEGY` | `framework` solo detrás de un proxy de confianza | `none` |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP (envío real pendiente) | `localhost`, `1025` |
+| `MAIL_ENABLED` | Activa el envío de correos | `false` |
+| `MAIL_HOST`, `MAIL_PORT` | Servidor SMTP: Brevo `smtp-relay.brevo.com:587` o MailHog `localhost:1025` | `localhost`, `1025` |
+| `MAIL_USERNAME`, `MAIL_PASSWORD` | Credenciales SMTP (con usuario: autenticación + STARTTLS). Solo por entorno | vacías |
+| `MAIL_FROM`, `MAIL_FROM_NAME` | Remitente verificado en el proveedor y nombre visible | —, `Vinoteca` |
+| `MAIL_PROMOTIONS_ENABLED` | Avisos masivos de promociones (bloqueados) | `false` |
+
+Detalle de la configuración, de Brevo y MailHog, y los correos que se envían: [`configuracion-correo.md`](configuracion-correo.md).
 
 Reglas fijas del negocio (en el código, no configurables): los pedidos vencen a los 60 minutos; máximo 2 pedidos pendientes por cliente; 5 intentos de login fallidos en 15 minutos bloquean el par usuario+IP.
 
@@ -76,7 +82,7 @@ La URL del backend sale de `src/environments/`:
 - `environment.ts` (desarrollo): `apiUrl: 'http://localhost:8081'`.
 - `environment.production.ts` (build de producción, reemplaza al anterior): **cambiar `apiUrl` por la URL pública del backend antes de desplegar.**
 
-`src/app/config/features.ts` tiene `PASSWORD_RECOVERY_ENABLED = false`: oculta el enlace «¿Olvidaste tu contraseña?» hasta que exista el envío real de correos.
+La recuperación de contraseña se habilita en el backend con `PASSWORD_RECOVERY_ENABLED=true` (apagada por defecto, requiere `MAIL_ENABLED=true`); el frontend lo consulta en `GET /api/auth/password-recovery` y muestra u oculta «¿Olvidaste tu contraseña?». Ver [`recuperacion-contrasena.md`](recuperacion-contrasena.md).
 
 ## 4. Base de datos
 
@@ -89,6 +95,12 @@ V2_00 (solo lectura) → backup verificado → V2_01..V2_05 → V2_06A..D (opcio
 ```
 
 Estado de la verificación (2026-11-17): los scripts se probaron **solo en una base descartable** — línea base reconstruida de las entidades previas a la etapa 2, con datos de ejemplo — y con ellos `ddl-auto=validate` pasa con las entidades actuales; sin ellos, falla. También se probó el rollback `V2_90`. **Ningún script se ejecutó nunca en la base de desarrollo**, y hacerlo requiere autorización explícita y un backup previo.
+
+**Etapa 5 (carrito de invitado, VHT-46):** `db/manual/etapa5` (`V5_01`, `V5_99`, rollback `V5_90`) crea la tabla `cart_transfers` (idempotencia de la transferencia del carrito de invitado) y se aplica **después** de las etapas 2 a 4 y **antes** de desplegar esta versión; no modifica ningún dato existente. Detalle: [`carrito-invitado.md`](carrito-invitado.md). Verificada solo en base descartable; pendiente de aplicar en la base de desarrollo.
+
+**Etapa 4 (fecha de nacimiento):** `db/manual/etapa4` (`V4_01`, `V4_99`, rollback `V4_90`) se aplica **después** de la etapa 3 y asigna a los usuarios existentes una fecha ficticia (hoy menos 18 años); ver [`registro-fecha-nacimiento.md`](registro-fecha-nacimiento.md). Pendiente de aplicar en la base de desarrollo.
+
+**Etapa 3 (verificación de correo):** `db/manual/etapa3` (`V3_01`, `V3_99`, rollback `V3_90`) se aplica **después** de la etapa 2 y marca como verificados a los usuarios existentes. Se verificó solo en la base descartable; no se aplicó en la de desarrollo. Detalle y orden de despliegue: [`verificacion-correo.md`](verificacion-correo.md) y [`../db/manual/etapa3/README.md`](../db/manual/etapa3/README.md).
 
 Repetir la verificación cuando se cambien las entidades o los scripts:
 
@@ -175,7 +187,8 @@ npx ng build                    # compila y valida; avisa si el bundle supera el
 
 Pendiente por decisión del proyecto (ver [`pendientes-notificaciones.md`](pendientes-notificaciones.md)):
 
-- Envío de correos y su corrección transaccional (ORD-04), recuperación de contraseña por email, notificaciones.
+- Notificaciones internas. (El correo, la verificación de correo y la recuperación de contraseña ya están implementados; esta última se activa con `PASSWORD_RECOVERY_ENABLED`.)
+- **Frontend de la verificación de correo** (pantalla «revisá tu correo», página `/verify-email`, login con `EMAIL_NOT_VERIFIED`, perfil): pendiente. Ver [`verificacion-correo.md`](verificacion-correo.md#pendiente-en-angular).
 - Ofertas, precios promocionales y pasarelas de pago reales.
 - Paginación de listados, menú de Pagos en gestión, límite de reintentos de pago.
 

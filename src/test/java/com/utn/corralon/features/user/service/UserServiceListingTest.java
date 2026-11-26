@@ -2,6 +2,7 @@ package com.utn.corralon.features.user.service;
 
 import com.utn.corralon.features.auth.CredentialsRepository;
 import com.utn.corralon.features.auth.RolesRepository;
+import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
 import com.utn.corralon.features.notifications.service.IEmailService;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
 import com.utn.corralon.features.user.entity.UserEntity;
@@ -40,6 +41,9 @@ class UserServiceListingTest {
     @Mock
     private IEmailService emailService;
 
+    @Mock
+    private EmailVerificationService emailVerification;
+
     private UserService userService;
 
     private UserEntity userWithoutCredentials() {
@@ -53,7 +57,7 @@ class UserServiceListingTest {
 
     private UserService service() {
         return new UserService(userRepository, new UserMapper(new ModelMapper()),
-                credentialsRepository, rolesRepository, passwordEncoder, emailService);
+                credentialsRepository, rolesRepository, passwordEncoder, emailService, emailVerification);
     }
 
     @Test

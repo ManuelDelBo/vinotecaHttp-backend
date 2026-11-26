@@ -1,0 +1,7 @@
+Nueva promoción: [(${offerName})]
+
+Hola [(${name})], tenemos una promoción para vos.
+
+[(${discount})]% de descuento. Válida del [(${validFrom})] al [(${validUntil})].
+
+Ver la promoción: [(${catalogUrl})]

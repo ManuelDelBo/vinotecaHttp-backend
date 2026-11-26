@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org" th:fragment="shell(subject, preheader, content)">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="supported-color-schemes" content="light dark">
+  <title th:text="${subject}">Vinoteca HTTP</title>
+  <style>
+    body { margin: 0; padding: 0; }
+    a { color: #673451; }
+    @media only screen and (max-width: 620px) {
+      .container { width: 100% !important; }
+      .px { padding-left: 22px !important; padding-right: 22px !important; }
+      .h1 { font-size: 24px !important; }
+      .stack { display: block !important; width: 100% !important; text-align: left !important; }
+    }
+    @media (prefers-color-scheme: dark) {
+      .bg { background: #1c171c !important; }
+      .card { background: #292229 !important; border-color: #51414d !important; }
+      .txt { color: #f7f0ea !important; }
+      .muted { color: #c7b9c2 !important; }
+      .brandspan, .link { color: #a36e91 !important; }
+      .btn { background: #a36e91 !important; }
+      .rule { border-color: #51414d !important; }
+      .surf2 { background: #392d38 !important; }
+    }
+  </style>
+</head>
+<body class="bg" style="margin:0;padding:0;background:#f6f1e9;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:#f6f1e9;"
+       th:text="${preheader}"></div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bg"
+         style="background:#f6f1e9;">
+    <tr>
+      <td align="center" style="padding:32px 12px;">
+        <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0"
+               style="width:600px;max-width:600px;">
+
+          <!-- Marca: igual que el encabezado de la web -->
+          <tr>
+            <td align="center" class="txt"
+                style="padding:0 0 10px 0;font-family:Georgia, 'Times New Roman', serif;font-size:27px;font-weight:700;letter-spacing:-0.7px;color:#282127;">
+              <a th:href="${homeUrl}" class="txt" style="color:#282127;text-decoration:none;">
+                <span th:text="${brand}">Vinoteca</span>
+                <span class="brandspan" style="color:#673451;" th:text="${brandSuffix}">HTTP</span>
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:0 0 18px 0;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr><td width="48" height="2" style="width:48px;height:2px;line-height:2px;font-size:0;background:#c5a77b;">&nbsp;</td></tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Tarjeta: mismas superficie, borde y radio que las tarjetas de la web -->
+          <tr>
+            <td class="card px"
+                style="background:#fffdf9;border:1px solid #e4d9cf;border-radius:18px;padding:36px 40px;font-family:Arial, Helvetica, 'Segoe UI', sans-serif;font-size:15px;line-height:1.6;color:#282127;">
+              <div class="txt" style="color:#282127;" th:replace="${content}">contenido</div>
+            </td>
+          </tr>
+
+          <!-- Pie: mismo texto que el pie de la web -->
+          <tr>
+            <td align="center" class="muted"
+                style="padding:22px 12px 0 12px;font-family:Arial, Helvetica, 'Segoe UI', sans-serif;font-size:12px;line-height:1.6;color:#71666c;">
+              <div style="font-family:Georgia, 'Times New Roman', serif;font-size:15px;" class="txt">Los mejores vinos de LATAM.</div>
+              <div style="padding-top:6px;">Recibiste este correo porque tenés una cuenta en <span th:text="${brand + ' ' + brandSuffix}">Vinoteca HTTP</span>.</div>
+              <div style="padding-top:6px;">Es un mensaje automático: no hace falta que lo respondas.</div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+
+<!-- Boton principal: mismos color, radio y tipografia que los botones de la web. -->
+<table th:fragment="button(url, label)" role="presentation" cellpadding="0" cellspacing="0" border="0"
+       style="margin:26px 0;">
+  <tr>
+    <td align="center" class="btn" bgcolor="#673451" style="background:#673451;border-radius:9px;">
+      <a th:href="${url}" th:text="${label}"
+         style="display:inline-block;padding:13px 28px;font-family:Arial, Helvetica, 'Segoe UI', sans-serif;font-size:14px;font-weight:600;letter-spacing:0.3px;color:#ffffff;text-decoration:none;border-radius:9px;">Ver</a>
+    </td>
+  </tr>
+</table>
+
+<!-- Resumen de una compra confirmada: fecha de compra, cantidad, precio unitario, subtotal y total. -->
+<table th:fragment="purchaseSummary(order, purchaseDate, subtotal)" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+       style="margin:18px 0 6px 0;font-family:Arial, Helvetica, 'Segoe UI', sans-serif;font-size:14px;color:#282127;" class="txt">
+  <tr>
+    <td colspan="4" class="muted" style="padding:0 0 12px 0;color:#71666c;font-size:13px;line-height:1.7;">
+      Pedido <strong class="txt" style="color:#282127;" th:text="${order.number}">#ABC12345</strong><br>
+      Fecha de compra: <strong class="txt" style="color:#282127;" th:text="${purchaseDate}">01/01/2026 10:00</strong>
+    </td>
+  </tr>
+  <tr class="muted" style="color:#71666c;font-size:11px;letter-spacing:0.6px;text-transform:uppercase;">
+    <td class="rule" style="padding:8px 0;border-top:1px solid #e4d9cf;">Producto</td>
+    <td class="rule" align="center" style="padding:8px 6px;border-top:1px solid #e4d9cf;">Cant.</td>
+    <td class="rule" align="right" style="padding:8px 6px;border-top:1px solid #e4d9cf;white-space:nowrap;">Precio unit.</td>
+    <td class="rule" align="right" style="padding:8px 0;border-top:1px solid #e4d9cf;">Subtotal</td>
+  </tr>
+  <tr th:each="item : ${order.items}">
+    <td class="rule" style="padding:12px 0;border-top:1px solid #e4d9cf;">
+      <div style="font-weight:600;" th:text="${item.name}">Producto</div>
+      <div class="muted" style="color:#71666c;font-size:13px;" th:if="${item.detail != ''}" th:text="${item.detail}">750 ml</div>
+    </td>
+    <td class="rule" align="center" style="padding:12px 6px;border-top:1px solid #e4d9cf;white-space:nowrap;"
+        th:text="${item.quantity}">1</td>
+    <td class="rule" align="right" style="padding:12px 6px;border-top:1px solid #e4d9cf;white-space:nowrap;"
+        th:text="${item.unitPrice}">$ 0,00</td>
+    <td class="rule" align="right" style="padding:12px 0;border-top:1px solid #e4d9cf;white-space:nowrap;"
+        th:text="${item.subtotal}">$ 0,00</td>
+  </tr>
+  <tr>
+    <td colspan="3" class="muted" style="padding:12px 0 12px 0;border-top:1px solid #e4d9cf;color:#71666c;">Subtotal</td>
+    <td align="right" class="rule" style="padding:12px 0 12px 0;border-top:1px solid #e4d9cf;white-space:nowrap;"
+        th:text="${subtotal}">$ 0,00</td>
+  </tr>
+  <tr>
+    <td colspan="3" style="padding:14px 0 0 0;border-top:2px solid #c5a77b;font-weight:700;font-size:16px;">Total</td>
+    <td align="right" style="padding:14px 0 0 0;border-top:2px solid #c5a77b;font-weight:700;font-size:16px;white-space:nowrap;"
+        th:text="${order.total}">$ 0,00</td>
+  </tr>
+</table>
+
+<!-- Resumen del pedido. -->
+<table th:fragment="orderSummary(order)" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+       style="margin:18px 0 6px 0;font-family:Arial, Helvetica, 'Segoe UI', sans-serif;font-size:14px;color:#282127;" class="txt">
+  <tr>
+    <td colspan="3" class="muted" style="padding:0 0 10px 0;color:#71666c;font-size:13px;">
+      Pedido <strong class="txt" style="color:#282127;" th:text="${order.number}">#ABC12345</strong>
+      · <span th:text="${order.createdAt}">01/01/2026 10:00</span>
+    </td>
+  </tr>
+  <tr th:each="item : ${order.items}">
+    <td class="rule" style="padding:12px 0;border-top:1px solid #e4d9cf;">
+      <div style="font-weight:600;" th:text="${item.name}">Producto</div>
+      <div class="muted" style="color:#71666c;font-size:13px;" th:if="${item.detail != ''}" th:text="${item.detail}">750 ml</div>
+    </td>
+    <td class="rule" align="center" style="padding:12px 8px;border-top:1px solid #e4d9cf;white-space:nowrap;"
+        th:text="${'× ' + item.quantity}">× 1</td>
+    <td class="rule" align="right" style="padding:12px 0;border-top:1px solid #e4d9cf;white-space:nowrap;"
+        th:text="${item.subtotal}">$ 0,00</td>
+  </tr>
+  <tr>
+    <td colspan="2" style="padding:14px 0 0 0;border-top:2px solid #c5a77b;font-weight:700;font-size:16px;">Total</td>
+    <td align="right" style="padding:14px 0 0 0;border-top:2px solid #c5a77b;font-weight:700;font-size:16px;white-space:nowrap;"
+        th:text="${order.total}">$ 0,00</td>
+  </tr>
+</table>

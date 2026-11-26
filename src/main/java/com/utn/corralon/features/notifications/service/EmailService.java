@@ -1,170 +1,156 @@
 package com.utn.corralon.features.notifications.service;
 
+import com.utn.corralon.features.notifications.config.MailProperties;
+import com.utn.corralon.features.notifications.service.EmailTemplateRenderer.RenderedEmail;
 import com.utn.corralon.features.offer.dto.OfferResponseDTO;
-import com.utn.corralon.features.offer_product.dto.OfferProductResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
-import com.utn.corralon.features.orderItem.dto.OrderItemResponseDTO;
+import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
-import java.time.format.DateTimeFormatter;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.function.Supplier;
 
+/**
+ * Envio real de los correos (SMTP: Brevo en produccion, MailHog en local).
+ *
+ * No lo usan directamente los servicios de negocio: ellos dependen de
+ * {@link IEmailService}, cuya implementacion ({@link AfterCommitEmailService})
+ * llama aca recien cuando la transaccion en curso se confirmo.
+ *
+ * Los envios son asincronos y nunca lanzan excepciones: un fallo se registra
+ * (tipo de correo, destinatario enmascarado y causa) y no afecta a la operacion
+ * que lo origino. En los logs no aparecen contrasenas, enlaces ni contenidos.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class EmailService implements IEmailService {
+public class EmailService {
 
     private final JavaMailSender mailSender;
+    private final MailProperties properties;
+    private final EmailTemplateRenderer renderer;
 
-    @Value("${spring.mail.username:noreply@corralonutn.com}")
-    private String fromEmail;
-
-    @Value("${app.base-url}")
-    private String baseUrl;
-
-    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-    private static final DateTimeFormatter DATE_ONLY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-
-    @Override
     @Async("emailTaskExecutor")
     public void sendWelcomeEmail(String to, String name) {
-        try {
-            String body = "Hi " + name + ",\n\n"
-                    + "Welcome to Corralon UTN!\n"
-                    + "Your account has been created successfully.\n\n"
-                    + "Browse our catalog: " + baseUrl + "/products/search\n\n"
-                    + "Thanks,\nCorralon UTN Team";
-
-            sendSimpleEmail(to, "Welcome to Corralon UTN", body);
-        } catch (Exception e) {
-            log.error("Failed to send welcome email to {}: {}", to, e.getMessage());
-        }
+        deliver("bienvenida", to, () -> renderer.welcome(name));
     }
 
-    @Override
     @Async("emailTaskExecutor")
     public void sendPasswordChangedEmail(String to, String name) {
-        try {
-            String body = "Hi " + name + ",\n\n"
-                    + "Your password has been changed successfully.\n"
-                    + "Date: " + DATE_FMT.format(java.time.LocalDateTime.now()) + "\n\n"
-                    + "If you did not request this change, please contact support immediately.\n\n"
-                    + "Thanks,\nCorralon UTN Team";
-
-            sendSimpleEmail(to, "Your password has been changed", body);
-        } catch (Exception e) {
-            log.error("Failed to send password changed email to {}: {}", to, e.getMessage());
-        }
+        deliver("contrasena-cambiada", to, () -> renderer.passwordChanged(name, LocalDateTime.now()));
     }
 
-    @Override
+    /** Enlace para restablecer la contrasena (vence a los 30 minutos). No se registra el enlace. */
+    @Async("emailTaskExecutor")
+    public void sendPasswordResetEmail(String to, String name, String resetLink) {
+        deliver("recuperacion-contrasena", to, () -> renderer.passwordReset(name, resetLink));
+    }
+
+    /** Verificacion del correo al registrarse (hace tambien de bienvenida). No se registra el enlace. */
+    @Async("emailTaskExecutor")
+    public void sendEmailVerificationEmail(String to, String name, String verificationLink) {
+        deliver("verificacion-correo", to, () -> renderer.emailVerification(name, verificationLink));
+    }
+
+    /** Confirmacion de un cambio de correo: va a la direccion nueva. No se registra el enlace. */
+    @Async("emailTaskExecutor")
+    public void sendEmailChangeConfirmationEmail(String to, String name, String confirmationLink) {
+        deliver("cambio-correo", to, () -> renderer.emailChangeConfirmation(name, to, confirmationLink));
+    }
+
+    /** Pedido recibido: el pedido se creo y queda pendiente de pago. */
     @Async("emailTaskExecutor")
     public void sendOrderCreatedEmail(String to, String name, OrderResponseDTO order) {
-        try {
-            String orderId = order.getExternalId().toString().substring(0, 8);
-
-            StringBuilder body = new StringBuilder();
-            body.append("Hi ").append(name).append(",\n\n");
-            body.append("Your order has been created successfully.\n\n");
-            body.append("Order #").append(orderId).append("\n");
-            body.append("Date: ").append(DATE_FMT.format(order.getCreatedAt())).append("\n");
-            body.append("Status: ").append(order.getStatus()).append("\n");
-            body.append("Delivery: ").append(order.getDeliveryType()).append("\n\n");
-            body.append("Items:\n");
-
-            for (OrderItemResponseDTO item : order.getItems()) {
-                body.append("  - Qty: ").append(item.getQuantity())
-                        .append(" | Unit price: $").append(item.getUnitPrice())
-                        .append(" | Subtotal: $").append(item.getSubtotal())
-                        .append("\n");
-            }
-
-            body.append("\nTotal: $").append(order.getTotal()).append("\n\n");
-            body.append("Thanks,\nCorralon UTN Team");
-
-            sendSimpleEmail(to, "Order created - #" + orderId, body.toString());
-        } catch (Exception e) {
-            log.error("Failed to send order created email to {}: {}", to, e.getMessage());
-        }
+        deliver("pedido-recibido", to, () -> renderer.orderReceived(name, order));
     }
 
-    @Override
+    /**
+     * Compra confirmada: el pago se aprobo. Se arma solo con los datos guardados del pedido y del pago
+     * (items, precios, entrega) y la fecha de aprobacion del pago.
+     */
+    @Async("emailTaskExecutor")
+    public void sendPurchaseConfirmationEmail(String to, String name, OrderResponseDTO order, LocalDateTime paidAt) {
+        deliver("compra-confirmada", to, () -> renderer.purchaseConfirmed(name, order, paidAt));
+    }
+
+    /** Aviso generico de cambio de estado de un pedido (la compra confirmada tiene su propio metodo). */
     @Async("emailTaskExecutor")
     public void sendOrderStatusChangedEmail(String to, String name, OrderResponseDTO order, String newStatus) {
-        try {
-            String orderId = order.getExternalId().toString().substring(0, 8);
-
-            String body = "Hi " + name + ",\n\n"
-                    + "Your order #" + orderId + " status has been updated.\n\n"
-                    + "New status: " + newStatus + "\n"
-                    + "Total: $" + order.getTotal() + "\n\n"
-                    + "Thanks,\nCorralon UTN Team";
-
-            sendSimpleEmail(to, "Order status updated - #" + orderId, body);
-        } catch (Exception e) {
-            log.error("Failed to send order status email to {}: {}", to, e.getMessage());
-        }
+        deliver("estado-pedido", to, () -> renderer.orderStatusChanged(name, order, newStatus));
     }
 
-    @Override
     @Async("emailTaskExecutor")
     public void sendOrderCancelledEmail(String to, String name, OrderResponseDTO order, String reason) {
-        try {
-            String orderId = order.getExternalId().toString().substring(0, 8);
-
-            String body = "Hi " + name + ",\n\n"
-                    + "Your order #" + orderId + " has been cancelled.\n\n"
-                    + "Reason: " + (reason != null ? reason : "No reason provided") + "\n"
-                    + "Total: $" + order.getTotal() + "\n\n"
-                    + "If you have any questions, please contact support.\n\n"
-                    + "Thanks,\nCorralon UTN Team";
-
-            sendSimpleEmail(to, "Order cancelled - #" + orderId, body);
-        } catch (Exception e) {
-            log.error("Failed to send order cancelled email to {}: {}", to, e.getMessage());
-        }
+        deliver("pedido-cancelado", to, () -> renderer.orderCancelled(name, order, reason));
     }
 
-    @Override
+    /**
+     * Aviso de promocion. BLOQUEADO mientras app.mail.promotions-enabled sea false
+     * (MAIL_PROMOTIONS_ENABLED): se conserva para la tarea de ofertas, donde hay
+     * que definir a quien, cuando y con que condiciones se envia.
+     */
     @Async("emailTaskExecutor")
     public void sendNewPromotionEmail(String to, String name, OfferResponseDTO offer) {
+        if (!properties.promotionsEnabled()) {
+            log.info("Correo omitido (promociones bloqueadas): tipo=promocion destinatario={}",
+                    MailMasking.maskEmail(to));
+            return;
+        }
+        deliver("promocion", to, () -> renderer.promotion(name, offer));
+    }
+
+    // ------------------------------------------------------------------ interno
+
+    private void deliver(String kind, String to, Supplier<RenderedEmail> content) {
+        String masked = MailMasking.maskEmail(to);
+
+        if (!properties.enabled()) {
+            log.info("Correo omitido (desactivado): tipo={} destinatario={}", kind, masked);
+            return;
+        }
+
+        // Sin destinatario no hay a quien escribir: se omite sin error (y sin armar el correo).
+        if (to == null || to.isBlank()) {
+            log.warn("Correo omitido (sin destinatario): tipo={}", kind);
+            return;
+        }
+
         try {
-            StringBuilder body = new StringBuilder();
-            body.append("Hi ").append(name).append(",\n\n");
-            body.append("New promotion available: ").append(offer.name()).append("\n\n");
-            body.append("Discount: ").append(offer.discountPercentage()).append("%\n");
-            body.append("Valid from: ").append(DATE_ONLY.format(offer.startDate())).append(" to ").append(DATE_ONLY.format(offer.endDate())).append("\n\n");
+            RenderedEmail email = content.get();
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
 
-            if (offer.offerProducts() != null && !offer.offerProducts().isEmpty()) {
-                body.append("Products included:\n");
-                for (OfferProductResponseDTO product : offer.offerProducts()) {
-                    body.append("  - Product variant: ").append(product.productVariantExternalId())
-                            .append(" | Discounted price: $").append(product.discountedPrice())
-                            .append("\n");
-                }
-            }
+            helper.setFrom(properties.from(), properties.fromName());
+            helper.setTo(to);
+            helper.setSubject(email.subject());
+            // Texto plano y HTML en el mismo mensaje (multipart/alternative).
+            helper.setText(email.text(), email.html());
+            // Mensaje automatico: evita respuestas automaticas en cadena.
+            message.setHeader("Auto-Submitted", "auto-generated");
+            message.setHeader("X-Auto-Response-Suppress", "All");
 
-            body.append("\nThanks,\nCorralon UTN Team");
+            mailSender.send(message);
 
-            sendSimpleEmail(to, "New promotion: " + offer.name(), body.toString());
+            log.info("Correo enviado: tipo={} destinatario={}", kind, masked);
         } catch (Exception e) {
-            log.error("Failed to send promotion email to {}: {}", to, e.getMessage());
+            // Solo la causa: nunca el contenido, enlaces ni credenciales.
+            log.error("No se pudo enviar el correo: tipo={} destinatario={} causa={}", kind, masked, describe(e));
+            log.debug("Detalle del fallo de correo", e);
         }
     }
 
-    private void sendSimpleEmail(String to, String subject, String body) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(fromEmail);
-        message.setTo(to);
-        message.setSubject(subject);
-        message.setText(body);
-
-        mailSender.send(message);
-        log.info("Email sent to {} - Subject: {}", to, subject);
+    private static String describe(Throwable error) {
+        Throwable root = error;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String message = root.getMessage() == null ? "" : root.getMessage().replaceAll("\\s+", " ").trim();
+        return root.getClass().getSimpleName() + (message.isEmpty() ? "" : ": " + message);
     }
 }

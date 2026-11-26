@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{_layout :: shell(${subject}, ${preheader}, ~{::#content})}">
+<body>
+<div id="content">
+<h1 class="h1 txt" style="margin:0 0 16px 0;font-family:Georgia, 'Times New Roman', serif;font-size:28px;font-weight:500;letter-spacing:-0.8px;line-height:1.2;color:#282127;">¡Te damos la bienvenida, <span th:text="${name}">Ana</span>!</h1>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Tu cuenta en <strong><span th:text="${brand + ' ' + brandSuffix}">Vinoteca HTTP</span></strong> está lista. Ya podés explorar nuestra selección de vinos, armar tu carrito y hacer tus pedidos.</p>
+<div th:replace="~{_layout :: button(${catalogUrl}, 'Explorar vinos')}"></div>
+<p class="muted" style="margin:0 0 12px 0;font-size:13px;color:#71666c;">Si no creaste esta cuenta, ignorá este correo o comunicate con la tienda.</p>
+</div>
+</body>
+</html>

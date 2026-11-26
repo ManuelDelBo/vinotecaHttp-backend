@@ -101,11 +101,14 @@ public class PaymentService implements IPaymentService {
 
             OrderResponseDTO orderDTO = orderMapper.toResponseDTO(order);
 
-            emailService.sendOrderStatusChangedEmail(
+            // Compra confirmada: un solo correo, despues del commit (AfterCommitEmailService), con los datos
+            // guardados del pedido y del pago. Como el pedido pasa a PAID una unica vez (con el lock de arriba),
+            // un pago repetido falla antes de llegar aca y no genera otro correo.
+            emailService.sendPurchaseConfirmationEmail(
                     order.getUser().getEmail(),
                     order.getUser().getName(),
                     orderDTO,
-                    "PAID"
+                    payment.getCreatedAt()
             );
 
             return paymentMapper.toDTO(payment);

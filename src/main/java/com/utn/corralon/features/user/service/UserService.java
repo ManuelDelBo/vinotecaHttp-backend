@@ -4,6 +4,7 @@ import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.EmailAlreadyExistsException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.features.auth.*;
+import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
 import com.utn.corralon.features.notifications.service.IEmailService;
 import com.utn.corralon.features.user.dto.UserProfileUpdateDTO;
 import com.utn.corralon.features.user.dto.UserRequestDTO;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -32,6 +34,7 @@ public class UserService implements IUserService {
     private final RolesRepository rolesRepository;
     private final PasswordEncoder passwordEncoder;
     private final IEmailService emailService;
+    private final EmailVerificationService emailVerification;
 
     @Override
     @Transactional
@@ -48,6 +51,8 @@ public class UserService implements IUserService {
         );
 
         entity.setCreatedAt(LocalDateTime.now());
+        // El administrador responde por la cuenta: queda verificada y puede ingresar de inmediato.
+        entity.setEmailVerifiedAt(LocalDateTime.now());
 
         UserEntity saved = userRepository.save(entity);
 
@@ -83,6 +88,7 @@ public class UserService implements IUserService {
                 .name(dto.getName())
                 .lastName(dto.getLastName())
                 .password(dto.getPassword())
+                .birthDate(dto.getBirthDate())
                 .role(Roles.ROLE_CUSTOMER)
                 .build();
 
@@ -91,11 +97,16 @@ public class UserService implements IUserService {
 
     @Override
     public List<UserResponseDTO> getAll() {
+        Set<Long> usersWithValidLink = emailVerification.usersWithValidLink();
+
         return userRepository.findAllByActiveTrue().stream()
+                .filter(user -> !UserPurgeService.isAnonymized(user.getEmail()))
                 .map(user -> {
                     CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
                             .orElse(null);
-                    return userMapper.toResponse(user, credentials);
+                    UserResponseDTO dto = userMapper.toResponse(user, credentials);
+                    dto.setVerificationStatus(EmailVerificationService.statusOf(user, usersWithValidLink));
+                    return dto;
                 })
                 .toList();
     }
@@ -107,7 +118,9 @@ public class UserService implements IUserService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with ID: ", externalId));
         CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
                 .orElseThrow(() -> new ResourceNotFoundException("Credentials not found for user: ", externalId));
-        return userMapper.toResponse(user, credentials);
+        UserResponseDTO dto = userMapper.toResponse(user, credentials);
+        dto.setVerificationStatus(emailVerification.statusOf(user));
+        return dto;
     }
 
     @Override
@@ -117,7 +130,10 @@ public class UserService implements IUserService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with email: ", email));
         CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
                 .orElseThrow(() -> new ResourceNotFoundException("Credentials not found for user: ", email));
-        return userMapper.toResponse(user, credentials);
+        UserResponseDTO response = userMapper.toResponse(user, credentials);
+        emailVerification.pendingEmailOf(user).ifPresent(response::setPendingEmail);
+        response.setBirthDate(user.getBirthDate()); // solo en el perfil propio
+        return response;
     }
 
     @Override
@@ -167,15 +183,33 @@ public class UserService implements IUserService {
         }
 
         String newEmail = dto.getEmail().trim();
+        boolean emailChanges = !newEmail.equalsIgnoreCase(entity.getEmail());
 
-        if (!newEmail.equalsIgnoreCase(entity.getEmail()) && userRepository.existsByEmail(newEmail)) {
+        if (emailChanges && userRepository.existsByEmail(newEmail)) {
             throw new EmailAlreadyExistsException("El email ya está registrado");
         }
 
         entity.setName(dto.getName().trim());
         entity.setLastName(dto.getLastName().trim());
-        entity.setEmail(newEmail);
-        credentials.setUsername(newEmail);
+
+        // Correo: el del personal se cambia en el acto (responde el administrador). El de un cliente
+        // verificado sigue vigente hasta que confirme el nuevo desde su casilla. El de un cliente
+        // pendiente se corrige y se vuelve a pedir la verificacion.
+        boolean emailChangePending = false;
+        boolean reverifyRegistration = false;
+
+        if (emailChanges) {
+            if (currentRole != Roles.ROLE_CUSTOMER) {
+                entity.setEmail(newEmail);
+                credentials.setUsername(newEmail);
+            } else if (entity.getEmailVerifiedAt() == null) {
+                entity.setEmail(newEmail);
+                credentials.setUsername(newEmail);
+                reverifyRegistration = true;
+            } else {
+                emailChangePending = true;
+            }
+        }
 
         boolean passwordChanged = dto.getPassword() != null
                 && !passwordEncoder.matches(dto.getPassword(), entity.getPassword());
@@ -204,7 +238,17 @@ public class UserService implements IUserService {
                     updated.getName());
         }
 
-        return userMapper.toResponse(updated, credentials);
+        if (reverifyRegistration) {
+            emailVerification.sendRegistrationVerification(updated);
+        } else if (emailChangePending) {
+            emailVerification.sendEmailChangeConfirmation(updated, newEmail);
+        }
+
+        UserResponseDTO response = userMapper.toResponse(updated, credentials);
+        if (emailChangePending) {
+            response.setPendingEmail(newEmail);
+        }
+        return response;
     }
 
     private Roles currentRoleOf(CredentialsEntity credentials) {
@@ -227,7 +271,7 @@ public class UserService implements IUserService {
                 );
 
         String newEmail = dto.getEmail().trim();
-        boolean emailChanged = !newEmail.equals(entity.getEmail());
+        boolean emailChanged = !newEmail.equalsIgnoreCase(entity.getEmail());
 
         if (emailChanged && userRepository.existsByEmail(newEmail)) {
             throw new EmailAlreadyExistsException("El email ya está registrado");
@@ -235,7 +279,7 @@ public class UserService implements IUserService {
 
         entity.setName(dto.getName().trim());
         entity.setLastName(dto.getLastName().trim());
-        entity.setEmail(newEmail);
+        entity.setBirthDate(dto.getBirthDate());
 
         UserEntity updated = userRepository.save(entity);
 
@@ -245,12 +289,18 @@ public class UserService implements IUserService {
                                 new ResourceNotFoundException("Credentials not found for user: ", email)
                         );
 
-        if (!newEmail.equals(credentials.getUsername())) {
-            credentials.setUsername(newEmail);
-            credentialsRepository.save(credentials);
+        // El correo actual sigue vigente (y se sigue ingresando con el) hasta que el nuevo se
+        // confirme desde su casilla.
+        if (emailChanged) {
+            emailVerification.sendEmailChangeConfirmation(updated, newEmail);
         }
 
-        return userMapper.toResponse(updated, credentials);
+        UserResponseDTO response = userMapper.toResponse(updated, credentials);
+        response.setBirthDate(updated.getBirthDate()); // solo en el perfil propio
+        if (emailChanged) {
+            response.setPendingEmail(newEmail);
+        }
+        return response;
     }
 
     @Override
@@ -326,10 +376,17 @@ public class UserService implements IUserService {
         }
     }
 
+    /**
+     * Registro publico de un cliente. La cuenta queda PENDIENTE de verificar su correo: no inicia
+     * sesion hasta confirmarlo. Si el correo es de una cuenta que nunca se verifico, esa cuenta se
+     * reemplaza; una cuenta ya verificada nunca se reemplaza.
+     */
     private UserResponseDTO createUser(UserRequestDTO dto) {
 
-        if (userRepository.existsByEmail(dto.getEmail())) {
-            throw new EmailAlreadyExistsException("El email ya está registrado");
+        Optional<UserEntity> existing = userRepository.findByEmail(dto.getEmail());
+
+        if (existing.isPresent()) {
+            return replacePendingRegistration(existing.get(), dto);
         }
 
         UserEntity entity = userMapper.toEntity(dto);
@@ -339,6 +396,7 @@ public class UserService implements IUserService {
         );
 
         entity.setCreatedAt(LocalDateTime.now());
+        entity.setEmailVerifiedAt(null);
 
         UserEntity saved = userRepository.save(entity);
 
@@ -357,17 +415,66 @@ public class UserService implements IUserService {
 
         credentialsRepository.save(credentials);
 
-        emailService.sendWelcomeEmail(saved.getEmail(), saved.getName());
+        // Un unico correo: la verificacion hace de bienvenida.
+        emailVerification.sendRegistrationVerification(saved);
 
         return userMapper.toResponse(saved, credentials);
     }
+
+    /**
+     * Un correo ya registrado solo se puede volver a registrar si su cuenta es un registro
+     * pendiente (nunca verificado, activo, habilitado y solo cliente): esas cuentas nunca
+     * tuvieron sesion ni datos. Se reemplazan los datos y la contrasena y se invalida el enlace
+     * anterior, asi nadie puede reservar el correo de otra persona. Responde igual que un
+     * registro nuevo.
+     */
+    private UserResponseDTO replacePendingRegistration(UserEntity existing, UserRequestDTO dto) {
+
+        if (!emailVerification.isPendingRegistration(existing)) {
+            throw new EmailAlreadyExistsException("El email ya está registrado");
+        }
+
+        CredentialsEntity credentials = credentialsRepository.findByUsername(existing.getEmail())
+                .orElseThrow(() -> new EmailAlreadyExistsException("El email ya está registrado"));
+
+        boolean onlyCustomer = credentials.getRoles() != null
+                && credentials.getRoles().stream().allMatch(role -> role.getRole() == Roles.ROLE_CUSTOMER);
+
+        if (!onlyCustomer) {
+            throw new EmailAlreadyExistsException("El email ya está registrado");
+        }
+
+        String encoded = passwordEncoder.encode(dto.getPassword());
+
+        existing.setName(dto.getName());
+        existing.setLastName(dto.getLastName());
+        existing.setBirthDate(dto.getBirthDate());
+        existing.setPassword(encoded);
+        // Es un registro nuevo: el plazo de 7 dias para confirmar el correo empieza de nuevo.
+        existing.setCreatedAt(LocalDateTime.now());
+        credentials.setPassword(encoded);
+
+        UserEntity saved = userRepository.save(existing);
+        credentialsRepository.save(credentials);
+
+        emailVerification.sendRegistrationVerification(saved);
+
+        return userMapper.toResponse(saved, credentials);
+    }
+
     @Override
     public List<UserResponseDTO> getInactiveUsers() {
+        Set<Long> usersWithValidLink = emailVerification.usersWithValidLink();
+
         return userRepository.findAllByActiveFalse().stream()
+                // Las cuentas anonimizadas (eliminadas) no se listan.
+                .filter(user -> !UserPurgeService.isAnonymized(user.getEmail()))
                 .map(user -> {
                     CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
                             .orElse(null);
-                    return userMapper.toResponse(user, credentials);
+                    UserResponseDTO dto = userMapper.toResponse(user, credentials);
+                    dto.setVerificationStatus(EmailVerificationService.statusOf(user, usersWithValidLink));
+                    return dto;
                 })
                 .toList();
     }
@@ -377,6 +484,7 @@ public class UserService implements IUserService {
     public void activate(UUID externalId) {
         UserEntity entity = userRepository.findByExternalId(externalId)
                 .filter(user -> !user.getActive())
+                .filter(user -> !UserPurgeService.isAnonymized(user.getEmail()))
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Cannot be activated. User not found with ID: ", externalId)
                 );

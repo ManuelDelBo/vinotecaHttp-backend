@@ -6,9 +6,9 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Respuesta del registro publico: los mismos datos de usuario que antes mas
- * el token de sesion, para que el cliente quede autenticado sin tener que
- * iniciar sesion aparte.
+ * Respuesta del registro publico. La cuenta queda PENDIENTE de verificacion: no
+ * se entrega ningun token ni se inicia sesion. El cliente debe pedirle al usuario
+ * que confirme su correo con el enlace que se le envio.
  */
 public record RegisterResponseDTO(
         UUID externalId,
@@ -17,10 +17,9 @@ public record RegisterResponseDTO(
         String lastName,
         List<Roles> roles,
         Boolean active,
-        String token
+        boolean emailVerificationRequired
 ) {
-
-    public static RegisterResponseDTO of(UserResponseDTO user, String token) {
+    public static RegisterResponseDTO of(UserResponseDTO user) {
         return new RegisterResponseDTO(
                 user.getExternalId(),
                 user.getEmail(),
@@ -28,7 +27,7 @@ public record RegisterResponseDTO(
                 user.getLastName(),
                 user.getRoles(),
                 user.getActive(),
-                token
+                true
         );
     }
 }

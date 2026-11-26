@@ -50,6 +50,14 @@ public class RequestAuthenticationService {
             throw new BadCredentialsException("User no longer exists");
         }
 
+        // Cuenta pendiente de verificar su correo: no puede operar, ni siquiera con un token
+        // (por ejemplo, de una sesion anterior). Una credencial sin usuario no tiene correo
+        // que verificar.
+        CredentialsRepository.AuthorityRow first = rows.get(0);
+        if (first.getUserId() != null && first.getEmailVerifiedAt() == null) {
+            throw new BadCredentialsException("Email not verified");
+        }
+
         Set<GrantedAuthority> authorities = new LinkedHashSet<>();
 
         for (CredentialsRepository.AuthorityRow row : rows) {

@@ -39,31 +39,31 @@ class PasswordBytesValidationTest {
 
     @Test
     void acceptsAsciiUpToSeventyTwoCharacters() {
-        assertThat(accepts("a".repeat(72))).isTrue();
-        assertThat(accepts("a".repeat(8))).isTrue();
+        assertThat(accepts("a".repeat(71) + "1")).isTrue();
+        assertThat(accepts("a".repeat(7) + "1")).isTrue();
     }
 
     @Test
     void rejectsAsciiOverSeventyTwoOrUnderEight() {
         assertThat(accepts("a".repeat(73))).isFalse();
-        assertThat(accepts("a".repeat(7))).isFalse();
+        assertThat(accepts("a".repeat(6) + "1")).isFalse();
     }
 
     @Test
     void rejectsShortTextWhoseBytesExceedTheBcryptLimit() {
         // 40 caracteres, 80 bytes: pasa el limite de caracteres pero no el de bytes.
-        assertThat(accepts("\u00f1".repeat(40))).isFalse();
+        assertThat(accepts("\u00f1".repeat(39) + "1")).isFalse();
     }
 
     @Test
     void acceptsMultibyteTextWithinTheLimit() {
         // 36 caracteres, 72 bytes justos.
-        assertThat(accepts("\u00f1".repeat(36))).isTrue();
+        assertThat(accepts("\u00f1".repeat(35) + "1")).isTrue();
     }
 
     @Test
     void appliesToThePasswordResetToo() {
-        ResetPasswordRequestDTO dto = new ResetPasswordRequestDTO("token", "\u00f1".repeat(40));
+        ResetPasswordRequestDTO dto = new ResetPasswordRequestDTO("token", "\u00f1".repeat(39) + "1");
 
         assertThat(validator.validate(dto)).isNotEmpty();
     }

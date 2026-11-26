@@ -20,6 +20,10 @@ import java.util.UUID;
 public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
     Optional<OrderEntity> findByExternalId(UUID externalId);
     List<OrderEntity> findByUser_ExternalId(UUID externalId);
+
+    boolean existsByUser(UserEntity user);
+
+    boolean existsByUserAndStatus(UserEntity user, OrderStatus status);
     // Carga anticipada de las relaciones necesarias para mapear la respuesta
     // del replay idempotente sin depender del contexto web (OSIV).
     @EntityGraph(attributePaths = {"items", "items.order", "items.productVariant", "user", "address"})

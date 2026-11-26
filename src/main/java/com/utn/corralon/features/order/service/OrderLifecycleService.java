@@ -150,11 +150,12 @@ public class OrderLifecycleService implements IOrderLifecycleService {
 
     private String displayReason(CancellationReason reason) {
         return switch (reason) {
-            case EXPIRED -> "Order expired";
-            case USER_CANCELLED -> "Order cancelled by customer";
-            case ADMIN_CANCELLED -> "Order cancelled by administrator";
-            case PAYMENT_REJECTED -> "Payment was rejected";
-            case OTHER -> "Order cancelled";
+            // Texto que ve el cliente en el correo de cancelacion (en espanol).
+            case EXPIRED -> "Venció el plazo para pagar el pedido.";
+            case USER_CANCELLED -> "Cancelaste el pedido.";
+            case ADMIN_CANCELLED -> "La tienda canceló el pedido.";
+            case PAYMENT_REJECTED -> "No se pudo acreditar el pago.";
+            case OTHER -> "El pedido fue cancelado.";
         };
     }
 }

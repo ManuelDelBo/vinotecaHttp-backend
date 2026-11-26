@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{_layout :: shell(${subject}, ${preheader}, ~{::#content})}">
+<body>
+<div id="content">
+<h1 class="h1 txt" style="margin:0 0 16px 0;font-family:Georgia, 'Times New Roman', serif;font-size:28px;font-weight:500;letter-spacing:-0.8px;line-height:1.2;color:#282127;">Actualizamos tu pedido</h1>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Hola <span th:text="${name}">Ana</span>, el estado de tu pedido <strong th:text="${order.number}">#ABC12345</strong> cambió a <strong th:text="${newStatus}">Pagado</strong>.</p>
+<div th:replace="~{_layout :: orderSummary(${order})}"></div>
+<div th:replace="~{_layout :: button(${order.url}, 'Ver mi pedido')}"></div>
+</div>
+</body>
+</html>

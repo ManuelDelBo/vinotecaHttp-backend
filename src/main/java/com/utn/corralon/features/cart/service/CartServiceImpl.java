@@ -344,37 +344,11 @@ public class CartServiceImpl implements ICartService {
     // -------------------------------------------------------------------------
 
     private CartItemAvailability availabilityOf(ProductVariantEntity variant, int quantity) {
-        if (!Boolean.TRUE.equals(variant.getActive())) {
-            return CartItemAvailability.VARIANT_INACTIVE;
-        }
-
-        if (variant.getProduct() == null || !variant.getProduct().isActive()) {
-            return CartItemAvailability.PRODUCT_INACTIVE;
-        }
-
-        int stock = variant.getStock() != null ? variant.getStock() : 0;
-
-        if (stock <= 0) {
-            return CartItemAvailability.OUT_OF_STOCK;
-        }
-
-        if (stock < quantity) {
-            return CartItemAvailability.INSUFFICIENT_STOCK;
-        }
-
-        return CartItemAvailability.AVAILABLE;
+        return CartAvailabilityRules.availabilityOf(variant, quantity);
     }
 
     private int purchasableStock(ProductVariantEntity variant) {
-        boolean sellable = Boolean.TRUE.equals(variant.getActive())
-                && variant.getProduct() != null
-                && variant.getProduct().isActive();
-
-        if (!sellable || variant.getStock() == null) {
-            return 0;
-        }
-
-        return Math.max(variant.getStock(), 0);
+        return CartAvailabilityRules.purchasableStock(variant);
     }
 
     /** Mensaje para el cliente si la variante no se puede comprar, o null si se puede. */
@@ -425,13 +399,7 @@ public class CartServiceImpl implements ICartService {
     }
 
     private String describe(ProductVariantEntity variant) {
-        String productName = variant.getProduct() != null ? variant.getProduct().getName() : null;
-
-        if (productName == null || productName.isBlank()) {
-            return variant.getAttribute();
-        }
-
-        return productName + " - " + variant.getAttribute();
+        return CartAvailabilityRules.describe(variant);
     }
 
     private int requireValidQuantity(Integer quantity) {

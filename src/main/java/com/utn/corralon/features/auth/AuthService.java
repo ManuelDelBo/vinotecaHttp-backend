@@ -1,5 +1,6 @@
 package com.utn.corralon.features.auth;
 
+import com.utn.corralon.exception.EmailNotVerifiedException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -43,7 +44,20 @@ public class AuthService {
 
         loginAttemptService.registerSuccess(attemptKey);
 
-        return loadByUsername(input.username());
+        UserDetails details = loadByUsername(input.username());
+
+        // Contrasena correcta pero correo sin verificar: no se entrega sesion. Recien aca
+        // (y no antes) se informa el motivo, asi que no revela que cuentas existen.
+        if (details instanceof CredentialsEntity credentials && !isEmailVerified(credentials)) {
+            throw new EmailNotVerifiedException();
+        }
+
+        return details;
+    }
+
+    /** Una credencial sin usuario asociado no tiene correo que verificar. */
+    static boolean isEmailVerified(CredentialsEntity credentials) {
+        return credentials.getUsuario() == null || credentials.getUsuario().getEmailVerifiedAt() != null;
     }
 
     /**

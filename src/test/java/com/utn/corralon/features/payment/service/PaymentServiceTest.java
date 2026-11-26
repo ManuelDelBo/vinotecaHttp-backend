@@ -175,6 +175,8 @@ class PaymentServiceTest {
                 USER_ID
         );
         verify(orderRepository, never()).save(any(OrderEntity.class));
+        // Un pago rechazado nunca confirma la compra.
+        verify(emailService, never()).sendPurchaseConfirmationEmail(any(), any(), any(), any());
         verify(paymentRepository, org.mockito.Mockito.times(2))
                 .save(any(PaymentEntity.class));
     }
@@ -197,12 +199,14 @@ class PaymentServiceTest {
         assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
         verify(orderRepository).save(order);
         verifyNoInteractions(orderLifecycleService);
-        verify(emailService).sendOrderStatusChangedEmail(
+        // Un solo correo de compra confirmada, con la fecha de aprobacion guardada en el pago.
+        verify(emailService, org.mockito.Mockito.times(1)).sendPurchaseConfirmationEmail(
                 eq(USERNAME),
                 eq("Ana"),
                 any(OrderResponseDTO.class),
-                eq("PAID")
+                any(LocalDateTime.class)
         );
+        verify(emailService, never()).sendOrderStatusChangedEmail(any(), any(), any(), any());
     }
 
     @Test

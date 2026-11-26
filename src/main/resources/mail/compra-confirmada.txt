@@ -1,0 +1,19 @@
+¡Compra confirmada!
+
+Hola [(${name})], acreditamos el pago de tu pedido y tu compra quedó confirmada. Este es el detalle:
+
+Pedido [(${order.number})]
+Fecha de compra: [(${purchaseDate})]
+
+[# th:each="item : ${order.items}"]- [(${item.name})][# th:if="${item.detail != ''}"] ([(${item.detail})])[/]
+  Cantidad: [(${item.quantity})] - Precio unitario: [(${item.unitPrice})] - Subtotal: [(${item.subtotal})]
+[/]
+Subtotal: [(${subtotal})]
+Total: [(${order.total})]
+
+Entrega: [(${order.deliveryLabel})][# th:if="${order.deliveryDetail != ''}"]
+[(${order.deliveryDetail})][/]
+
+Ver mi pedido: [(${order.url})]
+
+Gracias por elegir [(${brand})] [(${brandSuffix})]. ¡Que disfrutes tu compra!

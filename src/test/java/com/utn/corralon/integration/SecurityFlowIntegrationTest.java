@@ -294,19 +294,22 @@ class SecurityFlowIntegrationTest extends AbstractHttpIntegrationTest {
         String body = mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "Ana", "lastName": "Lopez", "email": "%s", "password": "%s"}
+                                {"name": "Ana", "lastName": "Lopez", "email": "%s", "password": "%s", "birthDate": "1990-05-20"}
                                 """.formatted(email, PASSWORD)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
 
+        // El registro deja la cuenta pendiente (sin token): se verifica el correo y se inicia sesion.
+        markEmailVerified(email);
+
         return new Account(
                 email,
                 UUID.fromString(JsonPath.read(body, "$.externalId")),
-                JsonPath.read(body, "$.token"));
+                login(email, PASSWORD));
     }
 
     private UserResponseDTO createStaff(String email, Roles role) {
-        return userService.create(UserRequestDTO.builder()
+        return userService.create(UserRequestDTO.builder().birthDate(java.time.LocalDate.now().minusYears(30))
                 .email(email)
                 .name("Staff")
                 .lastName("Test")

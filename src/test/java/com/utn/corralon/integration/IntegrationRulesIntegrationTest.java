@@ -141,7 +141,7 @@ class IntegrationRulesIntegrationTest extends AbstractHttpIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Ana", "lastName": "Lopez", "email": "rol-%s@test.com",
-                                 "password": "12345678", "role": "ROLE_CUSTOMER"}
+                                 "password": "clave12345", "birthDate": "1990-05-20", "role": "ROLE_CUSTOMER"}
                                 """.formatted(shortId())))
                 .andExpect(status().isBadRequest());
 

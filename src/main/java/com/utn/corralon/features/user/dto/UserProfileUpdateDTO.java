@@ -1,8 +1,12 @@
 package com.utn.corralon.features.user.dto;
 
 import jakarta.validation.constraints.Email;
+import com.utn.corralon.validation.AdultBirthDate;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import lombok.*;
+
+import java.time.LocalDate;
 
 @Getter
 @Setter
@@ -20,4 +24,8 @@ public class UserProfileUpdateDTO {
     @NotBlank
     @Email(message = "Email is not valid", regexp = UserValidationRules.EMAIL_REGEX)
     private String email;
+
+    @NotNull(message = "Birth date is required")
+    @AdultBirthDate
+    private LocalDate birthDate;
 }

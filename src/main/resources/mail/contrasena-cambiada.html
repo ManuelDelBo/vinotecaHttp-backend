@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{_layout :: shell(${subject}, ${preheader}, ~{::#content})}">
+<body>
+<div id="content">
+<h1 class="h1 txt" style="margin:0 0 16px 0;font-family:Georgia, 'Times New Roman', serif;font-size:28px;font-weight:500;letter-spacing:-0.8px;line-height:1.2;color:#282127;">Cambiaste tu contraseña</h1>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Hola <span th:text="${name}">Ana</span>, te avisamos que la contraseña de tu cuenta se modificó el <strong th:text="${changedAt}">01/01/2026 10:00</strong>.</p>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Si fuiste vos, no tenés que hacer nada más.</p>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;"><strong>Si no fuiste vos</strong>, comunicate con la tienda cuanto antes para proteger tu cuenta.</p>
+<div th:replace="~{_layout :: button(${homeUrl}, 'Ir a la tienda')}"></div>
+</div>
+</body>
+</html>

@@ -2,6 +2,7 @@ package com.utn.corralon.features.auth;
 
 import com.utn.corralon.exception.GlobalExceptionHandler;
 import com.utn.corralon.features.user.dto.UserResponseDTO;
+import com.utn.corralon.features.emailVerification.service.EmailVerificationService;
 import com.utn.corralon.features.user.service.PasswordService;
 import com.utn.corralon.features.user.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,12 +48,15 @@ class AuthControllerValidationTest {
     @Mock
     private PasswordService passwordService;
 
+    @Mock
+    private EmailVerificationService emailVerificationService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new AuthController(authService, userService, jwtService, passwordService))
+                .standaloneSetup(new AuthController(authService, userService, jwtService, passwordService, emailVerificationService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -65,7 +69,7 @@ class AuthControllerValidationTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana@test.com\"", "\"12345678\"")))
+                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana@test.com\"", "\"clave12345\"")))
                 .andExpect(status().isCreated());
 
         ArgumentCaptor<RegisterRequestDTO> captor = ArgumentCaptor.forClass(RegisterRequestDTO.class);
@@ -75,7 +79,7 @@ class AuthControllerValidationTest {
     }
 
     @Test
-    void register_shouldReturnTheUserDataAndASessionToken() throws Exception {
+    void register_shouldReturnThePendingAccountWithoutAnyToken() throws Exception {
         UserResponseDTO created = UserResponseDTO.builder()
                 .email("ana@test.com")
                 .name("Ana")
@@ -83,20 +87,21 @@ class AuthControllerValidationTest {
                 .roles(java.util.List.of(Roles.ROLE_CUSTOMER))
                 .active(true)
                 .build();
-        CredentialsEntity credentials = CredentialsEntity.builder().username("ana@test.com").build();
 
         when(userService.register(any())).thenReturn(created);
-        when(authService.loadByUsername("ana@test.com")).thenReturn(credentials);
-        when(jwtService.generateToken(credentials)).thenReturn("token-de-registro");
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana@test.com\"", "\"12345678\"")))
+                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana@test.com\"", "\"clave12345\"")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.email").value("ana@test.com"))
                 .andExpect(jsonPath("$.name").value("Ana"))
                 .andExpect(jsonPath("$.roles[0]").value("ROLE_CUSTOMER"))
-                .andExpect(jsonPath("$.token").value("token-de-registro"));
+                .andExpect(jsonPath("$.emailVerificationRequired").value(true))
+                // La cuenta esta pendiente de verificacion: nunca se entrega un token.
+                .andExpect(jsonPath("$.token").doesNotExist());
+
+        verifyNoInteractions(jwtService);
     }
 
     @Test
@@ -105,7 +110,7 @@ class AuthControllerValidationTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana.lopez@gmail.com\"", "\"12345678\"")))
+                        .content(registerJson("\"Ana\"", "\"Lopez\"", "\"ana.lopez@gmail.com\"", "\"clave12345\"")))
                 .andExpect(status().isCreated());
     }
 
@@ -120,7 +125,8 @@ class AuthControllerValidationTest {
                                   "name": "Ana",
                                   "lastName": "Lopez",
                                   "email": "ana@test.com",
-                                  "password": "12345678",
+                                  "password": "clave12345",
+                                  "birthDate": "1990-05-20",
                                   "role": "ROLE_ADMIN"
                                 }
                                 """))
@@ -148,11 +154,14 @@ class AuthControllerValidationTest {
         String name = "\"Ana\"";
         String lastName = "\"Lopez\"";
         String email = "\"ana@test.com\"";
-        String password = "\"12345678\"";
+        String password = "\"clave12345\"";
         return Stream.of(
                 Arguments.of("contrasena vacia", registerJson(name, lastName, email, "\"\""), "password"),
                 Arguments.of("contrasena nula", registerJson(name, lastName, email, "null"), "password"),
                 Arguments.of("contrasena de 7 caracteres", registerJson(name, lastName, email, "\"1234567\""), "password"),
+                Arguments.of("contrasena de 7 caracteres con letras y numeros", registerJson(name, lastName, email, "\"abcdef1\""), "password"),
+                Arguments.of("contrasena sin numeros", registerJson(name, lastName, email, "\"sololetrasaqui\""), "password"),
+                Arguments.of("contrasena sin letras", registerJson(name, lastName, email, "\"1234567890\""), "password"),
                 Arguments.of("contrasena de 73 caracteres",
                         registerJson(name, lastName, email, "\"" + "a".repeat(73) + "\""), "password"),
                 Arguments.of("email sin arroba", registerJson(name, lastName, "\"ana.test.com\"", password), "email"),
@@ -214,7 +223,8 @@ class AuthControllerValidationTest {
                   "name": %s,
                   "lastName": %s,
                   "email": %s,
-                  "password": %s
+                  "password": %s,
+                  "birthDate": "1990-05-20"
                 }
                 """.formatted(name, lastName, email, password);
     }
