@@ -2,6 +2,7 @@ package com.utn.corralon.features.cart.service;
 
 import com.utn.corralon.exception.BadRequestException;
 import com.utn.corralon.exception.BusinessRuleException;
+import com.utn.corralon.exception.CheckoutPriceChangedException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.exception.StockInsufficientException;
 import com.utn.corralon.features.cart.dto.CartRequestDTO;
@@ -22,6 +23,8 @@ import com.utn.corralon.features.order.mapper.OrderMapper;
 import com.utn.corralon.features.order.repository.OrderRepository;
 import com.utn.corralon.features.order.service.OrderService;
 import com.utn.corralon.features.order.util.CheckoutCanonicalPayload;
+import com.utn.corralon.features.pricing.engine.PriceQuote;
+import com.utn.corralon.features.pricing.engine.PriceSource;
 import com.utn.corralon.features.pricing.service.PricingService;
 import com.utn.corralon.features.product.entity.ProductEntity;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
@@ -32,6 +35,7 @@ import com.utn.corralon.features.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -46,6 +50,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -60,6 +66,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -105,6 +112,25 @@ class CartServiceImplTest {
 
     private UserEntity user;
 
+    // Precio unitario que el motor de precios (simulado) devuelve para una variante y cantidad; si no se indica, el minorista.
+    private final Map<String, BigDecimal> unitPrices = new HashMap<>();
+
+    private void unitPrice(ProductVariantEntity variant, int quantity, String price) {
+        unitPrices.put(variant.getExternalId() + ":" + quantity, new BigDecimal(price));
+    }
+
+    private PriceQuote quoteFor(PricingService.QuoteRequest request) {
+        ProductVariantEntity variant = request.variant();
+        int quantity = request.quantity();
+        BigDecimal retail = variant.getPrice().setScale(2);
+        BigDecimal unit = unitPrices.getOrDefault(variant.getExternalId() + ":" + quantity, retail);
+        BigDecimal original = retail.multiply(BigDecimal.valueOf(quantity)).setScale(2);
+        BigDecimal finalTotal = unit.multiply(BigDecimal.valueOf(quantity)).setScale(2);
+
+        return new PriceQuote(quantity, retail, original, finalTotal, original.subtract(finalTotal).max(BigDecimal.ZERO),
+                finalTotal.compareTo(original) == 0 ? PriceSource.RETAIL : PriceSource.WHOLESALE, null);
+    }
+
     @BeforeEach
     void setUp() {
         user = UserEntity.builder()
@@ -124,6 +150,10 @@ class CartServiceImplTest {
             }
         };
         cartService.setTransactionTemplate(synchronousTemplate);
+
+        // El motor de precios se simula con una cotizacion por linea (el carrito cotiza todo en un solo lote).
+        lenient().when(pricingService.quoteAll(any())).thenAnswer(invocation ->
+                invocation.<List<PricingService.QuoteRequest>>getArgument(0).stream().map(this::quoteFor).toList());
     }
 
     @Test
@@ -145,7 +175,7 @@ class CartServiceImplTest {
             return savedCart;
         });
         stubModelMapper();
-        when(pricingService.calculateUnitPrice(variant, 2)).thenReturn(new BigDecimal("100.00"));
+        unitPrice(variant, 2, "100.00");
 
         CartRequestDTO request = CartRequestDTO.builder()
                 .items(List.of(itemRequest(variantId, 2)))
@@ -201,8 +231,8 @@ class CartServiceImplTest {
         when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
         when(cartRepository.save(cart)).thenReturn(cart);
         stubModelMapper();
-        when(pricingService.calculateUnitPrice(variantA, 3)).thenReturn(new BigDecimal("90.00"));
-        when(pricingService.calculateUnitPrice(variantB, 2)).thenReturn(new BigDecimal("50.00"));
+        unitPrice(variantA, 3, "90.00");
+        unitPrice(variantB, 2, "50.00");
 
         CartResponseDTO response = cartService.updateCartItemQuantity(
                 USER_EMAIL,
@@ -231,7 +261,7 @@ class CartServiceImplTest {
         when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
         when(cartRepository.save(cart)).thenReturn(cart);
         stubModelMapper();
-        when(pricingService.calculateUnitPrice(keptVariant, 2)).thenReturn(new BigDecimal("50.00"));
+        unitPrice(keptVariant, 2, "50.00");
 
         CartResponseDTO response = cartService.removeCartItem(
                 USER_EMAIL,
@@ -337,8 +367,8 @@ class CartServiceImplTest {
         when(productVariantRepository.findByExternalId(added.getExternalId())).thenReturn(Optional.of(added));
         when(cartRepository.save(cart)).thenReturn(cart);
         stubModelMapper();
-        when(pricingService.calculateUnitPrice(disabled, 1)).thenReturn(new BigDecimal("100.00"));
-        when(pricingService.calculateUnitPrice(added, 2)).thenReturn(new BigDecimal("50.00"));
+        unitPrice(disabled, 1, "100.00");
+        unitPrice(added, 2, "50.00");
 
         CartResponseDTO response = cartService.addCartItem(
                 USER_EMAIL, itemRequest(added.getExternalId(), 2));
@@ -372,7 +402,7 @@ class CartServiceImplTest {
         when(productVariantRepository.findByExternalId(variant.getExternalId())).thenReturn(Optional.of(variant));
         when(cartRepository.save(cart)).thenReturn(cart);
         stubModelMapper();
-        when(pricingService.calculateUnitPrice(variant, 5)).thenReturn(new BigDecimal("100.00"));
+        unitPrice(variant, 5, "100.00");
 
         CartResponseDTO response = cartService.addCartItem(
                 USER_EMAIL, itemRequest(variant.getExternalId(), 2));
@@ -481,7 +511,7 @@ class CartServiceImplTest {
         when(cartRepository.findByUser(user)).thenReturn(Optional.of(cart));
         when(cartRepository.save(cart)).thenReturn(cart);
         stubModelMapper();
-        when(pricingService.calculateUnitPrice(variant, 2)).thenReturn(new BigDecimal("100.00"));
+        unitPrice(variant, 2, "100.00");
 
         CartResponseDTO response = cartService.updateCartItemQuantity(
                 USER_EMAIL, variant.getExternalId(), new CartItemQuantityUpdateDTO(2));
@@ -517,8 +547,8 @@ class CartServiceImplTest {
         when(productVariantRepository.findByExternalId(added.getExternalId())).thenReturn(Optional.of(added));
         when(cartRepository.save(cart)).thenReturn(cart);
         stubModelMapper();
-        when(pricingService.calculateUnitPrice(disabled, 2)).thenReturn(new BigDecimal("100.00"));
-        when(pricingService.calculateUnitPrice(added, 1)).thenReturn(new BigDecimal("50.00"));
+        unitPrice(disabled, 2, "100.00");
+        unitPrice(added, 1, "50.00");
 
         CartRequestDTO request = CartRequestDTO.builder()
                 .items(List.of(
@@ -571,7 +601,7 @@ class CartServiceImplTest {
 
         // El lock se toma antes de validar, para decidir con datos confirmados.
         verify(stockService).lockVariantsForUpdate(any());
-        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any());
+        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any(), any());
         assertThat(cart.getCartItems()).hasSize(2);
     }
 
@@ -656,7 +686,7 @@ class CartServiceImplTest {
         when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
         when(orderRepository.findByUserAndIdempotencyKey(user, idempotencyKey)).thenReturn(Optional.empty());
         when(cartRepository.findByUserForUpdate(user)).thenReturn(Optional.of(cart));
-        when(orderService.createFromCart(cart, addressId, DeliveryType.DELIVERY, idempotencyKey, expectedHash))
+        when(orderService.createFromCart(eq(cart), eq(addressId), eq(DeliveryType.DELIVERY), eq(idempotencyKey), eq(expectedHash), any()))
                 .thenReturn(createdOrderDTO);
 
         CheckoutResultDTO result = cartService.checkout(USER_EMAIL, addressId, DeliveryType.DELIVERY, idempotencyKey);
@@ -671,7 +701,111 @@ class CartServiceImplTest {
         // y relee cada variante bajo lock) y ocurre antes de crear el pedido.
         InOrder inOrder = Mockito.inOrder(stockService, orderService);
         inOrder.verify(stockService).lockVariantsForUpdate(List.of(var1Id, var2Id));
-        inOrder.verify(orderService).createFromCart(cart, addressId, DeliveryType.DELIVERY, idempotencyKey, expectedHash);
+        inOrder.verify(orderService).createFromCart(eq(cart), eq(addressId), eq(DeliveryType.DELIVERY), eq(idempotencyKey), eq(expectedHash), any());
+    }
+
+    // ------------------------------------------------------------------ expectedTotal
+
+    /** Carrito de 2 x 100,00 + 1 x 200,00 = 400,00. */
+    private CartEntity cartOf400() {
+        ProductVariantEntity var1 = variant(UUID.randomUUID(), "750ml", "100.00", 10, true);
+        ProductVariantEntity var2 = variant(UUID.randomUUID(), "1500ml", "200.00", 5, true);
+
+        return CartEntity.builder()
+                .id(10L)
+                .externalId(UUID.randomUUID())
+                .user(user)
+                .cartItems(new ArrayList<>(List.of(
+                        CartItemEntity.builder().id(101L).productVariant(var1).quantity(2).build(),
+                        CartItemEntity.builder().id(102L).productVariant(var2).quantity(1).build())))
+                .build();
+    }
+
+    private void stubCheckoutOf(CartEntity cart, String key) {
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(orderRepository.findByUserAndIdempotencyKey(user, key)).thenReturn(Optional.empty());
+        when(cartRepository.findByUserForUpdate(user)).thenReturn(Optional.of(cart));
+    }
+
+    @Test
+    void checkout_withExpectedTotalThatMatches_savesTheSameQuotesThatWereCompared() {
+        CartEntity cart = cartOf400();
+        stubCheckoutOf(cart, "key-expected-ok");
+        OrderResponseDTO created = new OrderResponseDTO();
+        when(orderService.createFromCart(any(), any(), any(), any(), any(), any())).thenReturn(created);
+
+        // 400 sin decimales equivale a 400,00.
+        CheckoutResultDTO result = cartService.checkout(
+                USER_EMAIL, null, DeliveryType.PICKUP, "key-expected-ok", new BigDecimal("400"));
+
+        assertThat(result.getOrder()).isSameAs(created);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<PriceQuote>> quotes = ArgumentCaptor.forClass(List.class);
+        verify(orderService).createFromCart(eq(cart), any(), eq(DeliveryType.PICKUP), eq("key-expected-ok"), any(), quotes.capture());
+        assertThat(quotes.getValue()).hasSize(2);
+        assertThat(CartPricing.finalTotal(quotes.getValue())).isEqualByComparingTo("400.00");
+    }
+
+    @Test
+    void checkout_withExpectedTotalThatDiffers_createsNothingAndLeavesTheCartAndStockAsTheyWere() {
+        CartEntity cart = cartOf400();
+        stubCheckoutOf(cart, "key-expected-bad");
+
+        assertThatThrownBy(() -> cartService.checkout(
+                USER_EMAIL, null, DeliveryType.PICKUP, "key-expected-bad", new BigDecimal("399.99")))
+                .isInstanceOfSatisfying(CheckoutPriceChangedException.class, ex -> {
+                    assertThat(ex.getExpectedTotal()).isEqualByComparingTo("399.99");
+                    assertThat(ex.getCurrentTotal()).isEqualByComparingTo("400.00");
+                });
+
+        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any(), any());
+        verify(cartRepository, never()).save(any());
+        assertThat(cart.getCartItems()).hasSize(2);
+    }
+
+    @Test
+    void checkout_withoutExpectedTotal_doesNotCompareAnything() {
+        CartEntity cart = cartOf400();
+        stubCheckoutOf(cart, "key-no-expected");
+        when(orderService.createFromCart(any(), any(), any(), any(), any(), any())).thenReturn(new OrderResponseDTO());
+
+        CheckoutResultDTO result = cartService.checkout(USER_EMAIL, null, DeliveryType.PICKUP, "key-no-expected", null);
+
+        assertThat(result.isReplay()).isFalse();
+        verify(orderService).createFromCart(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void checkout_withAnInvalidExpectedTotal_isRejectedBeforeTouchingAnything() {
+        assertThatThrownBy(() -> cartService.checkout(
+                USER_EMAIL, null, DeliveryType.PICKUP, "key-x", new BigDecimal("-1.00")))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("negativo");
+        assertThatThrownBy(() -> cartService.checkout(
+                USER_EMAIL, null, DeliveryType.PICKUP, "key-x", new BigDecimal("10.001")))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("2 decimales");
+
+        verifyNoInteractions(userRepository, cartRepository, orderRepository, orderService);
+    }
+
+    @Test
+    void checkout_replayOfAnExistingOrder_ignoresAStaleExpectedTotal() {
+        String key = "key-replay-stale";
+        String hash = CheckoutCanonicalPayload.computeHash(DeliveryType.PICKUP, null);
+        OrderEntity existing = OrderEntity.builder().id(55L).externalId(UUID.randomUUID()).user(user)
+                .idempotencyKey(key).checkoutRequestHash(hash).status(OrderStatus.PENDING_PAYMENT).build();
+        OrderResponseDTO dto = new OrderResponseDTO();
+
+        when(userRepository.findByEmail(USER_EMAIL)).thenReturn(Optional.of(user));
+        when(orderRepository.findByUserAndIdempotencyKey(user, key)).thenReturn(Optional.of(existing));
+        when(orderMapper.toResponseDTO(existing)).thenReturn(dto);
+
+        // El precio vigente ya no es 1,00, pero el pedido ya existe: se devuelve ese pedido, sin comparar ni crear otro.
+        CheckoutResultDTO result = cartService.checkout(USER_EMAIL, null, DeliveryType.PICKUP, key, new BigDecimal("1.00"));
+
+        assertThat(result.isReplay()).isTrue();
+        assertThat(result.getOrder()).isSameAs(dto);
+        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -704,7 +838,7 @@ class CartServiceImplTest {
 
         verify(cartRepository, never()).findByUserForUpdate(any());
         verify(stockService, never()).lockVariantsForUpdate(any());
-        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any());
+        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -729,7 +863,7 @@ class CartServiceImplTest {
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("Idempotency-Key already used with different");
 
-        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any());
+        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -778,7 +912,7 @@ class CartServiceImplTest {
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessage("Cart is empty");
 
-        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any());
+        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -819,7 +953,7 @@ class CartServiceImplTest {
         assertThat(result.isReplay()).isTrue();
         assertThat(result.getOrder()).isEqualTo(existingDTO);
 
-        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any());
+        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any(), any());
         verify(stockService, never()).lockVariantsForUpdate(any());
         verify(cartRepository, never()).save(any(CartEntity.class));
     }
@@ -852,7 +986,7 @@ class CartServiceImplTest {
                 .hasMessageContaining("la cantidad solicitada es 5 y quedan 1");
 
         assertThat(cart.getCartItems()).isNotEmpty();
-        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any());
+        verify(orderService, never()).createFromCart(any(), any(), any(), any(), any(), any());
         verify(cartRepository, never()).save(cart);
     }
 
@@ -945,7 +1079,7 @@ class CartServiceImplTest {
             return Optional.empty();
         });
 
-        when(orderService.createFromCart(any(), any(), any(), any(), any())).thenAnswer(inv -> {
+        when(orderService.createFromCart(any(), any(), any(), any(), any(), any())).thenAnswer(inv -> {
             executionCounter.incrementAndGet();
             return orderDTO;
         });
@@ -980,7 +1114,7 @@ class CartServiceImplTest {
         assertThat(newCount).isEqualTo(1);
         assertThat(replayCount).isEqualTo(1);
         assertThat(executionCounter.get()).isEqualTo(1);
-        verify(orderService, Mockito.times(1)).createFromCart(any(), any(), any(), any(), any());
+        verify(orderService, Mockito.times(1)).createFromCart(any(), any(), any(), any(), any(), any());
     }
 
     @Test

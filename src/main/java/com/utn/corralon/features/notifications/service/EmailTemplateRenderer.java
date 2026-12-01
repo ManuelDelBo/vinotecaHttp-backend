@@ -52,12 +52,20 @@ public class EmailTemplateRenderer {
     public record RenderedEmail(String subject, String html, String text) {
     }
 
-    public record ItemView(String name, String detail, int quantity, String unitPrice, String subtotal) {
+    /**
+     * Una linea del pedido para el correo. En pedidos con desglose: {@code listPrice} (precio de lista unitario),
+     * {@code discount} (descuento total de la linea, ya formateado y solo si hay) y {@code promotion} ("Promo «X» (2x1)" o
+     * "Precio mayorista"); {@code subtotal} es siempre el importe final de la linea. En pedidos historicos esos tres
+     * quedan vacios y se muestra el precio unitario guardado, como hasta ahora.
+     */
+    public record ItemView(String name, String detail, int quantity, String unitPrice, String subtotal,
+                           String listPrice, String discount, String promotion, boolean hasDiscount) {
     }
 
     public record OrderView(String number, String createdAt, String expiresAt, String statusLabel,
                             String deliveryLabel, String deliveryDetail, List<ItemView> items,
-                            String total, String url) {
+                            String total, String url,
+                            boolean breakdown, String itemsOriginal, String discounts, boolean hasDiscounts) {
     }
 
     // ------------------------------------------------------------------ correos
@@ -202,12 +210,20 @@ public class EmailTemplateRenderer {
             for (OrderItemResponseDTO item : order.getItems()) {
                 String name = item.getProductName() == null || item.getProductName().isBlank()
                         ? "Producto" : item.getProductName();
+                // Todo sale de lo guardado en el pedido: el subtotal es el importe final; nada se recalcula con unit_price.
+                boolean hasBreakdown = item.getOriginalUnitPrice() != null;
+                boolean lineDiscount = hasBreakdown && item.getDiscountAmount() != null && item.getDiscountAmount().signum() > 0;
+
                 items.add(new ItemView(
                         name,
                         item.getVariantAttribute() == null ? "" : item.getVariantAttribute(),
                         item.getQuantity() == null ? 0 : item.getQuantity(),
                         money(item.getUnitPrice()),
-                        money(item.getSubtotal())));
+                        money(item.getSubtotal()),
+                        hasBreakdown ? money(item.getOriginalUnitPrice()) : "",
+                        lineDiscount ? "−" + money(item.getDiscountAmount()) : "",
+                        lineDiscount ? promotionLabel(item) : "",
+                        lineDiscount));
             }
         }
 
@@ -222,11 +238,37 @@ public class EmailTemplateRenderer {
                 delivery ? address(order) : "",
                 items,
                 money(order.getTotal()),
-                frontendUrl + "/orders/" + order.getExternalId());
+                frontendUrl + "/orders/" + order.getExternalId(),
+                order.getItemsOriginalTotal() != null,
+                order.getItemsOriginalTotal() != null ? money(order.getItemsOriginalTotal()) : "",
+                order.getPromotionsDiscountTotal() != null ? "−" + money(order.getPromotionsDiscountTotal()) : "",
+                order.getPromotionsDiscountTotal() != null && order.getPromotionsDiscountTotal().signum() > 0);
     }
 
-    /** Suma de los subtotales guardados de cada item. Hoy el pedido no tiene envio ni descuentos: coincide con el total. */
+    /** Texto del origen del descuento de una linea. */
+    private static String promotionLabel(OrderItemResponseDTO item) {
+        if (item.getPriceSource() == null) {
+            return "";
+        }
+
+        return switch (item.getPriceSource()) {
+            case PROMOTION -> "Promo «" + (item.getPromotionName() == null ? "" : item.getPromotionName()) + "»"
+                    + (item.getPromotionDetail() == null || item.getPromotionDetail().isBlank()
+                            ? "" : " (" + item.getPromotionDetail() + ")");
+            case WHOLESALE -> "Precio mayorista";
+            case RETAIL -> "";
+        };
+    }
+
+    /**
+     * Subtotal del correo: en pedidos con desglose, la suma a precio de lista (antes de descuentos); en pedidos
+     * historicos, la suma de los subtotales guardados (no tenian descuentos: coincide con el total).
+     */
     private static String subtotal(OrderResponseDTO order) {
+        if (order.getItemsOriginalTotal() != null) {
+            return money(order.getItemsOriginalTotal());
+        }
+
         if (order.getItems() == null || order.getItems().isEmpty()) {
             return money(order.getTotal());
         }

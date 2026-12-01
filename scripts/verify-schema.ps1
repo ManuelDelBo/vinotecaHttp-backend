@@ -14,8 +14,12 @@
         el resto de las columnas de users no cambia.
     4d. Aplica etapa5 (V5_01 y V5_99: tabla cart_transfers, idempotencia de la transferencia del carrito
         de invitado) y comprueba que no cambia ningun dato de users.
+    4e. Aplica etapa6 (V6_01 y V6_99: historial de precios y descuentos en los pedidos), comprueba que
+        no cambia ningun dato de orders y order_items (los pedidos historicos quedan con las columnas
+        nuevas en NULL) y ejercita los CHECK: aceptan los pedidos historicos y los desgloses coherentes
+        (incluido 2x1) y rechazan los incoherentes.
     5. Comprueba que, CON los scripts, ddl-auto=validate PASA con las entidades actuales.
-    6. Prueba V5_90, V4_90, V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
+    6. Prueba V6_90, V5_90, V4_90, V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
 
   Requisitos: instancia activa (scripts\it-db.ps1 start) y Maven (MAVEN_CMD).
   Uso:  .\scripts\verify-schema.ps1
@@ -32,6 +36,7 @@ $sqlDir = Join-Path $PSScriptRoot '..\db\manual\etapa2' | Resolve-Path
 $sql3Dir = Join-Path $PSScriptRoot '..\db\manual\etapa3' | Resolve-Path
 $sql4Dir = Join-Path $PSScriptRoot '..\db\manual\etapa4' | Resolve-Path
 $sql5Dir = Join-Path $PSScriptRoot '..\db\manual\etapa5' | Resolve-Path
+$sql6Dir = Join-Path $PSScriptRoot '..\db\manual\etapa6' | Resolve-Path
 $mvn    = if ($env:MAVEN_CMD) { $env:MAVEN_CMD } else { 'mvn' }
 
 if ($schema -notlike '*_test') { throw "El esquema '$schema' no termina en _test." }
@@ -154,13 +159,77 @@ $post5 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql5Dir 'V5_99__po
 if ($post5 -match 'FALTANTE|ERROR') { Write-Host $post5; throw 'V5_99 informa objetos FALTANTES.' }
 Write-Host '   OK: V5_99 sin faltantes (tabla, columnas, clave unica y clave foranea)'
 
+Write-Host '   Control negativo: con etapa2 a etapa5 pero SIN etapa6, validate debe seguir fallando (faltan las columnas del desglose)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa6.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Sin etapa6 validate paso: las entidades no estan exigiendo el desglose de precios.' }
+Write-Host '   OK: validate falla sin etapa6'
+
+Write-Host '4e) Scripts V6 (historial de precios y descuentos en los pedidos)'
+# Huella de TODAS las columnas previas de orders y order_items: V6_01 no debe tocar ningun dato.
+function Get-OrdersFingerprint {
+    $newColumns = "'original_unit_price','discount_amount','price_source','promotion_id','promotion_name_snapshot','promotion_detail_snapshot','items_original_total','promotions_discount_total'"
+    $cols = @{}
+    foreach ($t in 'orders', 'order_items') {
+        $list = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT GROUP_CONCAT(CONCAT('IFNULL(CAST(', COLUMN_NAME, ' AS CHAR),''NULL'')') ORDER BY ORDINAL_POSITION SEPARATOR ',') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$schema' AND TABLE_NAME='$t' AND COLUMN_NAME NOT IN ($newColumns);"
+        $cols[$t] = (($list | Out-String) -split "`n" | Where-Object { $_ -match '^\|\s*IFNULL' } | Select-Object -First 1).Trim(' ', '|', "`r")
+    }
+    return (Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; SET SESSION group_concat_max_len = 100000000; SELECT (SELECT MD5(GROUP_CONCAT(CONCAT_WS('|', $($cols['orders'])) ORDER BY id SEPARATOR ';')) FROM orders) AS huella_orders, (SELECT MD5(GROUP_CONCAT(CONCAT_WS('|', $($cols['order_items'])) ORDER BY id SEPARATOR ';')) FROM order_items) AS huella_order_items, (SELECT COUNT(*) FROM orders) AS pedidos, (SELECT COUNT(*) FROM order_items) AS items;") | Out-String
+}
+$ordersBefore6 = Get-OrdersFingerprint
+Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql6Dir 'V6_01__order_price_history.sql') $null | Out-Null
+$ordersAfter6 = Get-OrdersFingerprint
+if ($ordersBefore6 -ne $ordersAfter6) { Write-Host $ordersBefore6; Write-Host $ordersAfter6; throw 'V6_01 modifico datos de orders u order_items.' }
+Write-Host '   OK: V6_01 no modifico ninguna fila de orders ni de order_items'
+$post6 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql6Dir 'V6_99__postvalidacion.sql') $null | Out-String
+if ($post6 -match 'FALTANTE|ERROR') { Write-Host $post6; throw 'V6_99 informa objetos FALTANTES o datos incoherentes.' }
+Write-Host '   OK: V6_99 sin faltantes ni incoherencias (columnas, CHECK y coherencia de importes)'
+$legacy6 = Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; SELECT (SELECT COUNT(*) FROM order_items) AS items, (SELECT COUNT(*) FROM order_items WHERE original_unit_price IS NULL AND discount_amount IS NULL AND price_source IS NULL AND promotion_id IS NULL AND promotion_name_snapshot IS NULL AND promotion_detail_snapshot IS NULL) AS items_todo_null, (SELECT COUNT(*) FROM orders) AS pedidos, (SELECT COUNT(*) FROM orders WHERE items_original_total IS NULL AND promotions_discount_total IS NULL) AS pedidos_todo_null;" | Out-String
+if ($legacy6 -notmatch '\|\s+(\d+)\s+\|\s+\1\s+\|\s+(\d+)\s+\|\s+\2\s+\|') { Write-Host $legacy6; throw 'Los pedidos historicos no quedaron con las columnas nuevas en NULL.' }
+Write-Host '   OK: todos los pedidos e items historicos quedaron con las columnas nuevas en NULL'
+
+# CHECK: cada prueba corre en una transaccion que no se confirma. Se toma un item existente como base.
+if (((Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; SELECT COUNT(*) AS items FROM order_items;") | Out-String) -match '\|\s+0\s+\|') {
+    throw 'La linea base no tiene items de pedido para probar los CHECK.'
+}
+function Test-Check([string]$name, [string]$sql, [bool]$mustBeRejected) {
+    $rejected = $false
+    try {
+        Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; START TRANSACTION; $sql ROLLBACK;" | Out-Null
+    } catch {
+        if ("$_" -match '3819|Check constraint') { $rejected = $true } else { throw }
+    }
+    if ($rejected -ne $mustBeRejected) { throw "CHECK: la prueba '$name' esperaba " + $(if ($mustBeRejected) { 'RECHAZO' } else { 'ACEPTACION' }) }
+    Write-Host ("   OK: " + $(if ($mustBeRejected) { 'rechazado ' } else { 'aceptado  ' }) + $name)
+}
+function New-Item6([string]$q, [string]$sub, [string]$unit, [string]$orig, [string]$disc, [string]$src, [string]$name, [string]$det) {
+    "INSERT INTO order_items (quantity, subtotal, unit_price, order_id, product_variant_id, external_id, original_unit_price, discount_amount, price_source, promotion_name_snapshot, promotion_detail_snapshot) SELECT $q, $sub, $unit, order_id, product_variant_id, UNHEX(REPLACE(UUID(),'-','')), $orig, $disc, $src, $name, $det FROM order_items ORDER BY id LIMIT 1;"
+}
+$firstOrder = "SET @o := (SELECT order_id FROM order_items ORDER BY id LIMIT 1);"
+Test-Check 'item historico (todo NULL): se puede actualizar otra columna' "UPDATE order_items SET quantity = quantity ORDER BY id LIMIT 1;" $false
+Test-Check '2x1 de 3 x 10000: lista 10000, descuento 10000, subtotal 20000 (unit_price 6666.67 no interviene)' (New-Item6 3 20000.00 6666.67 10000.00 10000.00 "'PROMOTION'" "'Fin de semana'" "'2x1'") $false
+Test-Check 'mayorista: 5 x 10000, descuento 7500, subtotal 42500' (New-Item6 5 42500.00 8500.00 10000.00 7500.00 "'WHOLESALE'" 'NULL' 'NULL') $false
+Test-Check 'subtotal 20000.01 (= unit_price x cantidad)' (New-Item6 3 20000.01 6666.67 10000.00 10000.00 "'PROMOTION'" "'Fin de semana'" "'2x1'") $true
+Test-Check 'desglose parcial (solo precio original)' (New-Item6 2 20000.00 10000.00 10000.00 NULL NULL NULL NULL) $true
+Test-Check 'origen NULL con el resto completo (el NULL no cuela)' (New-Item6 3 20000.00 6666.67 10000.00 10000.00 NULL NULL NULL) $true
+Test-Check 'descuento negativo' (New-Item6 1 10100.00 10100.00 10000.00 -100.00 "'RETAIL'" NULL NULL) $true
+Test-Check 'origen invalido (COUPON)' (New-Item6 1 10000.00 10000.00 10000.00 0.00 "'COUPON'" NULL NULL) $true
+Test-Check 'PROMOTION sin nombre' (New-Item6 3 20000.00 6666.67 10000.00 10000.00 "'PROMOTION'" NULL "'2x1'") $true
+Test-Check 'WHOLESALE con nombre de promocion' (New-Item6 5 42500.00 8500.00 10000.00 7500.00 "'WHOLESALE'" "'Fin de semana'" NULL) $true
+Test-Check 'orders: total + descuento = lista' "$firstOrder UPDATE orders SET items_original_total = total + 100.00, promotions_discount_total = 100.00 WHERE id = @o;" $false
+Test-Check 'orders: desglose que no cierra' "$firstOrder UPDATE orders SET items_original_total = total + 99.00, promotions_discount_total = 100.00 WHERE id = @o;" $true
+Test-Check 'orders: solo una de las dos columnas' "$firstOrder UPDATE orders SET promotions_discount_total = 0.00 WHERE id = @o;" $true
+
 Write-Host '5) ddl-auto=validate con las entidades actuales'
 $script:lastLog = Join-Path $env:TEMP 'verify-schema-migrated.log'
 if ((Invoke-SchemaTest) -ne 0) { throw "validate FALLA con el esquema migrado. Ver $script:lastLog" }
 Write-Host '   OK: las entidades actuales son compatibles con el esquema migrado'
 
 if (-not $SkipRollback) {
-    Write-Host '6) Rollback V5_90, V4_90, V3_90 y V2_90, y reaplicacion'
+    Write-Host '6) Rollback V6_90, V5_90, V4_90, V3_90 y V2_90, y reaplicacion'
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql6Dir 'V6_90__rollback.sql') $null | Out-Null
+    $ordersAfterRollback6 = Get-OrdersFingerprint
+    if ($ordersBefore6 -ne $ordersAfterRollback6) { throw 'Tras V6_90 los datos de orders u order_items no coinciden con los previos a V6_01.' }
+    Write-Host '   OK: V6_90 quito las columnas y los CHECK sin tocar los datos previos'
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql5Dir 'V5_90__rollback.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql4Dir 'V4_90__rollback.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir 'V3_90__rollback.sql') $null | Out-Null
@@ -179,6 +248,7 @@ if (-not $SkipRollback) {
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir $stage3) $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql4Dir 'V4_01__birth_date.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql5Dir 'V5_01__cart_transfers.sql') $null | Out-Null
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql6Dir 'V6_01__order_price_history.sql') $null | Out-Null
     $script:lastLog = Join-Path $env:TEMP 'verify-schema-reapplied.log'
     if ((Invoke-SchemaTest) -ne 0) { throw "validate falla tras reaplicar. Ver $script:lastLog" }
     Write-Host '   OK: reaplicados, validate pasa'

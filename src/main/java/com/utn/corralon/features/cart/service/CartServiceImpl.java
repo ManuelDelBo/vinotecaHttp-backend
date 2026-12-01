@@ -2,6 +2,7 @@ package com.utn.corralon.features.cart.service;
 
 import com.utn.corralon.exception.BadRequestException;
 import com.utn.corralon.exception.BusinessRuleException;
+import com.utn.corralon.exception.CheckoutPriceChangedException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.exception.StockInsufficientException;
 import com.utn.corralon.features.cart.dto.CartRequestDTO;
@@ -23,6 +24,7 @@ import com.utn.corralon.features.order.repository.OrderRepository;
 import com.utn.corralon.features.order.service.OrderService;
 import com.utn.corralon.features.order.util.CheckoutCanonicalPayload;
 import com.utn.corralon.features.order.util.OrderExpirationPolicy;
+import com.utn.corralon.features.pricing.engine.PriceQuote;
 import com.utn.corralon.features.pricing.service.PricingService;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import com.utn.corralon.features.productVariant.repository.ProductVariantRepository;
@@ -293,45 +295,43 @@ public class CartServiceImpl implements ICartService {
                 cart.getUser() != null ? cart.getUser().getExternalId() : null);
         responseDTO.setLastUpdated(cart.getLastUpdated());
 
-        List<CartItemResponseDTO> itemDTOs = cart.getCartItems().stream()
-                .map(cartItemEntity -> {
-                    CartItemResponseDTO itemResponseDTO = modelMapper.map(
-                            cartItemEntity, CartItemResponseDTO.class);
+        // Una sola cotizacion por lote para todo el carrito (promociones leidas una vez y un solo "ahora"): el
+        // mismo calculo que usa el checkout.
+        List<CartItemEntity> entities = cart.getCartItems();
+        List<PriceQuote> quotes = quoteLines(entities);
 
-                    ProductVariantEntity productVariant = cartItemEntity.getProductVariant();
+        List<CartItemResponseDTO> itemDTOs = new ArrayList<>();
 
-                    itemResponseDTO.setCartExternalId(cart.getExternalId());
-                    itemResponseDTO.setProductName(productVariant.getProduct().getName());
-                    itemResponseDTO.setVariantAttribute(productVariant.getAttribute());
-                    itemResponseDTO.setProductVariantExternalId(productVariant.getExternalId());
+        for (int index = 0; index < entities.size(); index++) {
+            CartItemEntity cartItemEntity = entities.get(index);
 
-                    BigDecimal unitPrice = pricingService.calculateUnitPrice(
-                            productVariant,
-                            cartItemEntity.getQuantity());
+            CartItemResponseDTO itemResponseDTO = modelMapper.map(
+                    cartItemEntity, CartItemResponseDTO.class);
 
-                    itemResponseDTO.setUnitPrice(unitPrice);
+            ProductVariantEntity productVariant = cartItemEntity.getProductVariant();
 
-                    CartItemAvailability availability =
-                            availabilityOf(productVariant, cartItemEntity.getQuantity());
+            itemResponseDTO.setCartExternalId(cart.getExternalId());
+            itemResponseDTO.setProductName(productVariant.getProduct().getName());
+            itemResponseDTO.setVariantAttribute(productVariant.getAttribute());
+            itemResponseDTO.setProductVariantExternalId(productVariant.getExternalId());
 
-                    itemResponseDTO.setAvailability(availability);
-                    itemResponseDTO.setAvailable(availability == CartItemAvailability.AVAILABLE);
-                    itemResponseDTO.setAvailableStock(purchasableStock(productVariant));
+            CartPricing.applyQuote(itemResponseDTO, quotes.get(index));
 
-                    return itemResponseDTO;
-                })
-                .toList();
+            CartItemAvailability availability =
+                    availabilityOf(productVariant, cartItemEntity.getQuantity());
+
+            itemResponseDTO.setAvailability(availability);
+            itemResponseDTO.setAvailable(availability == CartItemAvailability.AVAILABLE);
+            itemResponseDTO.setAvailableStock(purchasableStock(productVariant));
+
+            itemDTOs.add(itemResponseDTO);
+        }
 
         responseDTO.setCartItems(itemDTOs);
 
-        // El total solo cuenta lo que hoy se puede comprar.
-        BigDecimal totalAmount = itemDTOs.stream()
-                .filter(item -> Boolean.TRUE.equals(item.getAvailable()))
-                .map(item -> item.getUnitPrice().multiply(
-                        BigDecimal.valueOf(item.getQuantity())))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        // Los totales solo cuentan lo que hoy se puede comprar.
+        CartPricing.applyTotals(responseDTO, itemDTOs);
 
-        responseDTO.setTotalAmount(totalAmount);
         responseDTO.setPurchasable(!itemDTOs.isEmpty()
                 && itemDTOs.stream().allMatch(item -> Boolean.TRUE.equals(item.getAvailable())));
 
@@ -349,6 +349,19 @@ public class CartServiceImpl implements ICartService {
 
     private int purchasableStock(ProductVariantEntity variant) {
         return CartAvailabilityRules.purchasableStock(variant);
+    }
+
+    /** Cotiza las lineas del carrito (una cotizacion por linea, en el mismo orden) con una sola lectura de promociones. */
+    private List<PriceQuote> quoteLines(List<CartItemEntity> items) {
+        List<PriceQuote> quotes = pricingService.quoteAll(items.stream()
+                .map(item -> new PricingService.QuoteRequest(item.getProductVariant(), item.getQuantity()))
+                .toList());
+
+        if (quotes == null || quotes.size() != items.size()) {
+            throw new IllegalStateException("El motor de precios no devolvio una cotizacion por cada linea del carrito.");
+        }
+
+        return quotes;
     }
 
     /** Mensaje para el cliente si la variante no se puede comprar, o null si se puede. */
@@ -489,8 +502,19 @@ public class CartServiceImpl implements ICartService {
             UUID addressId,
             DeliveryType deliveryType,
             String idempotencyKey) {
+        return checkout(username, addressId, deliveryType, idempotencyKey, null);
+    }
+
+    @Override
+    public CheckoutResultDTO checkout(
+            String username,
+            UUID addressId,
+            DeliveryType deliveryType,
+            String idempotencyKey,
+            BigDecimal expectedTotal) {
 
         validateIdempotencyKey(idempotencyKey);
+        validateExpectedTotal(expectedTotal);
         UserEntity user = getActiveUser(username);
         String requestHash = CheckoutCanonicalPayload.computeHash(deliveryType, addressId);
 
@@ -537,9 +561,19 @@ public class CartServiceImpl implements ICartService {
                 // puede comprar, se informa cual antes de crear el pedido.
                 ensureCartIsPurchasable(cart);
 
+                // UNA sola cotizacion del carrito (las mismas que muestra el carrito): lo que se compara con el total que
+                // el cliente estaba viendo es exactamente lo que se guarda en el pedido. Si no coincide no se crea el
+                // pedido, no se descuenta stock y el carrito queda como estaba.
+                List<PriceQuote> quotes = quoteLines(cart.getCartItems());
+                BigDecimal currentTotal = CartPricing.finalTotal(quotes);
+
+                if (expectedTotal != null && expectedTotal.compareTo(currentTotal) != 0) {
+                    throw new CheckoutPriceChangedException(expectedTotal, currentTotal);
+                }
+
                 // Crear orden con idempotencia y descontar stock
                 OrderResponseDTO orderResponse = orderService.createFromCart(
-                        cart, addressId, deliveryType, idempotencyKey, requestHash);
+                        cart, addressId, deliveryType, idempotencyKey, requestHash, quotes);
 
                 // Vaciar el carrito
                 cart.getCartItems().clear();
@@ -563,6 +597,21 @@ public class CartServiceImpl implements ICartService {
             throw new BusinessRuleException(
                     "Ya tenés " + pendingOrders + " órdenes pendientes de pago, que es el máximo permitido. "
                             + "Pagá o cancelá alguna antes de generar una nueva.");
+        }
+    }
+
+    /** expectedTotal es opcional; si viene, tiene que ser un importe valido (no negativo, hasta 2 decimales). */
+    private void validateExpectedTotal(BigDecimal expectedTotal) {
+        if (expectedTotal == null) {
+            return;
+        }
+
+        if (expectedTotal.signum() < 0) {
+            throw new BadRequestException("expectedTotal no puede ser negativo.");
+        }
+
+        if (expectedTotal.stripTrailingZeros().scale() > 2) {
+            throw new BadRequestException("expectedTotal admite hasta 2 decimales.");
         }
     }
 

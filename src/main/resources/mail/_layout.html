@@ -91,7 +91,9 @@
   </tr>
 </table>
 
-<!-- Resumen de una compra confirmada: fecha de compra, cantidad, precio unitario, subtotal y total. -->
+<!-- Resumen de una compra confirmada: fecha de compra, cantidad, precio de lista, descuento, subtotal y total.
+     Pedidos con desglose: precio de lista, descuento con su promocion y subtotal FINAL de la linea.
+     Pedidos historicos: precio unitario guardado y subtotal, como siempre. -->
 <table th:fragment="purchaseSummary(order, purchaseDate, subtotal)" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
        style="margin:18px 0 6px 0;font-family:Arial, Helvetica, 'Segoe UI', sans-serif;font-size:14px;color:#282127;" class="txt">
   <tr>
@@ -103,10 +105,11 @@
   <tr class="muted" style="color:#71666c;font-size:11px;letter-spacing:0.6px;text-transform:uppercase;">
     <td class="rule" style="padding:8px 0;border-top:1px solid #e4d9cf;">Producto</td>
     <td class="rule" align="center" style="padding:8px 6px;border-top:1px solid #e4d9cf;">Cant.</td>
-    <td class="rule" align="right" style="padding:8px 6px;border-top:1px solid #e4d9cf;white-space:nowrap;">Precio unit.</td>
+    <td class="rule" align="right" style="padding:8px 6px;border-top:1px solid #e4d9cf;white-space:nowrap;" th:text="${order.breakdown} ? 'Precio de lista' : 'Precio unit.'">Precio unit.</td>
     <td class="rule" align="right" style="padding:8px 0;border-top:1px solid #e4d9cf;">Subtotal</td>
   </tr>
-  <tr th:each="item : ${order.items}">
+  <th:block th:each="item : ${order.items}">
+  <tr>
     <td class="rule" style="padding:12px 0;border-top:1px solid #e4d9cf;">
       <div style="font-weight:600;" th:text="${item.name}">Producto</div>
       <div class="muted" style="color:#71666c;font-size:13px;" th:if="${item.detail != ''}" th:text="${item.detail}">750 ml</div>
@@ -114,14 +117,23 @@
     <td class="rule" align="center" style="padding:12px 6px;border-top:1px solid #e4d9cf;white-space:nowrap;"
         th:text="${item.quantity}">1</td>
     <td class="rule" align="right" style="padding:12px 6px;border-top:1px solid #e4d9cf;white-space:nowrap;"
-        th:text="${item.unitPrice}">$ 0,00</td>
+        th:text="${order.breakdown} ? ${item.listPrice} : ${item.unitPrice}">$ 0,00</td>
     <td class="rule" align="right" style="padding:12px 0;border-top:1px solid #e4d9cf;white-space:nowrap;"
         th:text="${item.subtotal}">$ 0,00</td>
   </tr>
+  <tr th:if="${item.hasDiscount}">
+    <td colspan="3" class="muted" style="padding:0 6px 10px 0;color:#71666c;font-size:13px;" th:text="${item.promotion}">Promo «Fin de semana» (2x1)</td>
+    <td align="right" style="padding:0 0 10px 0;color:#71666c;font-size:13px;white-space:nowrap;" th:text="${item.discount}">−$ 0,00</td>
+  </tr>
+  </th:block>
   <tr>
-    <td colspan="3" class="muted" style="padding:12px 0 12px 0;border-top:1px solid #e4d9cf;color:#71666c;">Subtotal</td>
+    <td colspan="3" class="muted" style="padding:12px 0 12px 0;border-top:1px solid #e4d9cf;color:#71666c;" th:text="${order.breakdown} ? 'Subtotal sin descuentos' : 'Subtotal'">Subtotal</td>
     <td align="right" class="rule" style="padding:12px 0 12px 0;border-top:1px solid #e4d9cf;white-space:nowrap;"
         th:text="${subtotal}">$ 0,00</td>
+  </tr>
+  <tr th:if="${order.hasDiscounts}">
+    <td colspan="3" class="muted" style="padding:0 0 12px 0;color:#71666c;">Descuentos</td>
+    <td align="right" style="padding:0 0 12px 0;white-space:nowrap;" th:text="${order.discounts}">−$ 0,00</td>
   </tr>
   <tr>
     <td colspan="3" style="padding:14px 0 0 0;border-top:2px solid #c5a77b;font-weight:700;font-size:16px;">Total</td>
@@ -139,7 +151,8 @@
       · <span th:text="${order.createdAt}">01/01/2026 10:00</span>
     </td>
   </tr>
-  <tr th:each="item : ${order.items}">
+  <th:block th:each="item : ${order.items}">
+  <tr>
     <td class="rule" style="padding:12px 0;border-top:1px solid #e4d9cf;">
       <div style="font-weight:600;" th:text="${item.name}">Producto</div>
       <div class="muted" style="color:#71666c;font-size:13px;" th:if="${item.detail != ''}" th:text="${item.detail}">750 ml</div>
@@ -148,6 +161,19 @@
         th:text="${'× ' + item.quantity}">× 1</td>
     <td class="rule" align="right" style="padding:12px 0;border-top:1px solid #e4d9cf;white-space:nowrap;"
         th:text="${item.subtotal}">$ 0,00</td>
+  </tr>
+  <tr th:if="${item.hasDiscount}">
+    <td colspan="2" class="muted" style="padding:0 8px 10px 0;color:#71666c;font-size:13px;" th:text="${item.promotion}">Promo «Fin de semana» (2x1)</td>
+    <td align="right" style="padding:0 0 10px 0;color:#71666c;font-size:13px;white-space:nowrap;" th:text="${item.discount}">−$ 0,00</td>
+  </tr>
+  </th:block>
+  <tr th:if="${order.hasDiscounts}">
+    <td colspan="2" class="muted" style="padding:12px 0 4px 0;border-top:1px solid #e4d9cf;color:#71666c;">Subtotal sin descuentos</td>
+    <td align="right" style="padding:12px 0 4px 0;border-top:1px solid #e4d9cf;white-space:nowrap;" th:text="${order.itemsOriginal}">$ 0,00</td>
+  </tr>
+  <tr th:if="${order.hasDiscounts}">
+    <td colspan="2" class="muted" style="padding:0 0 12px 0;color:#71666c;">Descuentos</td>
+    <td align="right" style="padding:0 0 12px 0;white-space:nowrap;" th:text="${order.discounts}">−$ 0,00</td>
   </tr>
   <tr>
     <td colspan="2" style="padding:14px 0 0 0;border-top:2px solid #c5a77b;font-weight:700;font-size:16px;">Total</td>

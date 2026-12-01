@@ -96,6 +96,8 @@ V2_00 (solo lectura) → backup verificado → V2_01..V2_05 → V2_06A..D (opcio
 
 Estado de la verificación (2026-11-17): los scripts se probaron **solo en una base descartable** — línea base reconstruida de las entidades previas a la etapa 2, con datos de ejemplo — y con ellos `ddl-auto=validate` pasa con las entidades actuales; sin ellos, falla. También se probó el rollback `V2_90`. **Ningún script se ejecutó nunca en la base de desarrollo**, y hacerlo requiere autorización explícita y un backup previo.
 
+**Etapa 6 (historial de precios y descuentos en los pedidos):** `db/manual/etapa6` (`V6_01`, `V6_99`, rollback `V6_90`) agrega, de forma aditiva y nulable, el desglose de precios a `order_items` y `orders` (los pedidos históricos quedan en `NULL`) y se aplica **después** de las etapas 2 a 5 y **antes** de desplegar esta versión. Detalle y reglas: [`precios-en-pedidos.md`](precios-en-pedidos.md). Verificada solo en base descartable; pendiente de aplicar en la base de desarrollo.
+
 **Etapa 5 (carrito de invitado, VHT-46):** `db/manual/etapa5` (`V5_01`, `V5_99`, rollback `V5_90`) crea la tabla `cart_transfers` (idempotencia de la transferencia del carrito de invitado) y se aplica **después** de las etapas 2 a 4 y **antes** de desplegar esta versión; no modifica ningún dato existente. Detalle: [`carrito-invitado.md`](carrito-invitado.md). Verificada solo en base descartable; pendiente de aplicar en la base de desarrollo.
 
 **Etapa 4 (fecha de nacimiento):** `db/manual/etapa4` (`V4_01`, `V4_99`, rollback `V4_90`) se aplica **después** de la etapa 3 y asigna a los usuarios existentes una fecha ficticia (hoy menos 18 años); ver [`registro-fecha-nacimiento.md`](registro-fecha-nacimiento.md). Pendiente de aplicar en la base de desarrollo.

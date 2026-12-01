@@ -31,8 +31,37 @@ public class OrderEntity {
     @UuidGenerator
     private UUID externalId= UUID.randomUUID();
 
+    // Importe final a pagar: items_original_total - promotions_discount_total (en pedidos con desglose).
     @Column(name="total",nullable = false, precision = 19, scale = 2)
     private BigDecimal total;
+
+    // Desglose (V6). Pedidos anteriores a la migracion: ambos NULL ("sin desglose").
+    @Column(name = "items_original_total", precision = 19, scale = 2)
+    private BigDecimal itemsOriginalTotal;
+
+    @Column(name = "promotions_discount_total", precision = 19, scale = 2)
+    private BigDecimal promotionsDiscountTotal;
+
+    public boolean hasPriceBreakdown() {
+        return itemsOriginalTotal != null;
+    }
+
+    /** Las dos columnas del desglose van juntas y cierran con el total (lo mismo que exige el CHECK de la base). */
+    @PrePersist
+    @PreUpdate
+    void assertDiscountBreakdownIsConsistent() {
+        if ((itemsOriginalTotal == null) != (promotionsDiscountTotal == null)) {
+            throw new IllegalStateException("El desglose del pedido esta incompleto.");
+        }
+
+        if (itemsOriginalTotal != null) {
+            if (promotionsDiscountTotal.signum() < 0
+                    || itemsOriginalTotal.subtract(promotionsDiscountTotal).compareTo(total) != 0) {
+                throw new IllegalStateException(
+                        "El desglose del pedido no cierra: total de lista - descuentos debe ser igual al total.");
+            }
+        }
+    }
 
     @Column(name="createdAt",nullable = false)
     private LocalDateTime createdAt;
