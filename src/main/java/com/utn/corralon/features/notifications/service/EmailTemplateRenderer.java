@@ -1,6 +1,7 @@
 package com.utn.corralon.features.notifications.service;
 
 import com.utn.corralon.features.auth.PasswordResetTokenService;
+import com.utn.corralon.features.notifications.dto.CampaignEmailContent;
 import com.utn.corralon.features.offer.dto.OfferResponseDTO;
 import com.utn.corralon.features.offer_product.dto.OfferProductResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
@@ -179,6 +180,15 @@ public class EmailTemplateRenderer {
         ctx.setVariable("catalogUrl", frontendUrl + "/products");
 
         return render("promocion", "Nueva promoción: " + offer.name(), "Tenemos una promoción para vos.", ctx);
+    }
+
+    public RenderedEmail campaign(String name, CampaignEmailContent campaign) {
+        Context ctx = base(name);
+        ctx.setVariable("campaignName", campaign.name());
+        ctx.setVariable("description", campaign.shortDescription() == null ? "" : campaign.shortDescription());
+        ctx.setVariable("campaignUrl", frontendUrl + "/campaigns/" + campaign.slug());
+
+        return render("campana", campaign.name(), "Tenemos novedades para vos.", ctx);
     }
 
     // ------------------------------------------------------------------ interno

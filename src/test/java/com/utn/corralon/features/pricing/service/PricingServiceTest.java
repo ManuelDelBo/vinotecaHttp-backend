@@ -178,8 +178,8 @@ class PricingServiceTest {
     }
 
     @Test
-    void noPromotionSource_meansRetailOrWholesalePricesOnly() {
-        PricingService withoutPromotions = new PricingService(new NoPromotionSource(), Clock.fixed(NOW, AppTime.ARGENTINA));
+    void emptyPromotionSource_meansRetailOrWholesalePricesOnly() {
+        PricingService withoutPromotions = new PricingService((variants, now) -> java.util.Map.of(), Clock.fixed(NOW, AppTime.ARGENTINA));
 
         assertThat(withoutPromotions.calculateUnitPrice(variant, 1)).isEqualByComparingTo("100.00");
         assertThat(withoutPromotions.calculateUnitPrice(variant, 10)).isEqualByComparingTo("80.00");

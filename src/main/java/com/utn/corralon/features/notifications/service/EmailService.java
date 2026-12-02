@@ -1,6 +1,7 @@
 package com.utn.corralon.features.notifications.service;
 
 import com.utn.corralon.features.notifications.config.MailProperties;
+import com.utn.corralon.features.notifications.dto.CampaignEmailContent;
 import com.utn.corralon.features.notifications.service.EmailTemplateRenderer.RenderedEmail;
 import com.utn.corralon.features.offer.dto.OfferResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
@@ -108,17 +109,35 @@ public class EmailService {
     // ------------------------------------------------------------------ interno
 
     private void deliver(String kind, String to, Supplier<RenderedEmail> content) {
+        attempt(kind, to, content);
+    }
+
+    /**
+     * Correo de campana, SINCRONICO: lo invoca la tarea asincrona de la campana, que recorre los destinatarios de a
+     * uno (no se encolan miles de tareas). Devuelve true solo si el mensaje se entrego al servidor de correo.
+     */
+    public boolean sendCampaignEmail(String to, String name, CampaignEmailContent campaign) {
+        if (!properties.promotionsEnabled()) {
+            log.info("Correo omitido (promociones bloqueadas): tipo=campana destinatario={}",
+                    MailMasking.maskEmail(to));
+            return false;
+        }
+        return attempt("campana", to, () -> renderer.campaign(name, campaign));
+    }
+
+    /** @return true si el mensaje se entrego al servidor de correo; false si se omitio o fallo (ya registrado). */
+    private boolean attempt(String kind, String to, Supplier<RenderedEmail> content) {
         String masked = MailMasking.maskEmail(to);
 
         if (!properties.enabled()) {
             log.info("Correo omitido (desactivado): tipo={} destinatario={}", kind, masked);
-            return;
+            return false;
         }
 
         // Sin destinatario no hay a quien escribir: se omite sin error (y sin armar el correo).
         if (to == null || to.isBlank()) {
             log.warn("Correo omitido (sin destinatario): tipo={}", kind);
-            return;
+            return false;
         }
 
         try {
@@ -138,10 +157,12 @@ public class EmailService {
             mailSender.send(message);
 
             log.info("Correo enviado: tipo={} destinatario={}", kind, masked);
+            return true;
         } catch (Exception e) {
             // Solo la causa: nunca el contenido, enlaces ni credenciales.
             log.error("No se pudo enviar el correo: tipo={} destinatario={} causa={}", kind, masked, describe(e));
             log.debug("Detalle del fallo de correo", e);
+            return false;
         }
     }
 
