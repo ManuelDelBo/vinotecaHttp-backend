@@ -10,6 +10,11 @@ import com.utn.corralon.features.campaign.dto.CampaignResponseDTO;
 import com.utn.corralon.features.campaign.dto.PublishEmailOutcomeDTO;
 import com.utn.corralon.features.campaign.entity.CampaignEntity;
 import com.utn.corralon.features.campaign.repository.CampaignRepository;
+import com.utn.corralon.features.imageStorage.ImageOperation;
+import com.utn.corralon.features.imageStorage.ImageStorageGateway;
+import com.utn.corralon.features.imageStorage.model.ImageRef;
+import com.utn.corralon.features.imageStorage.model.StoredImage;
+import com.utn.corralon.features.imageStorage.model.ValidatedImage;
 import com.utn.corralon.features.productImage.service.ImageFileSupport;
 import com.utn.corralon.features.promotion.entity.PromotionEntity;
 import com.utn.corralon.features.promotion.repository.PromotionRepository;
@@ -54,6 +59,7 @@ public class CampaignService implements ICampaignService {
     private final PromotionRepository promotionRepository;
     private final CampaignMapper mapper;
     private final ImageFileSupport imageFiles;
+    private final ImageStorageGateway imageStorage;
     private final CampaignPublishMailer publishMailer;
     private final TransactionTemplate transaction;
     private final Clock clock;
@@ -62,6 +68,7 @@ public class CampaignService implements ICampaignService {
                            PromotionRepository promotionRepository,
                            CampaignMapper mapper,
                            ImageFileSupport imageFiles,
+                           ImageStorageGateway imageStorage,
                            CampaignPublishMailer publishMailer,
                            PlatformTransactionManager transactionManager,
                            @Qualifier(AppTime.ARGENTINA_CLOCK) Clock clock) {
@@ -69,6 +76,7 @@ public class CampaignService implements ICampaignService {
         this.promotionRepository = promotionRepository;
         this.mapper = mapper;
         this.imageFiles = imageFiles;
+        this.imageStorage = imageStorage;
         this.publishMailer = publishMailer;
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
@@ -192,40 +200,56 @@ public class CampaignService implements ICampaignService {
         return mapper.toResponse(campaignRepository.save(campaign));
     }
 
+    /**
+     * Sin transaccion alrededor: primero se sube y despues, con la fila de la campana BLOQUEADA, se reemplaza. Dos
+     * reemplazos simultaneos se ordenan: el segundo ve la portada del primero como anterior y la registra para borrar.
+     */
     @Override
-    @Transactional
     public CampaignResponseDTO uploadCover(UUID externalId, MultipartFile file) {
-        CampaignEntity campaign = find(externalId);
-        String previous = campaign.getCoverImagePath();
-
-        ImageFileSupport.StoredImage stored;
-        try {
-            stored = imageFiles.store(file, COVERS_FOLDER);
-        } catch (IOException ex) {
-            throw new FileStorageException("Could not store the cover image.", ex);
+        // Sin cargar la entidad: una copia leida antes del bloqueo podria quedar desactualizada.
+        if (!campaignRepository.existsByExternalId(externalId)) {
+            throw new ResourceNotFoundException("Campaign not found. ID: ", externalId);
         }
 
+        ValidatedImage validated = imageFiles.validate(file);
+        ImageOperation operation = imageStorage.begin();
+        CampaignResponseDTO response;
+
         try {
-            campaign.setCoverImagePath(stored.relativePath());
-            CampaignResponseDTO response = mapper.toResponse(campaignRepository.saveAndFlush(campaign));
-            imageFiles.deleteStored(previous);
-            return response;
+            StoredImage stored = operation.store(validated, COVERS_FOLDER);
+            response = transaction.execute(status -> replaceCover(externalId, stored, operation));
         } catch (RuntimeException ex) {
-            imageFiles.deleteQuietly(stored.path());
+            operation.abort();
             throw ex;
         }
+
+        operation.afterCommit();
+        return response;
     }
 
     @Override
-    @Transactional
     public CampaignResponseDTO removeCover(UUID externalId) {
-        CampaignEntity campaign = find(externalId);
-        String previous = campaign.getCoverImagePath();
+        ImageOperation operation = imageStorage.begin();
+        CampaignResponseDTO response = transaction.execute(status -> replaceCover(externalId, null, operation));
 
-        campaign.setCoverImagePath(null);
+        operation.afterCommit();
+        return response;
+    }
+
+    /** Dentro de la transaccion. {@code stored} nulo = quitar la portada. */
+    private CampaignResponseDTO replaceCover(UUID externalId, StoredImage stored, ImageOperation operation) {
+        CampaignEntity campaign = campaignRepository.findByExternalIdForUpdate(externalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Campaign not found. ID: ", externalId));
+        ImageRef previous = ImageRef.ofNullable(campaign.getCoverPublicId());
+
+        campaign.setCoverImagePath(stored == null ? null : stored.imagePath());
+        campaign.setCoverPublicId(stored == null ? null : stored.publicId());
+        campaign.setCoverSecureUrl(stored == null ? null : stored.secureUrl());
+
         CampaignResponseDTO response = mapper.toResponse(campaignRepository.saveAndFlush(campaign));
-        imageFiles.deleteStored(previous);
 
+        operation.confirmUploads();
+        operation.deleteOnCommit(previous);
         return response;
     }
 

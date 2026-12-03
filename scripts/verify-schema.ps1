@@ -24,6 +24,8 @@
     4g. Aplica etapa8 (V8_00, V8_01 y V8_99: casilla "enviar email al publicar" en campaigns; elimina las columnas del
         correo manual). Prueba la guarda contra perdida de datos, que las huellas no cambian fuera de campaigns y que la
         casilla queda desmarcada por defecto. V8_90 se prueba en el paso 6.
+    4h. Aplica etapa9 (V9_00, V9_01 y V9_01_99: columnas de Cloudinary; V9_02 y V9_02_99: pendientes de eliminar).
+        Antes comprueba que SIN etapa9 validate falla.
     5. Comprueba que, CON los scripts, ddl-auto=validate PASA con las entidades actuales.
     6. Prueba V6_90, V5_90, V4_90, V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
 
@@ -45,6 +47,7 @@ $sql5Dir = Join-Path $PSScriptRoot '..\db\manual\etapa5' | Resolve-Path
 $sql6Dir = Join-Path $PSScriptRoot '..\db\manual\etapa6' | Resolve-Path
 $sql7Dir = Join-Path $PSScriptRoot '..\db\manual\etapa7' | Resolve-Path
 $sql8Dir = Join-Path $PSScriptRoot '..\db\manual\etapa8' | Resolve-Path
+$sql9Dir = Join-Path $PSScriptRoot '..\db\manual\etapa9' | Resolve-Path
 $mvn    = if ($env:MAVEN_CMD) { $env:MAVEN_CMD } else { 'mvn' }
 
 if ($schema -notlike '*_test') { throw "El esquema '$schema' no termina en _test." }
@@ -359,6 +362,25 @@ $defaultFlag = Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; STAR
 if ($defaultFlag -notmatch '\|\s+0\s+\|') { Write-Host $defaultFlag; throw 'La casilla no queda desmarcada por defecto.' }
 Write-Host '   OK: la casilla queda desmarcada por defecto'
 
+Write-Host '   Control negativo: SIN etapa9 validate debe fallar (faltan las columnas de Cloudinary y la tabla de pendientes)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa9.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Sin etapa9 validate paso: las entidades no estan exigiendo las columnas de Cloudinary.' }
+Write-Host '   OK: validate falla sin etapa9'
+
+Write-Host '4h) Scripts V9 (imagenes en Cloudinary)'
+function Apply-V9 {
+    $pre9 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql9Dir 'V9_00__prevalidacion.sql') $null | Out-String
+    if ($pre9 -match 'BLOQUEO') { Write-Host $pre9; throw 'V9_00 informa BLOQUEO.' }
+    foreach ($step in @(@('V9_01__cloudinary_columns.sql', 'V9_01_99__postvalidacion_columnas.sql'),
+                        @('V9_02__cloudinary_pending_deletions.sql', 'V9_02_99__postvalidacion_pendientes.sql'))) {
+        Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql9Dir $step[0]) $null | Out-Null
+        $post9 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql9Dir $step[1]) $null | Out-String
+        if ($post9 -match 'FALTANTE|\|\s+ERROR') { Write-Host $post9; throw "$($step[1]) informa problemas." }
+    }
+}
+Apply-V9
+Write-Host '   OK: V9_01 y V9_02 aplicadas con sus postvalidaciones'
+
 Write-Host '5) ddl-auto=validate con las entidades actuales'
 $script:lastLog = Join-Path $env:TEMP 'verify-schema-migrated.log'
 if ((Invoke-SchemaTest) -ne 0) { throw "validate FALLA con el esquema migrado. Ver $script:lastLog" }
@@ -368,6 +390,8 @@ if (-not $SkipRollback) {
     Write-Host '6) Rollback V8_90, V7_90, V6_90, V5_90, V4_90, V3_90 y V2_90, y reaplicacion'
     # El paso 5 arranca la aplicacion (el inicializador de seguridad carga roles y permisos): se compara contra el estado
     # justo antes de revertir, y el efecto de V8_01 ya se comparo en el paso 4g.
+    # Las reversas V9_*_90 vienen comentadas a proposito; en este esquema descartable se revierte la V9 aca.
+    Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; DROP TABLE cloudinary_pending_deletions; ALTER TABLE product_images DROP INDEX uk_product_images_public_id, DROP COLUMN secure_url, DROP COLUMN public_id; ALTER TABLE campaigns DROP INDEX uk_campaigns_cover_public_id, DROP COLUMN cover_secure_url, DROP COLUMN cover_public_id;" | Out-Null
     $fingerprintBeforeRollback8 = Get-V8Fingerprint
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_90__rollback.sql') $null | Out-Null
     if ((Get-V8Fingerprint) -ne $fingerprintBeforeRollback8) { throw 'Tras V8_90 los datos o la estructura no coinciden con los previos al rollback.' }
@@ -409,6 +433,7 @@ if (-not $SkipRollback) {
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql6Dir 'V6_01__order_price_history.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql7Dir 'V7_01__campaigns_promotions.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_01__campaign_email_on_publish.sql') $null | Out-Null
+    Apply-V9
     $script:lastLog = Join-Path $env:TEMP 'verify-schema-reapplied.log'
     if ((Invoke-SchemaTest) -ne 0) { throw "validate falla tras reaplicar. Ver $script:lastLog" }
     Write-Host '   OK: reaplicados, validate pasa'

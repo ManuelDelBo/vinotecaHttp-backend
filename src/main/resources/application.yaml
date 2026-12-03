@@ -55,8 +55,27 @@ app:
     write-timeout: 10s
     # Avisos masivos de promociones: bloqueados hasta la tarea de ofertas.
     promotions-enabled: ${MAIL_PROMOTIONS_ENABLED:false}
-  upload:
-    dir: ${APP_UPLOAD_DIR:uploads}
+  storage:
+    # Reintento de recursos de Cloudinary que no se pudieron eliminar (tabla cloudinary_pending_deletions). Sin filas
+    # pendientes no hace nada.
+    pending-retry:
+      enabled: ${PENDING_DELETION_RETRY_ENABLED:true}
+      interval-ms: 900000
+      initial-delay-ms: 120000
+      batch-size: 10
+      max-attempts: 10
+      min-delay-minutes: 5
+      # Margen antes de eliminar una subida que todavia no quedo referenciada (puede estar en curso).
+      upload-grace-minutes: 15
+  cloudinary:
+    # Unico almacenamiento de imagenes. Las tres credenciales son obligatorias: sin ellas la aplicacion no arranca.
+    # Solo en el backend: nunca van a Angular ni a los logs.
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
+    # Carpeta raiz de los recursos: vinoteca-dev en desarrollo.
+    folder: ${CLOUDINARY_FOLDER:vinoteca}
+    timeout-seconds: ${CLOUDINARY_TIMEOUT_SECONDS:30}
   password-recovery:
     # Recuperacion de contrasena por correo. Apagada por defecto: activarla con PASSWORD_RECOVERY_ENABLED=true
     # (requiere el correo funcionando: MAIL_ENABLED=true).

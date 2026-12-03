@@ -6,9 +6,8 @@ target/
 desktop.ini
 src/main/resources/application.yaml
 
-# Archivos temporales de imagenes subidas.
-# Las imagenes reales de uploads/products SI se versionan para compartirlas por Git.
-uploads/**/*.tmp
-uploads/**/.DS_Store
-uploads/**/Thumbs.db
-uploads/**/desktop.ini
+# Informes de la herramienta de migracion de imagenes a Cloudinary.
+migration-reports/
+
+# Las imagenes viven en Cloudinary. Una copia restaurada de la antigua carpeta uploads/ no se versiona.
+uploads/

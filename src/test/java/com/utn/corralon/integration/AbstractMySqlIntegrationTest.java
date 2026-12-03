@@ -21,6 +21,7 @@ import com.utn.corralon.features.user.repository.UserRepository;
 import com.utn.corralon.testsupport.IntegrationTestDatabase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -60,11 +61,17 @@ import java.util.UUID;
         // del reenvio se sube aqui; sus valores reales se prueban en RegistrationRateLimitIntegrationTest.
         "app.email-verification.max-registrations-per-ip-per-hour=100000",
         "app.email-verification.max-resends-per-ip-per-hour=100000",
-        // Las imagenes de las pruebas no se mezclan con uploads/ del repositorio.
-        "app.upload.dir=target/it-uploads",
+        // Nunca Cloudinary real en las pruebas: credenciales ficticias (aunque el .env local tenga las reales) y, ademas,
+        // FakeCloudinaryConfig reemplaza el almacenamiento.
+        "app.cloudinary.cloud-name=pruebas-sin-red",
+        "app.cloudinary.api-key=clave-ficticia",
+        "app.cloudinary.api-secret=secreto-ficticio",
+        // El reintento de pendientes se prueba llamando al servicio, no esperando al reloj.
+        "app.storage.pending-retry.enabled=false",
         "jwt.secret=integration-test-secret-key-only-for-tests-0123456789-abcdefghij",
         "jwt.expiration=3600000"
 })
+@Import(FakeCloudinaryConfig.class)
 public abstract class AbstractMySqlIntegrationTest {
 
     // La base se valida una sola vez por corrida: el contexto de Spring se
