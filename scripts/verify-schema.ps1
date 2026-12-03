@@ -14,8 +14,18 @@
         el resto de las columnas de users no cambia.
     4d. Aplica etapa5 (V5_01 y V5_99: tabla cart_transfers, idempotencia de la transferencia del carrito
         de invitado) y comprueba que no cambia ningun dato de users.
+    4e. Aplica etapa6 (V6_01 y V6_99: historial de precios y descuentos en los pedidos), comprueba que
+        no cambia ningun dato de orders y order_items (los pedidos historicos quedan con las columnas
+        nuevas en NULL) y ejercita los CHECK: aceptan los pedidos historicos y los desgloses coherentes
+        (incluido 2x1) y rechazan los incoherentes.
+    4f. Aplica etapa7 (V7_00, V7_01 y V7_99: campaigns, promotions, promotion_variants, FK de order_items y
+        ENUM de permisos ampliado), comprueba que no cambia ningun dato de orders/order_items y ejercita los
+        CHECK, la unicidad, la FK ON DELETE SET NULL y el ENUM. V7_90 se prueba en el paso 6.
+    4g. Aplica etapa8 (V8_00, V8_01 y V8_99: casilla "enviar email al publicar" en campaigns; elimina las columnas del
+        correo manual). Prueba la guarda contra perdida de datos, que las huellas no cambian fuera de campaigns y que la
+        casilla queda desmarcada por defecto. V8_90 se prueba en el paso 6.
     5. Comprueba que, CON los scripts, ddl-auto=validate PASA con las entidades actuales.
-    6. Prueba V5_90, V4_90, V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
+    6. Prueba V6_90, V5_90, V4_90, V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
 
   Requisitos: instancia activa (scripts\it-db.ps1 start) y Maven (MAVEN_CMD).
   Uso:  .\scripts\verify-schema.ps1
@@ -32,6 +42,9 @@ $sqlDir = Join-Path $PSScriptRoot '..\db\manual\etapa2' | Resolve-Path
 $sql3Dir = Join-Path $PSScriptRoot '..\db\manual\etapa3' | Resolve-Path
 $sql4Dir = Join-Path $PSScriptRoot '..\db\manual\etapa4' | Resolve-Path
 $sql5Dir = Join-Path $PSScriptRoot '..\db\manual\etapa5' | Resolve-Path
+$sql6Dir = Join-Path $PSScriptRoot '..\db\manual\etapa6' | Resolve-Path
+$sql7Dir = Join-Path $PSScriptRoot '..\db\manual\etapa7' | Resolve-Path
+$sql8Dir = Join-Path $PSScriptRoot '..\db\manual\etapa8' | Resolve-Path
 $mvn    = if ($env:MAVEN_CMD) { $env:MAVEN_CMD } else { 'mvn' }
 
 if ($schema -notlike '*_test') { throw "El esquema '$schema' no termina en _test." }
@@ -154,13 +167,227 @@ $post5 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql5Dir 'V5_99__po
 if ($post5 -match 'FALTANTE|ERROR') { Write-Host $post5; throw 'V5_99 informa objetos FALTANTES.' }
 Write-Host '   OK: V5_99 sin faltantes (tabla, columnas, clave unica y clave foranea)'
 
+Write-Host '   Control negativo: con etapa2 a etapa5 pero SIN etapa6, validate debe seguir fallando (faltan las columnas del desglose)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa6.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Sin etapa6 validate paso: las entidades no estan exigiendo el desglose de precios.' }
+Write-Host '   OK: validate falla sin etapa6'
+
+Write-Host '4e) Scripts V6 (historial de precios y descuentos en los pedidos)'
+# Huella de TODAS las columnas previas de orders y order_items: V6_01 no debe tocar ningun dato.
+function Get-OrdersFingerprint {
+    $newColumns = "'original_unit_price','discount_amount','price_source','promotion_id','promotion_name_snapshot','promotion_detail_snapshot','items_original_total','promotions_discount_total'"
+    $cols = @{}
+    foreach ($t in 'orders', 'order_items') {
+        $list = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT GROUP_CONCAT(CONCAT('IFNULL(CAST(', COLUMN_NAME, ' AS CHAR),''NULL'')') ORDER BY ORDINAL_POSITION SEPARATOR ',') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$schema' AND TABLE_NAME='$t' AND COLUMN_NAME NOT IN ($newColumns);"
+        $cols[$t] = (($list | Out-String) -split "`n" | Where-Object { $_ -match '^\|\s*IFNULL' } | Select-Object -First 1).Trim(' ', '|', "`r")
+    }
+    return (Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; SET SESSION group_concat_max_len = 100000000; SELECT (SELECT MD5(GROUP_CONCAT(CONCAT_WS('|', $($cols['orders'])) ORDER BY id SEPARATOR ';')) FROM orders) AS huella_orders, (SELECT MD5(GROUP_CONCAT(CONCAT_WS('|', $($cols['order_items'])) ORDER BY id SEPARATOR ';')) FROM order_items) AS huella_order_items, (SELECT COUNT(*) FROM orders) AS pedidos, (SELECT COUNT(*) FROM order_items) AS items;") | Out-String
+}
+$ordersBefore6 = Get-OrdersFingerprint
+Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql6Dir 'V6_01__order_price_history.sql') $null | Out-Null
+$ordersAfter6 = Get-OrdersFingerprint
+if ($ordersBefore6 -ne $ordersAfter6) { Write-Host $ordersBefore6; Write-Host $ordersAfter6; throw 'V6_01 modifico datos de orders u order_items.' }
+Write-Host '   OK: V6_01 no modifico ninguna fila de orders ni de order_items'
+$post6 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql6Dir 'V6_99__postvalidacion.sql') $null | Out-String
+if ($post6 -match 'FALTANTE|ERROR') { Write-Host $post6; throw 'V6_99 informa objetos FALTANTES o datos incoherentes.' }
+Write-Host '   OK: V6_99 sin faltantes ni incoherencias (columnas, CHECK y coherencia de importes)'
+$legacy6 = Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; SELECT (SELECT COUNT(*) FROM order_items) AS items, (SELECT COUNT(*) FROM order_items WHERE original_unit_price IS NULL AND discount_amount IS NULL AND price_source IS NULL AND promotion_id IS NULL AND promotion_name_snapshot IS NULL AND promotion_detail_snapshot IS NULL) AS items_todo_null, (SELECT COUNT(*) FROM orders) AS pedidos, (SELECT COUNT(*) FROM orders WHERE items_original_total IS NULL AND promotions_discount_total IS NULL) AS pedidos_todo_null;" | Out-String
+if ($legacy6 -notmatch '\|\s+(\d+)\s+\|\s+\1\s+\|\s+(\d+)\s+\|\s+\2\s+\|') { Write-Host $legacy6; throw 'Los pedidos historicos no quedaron con las columnas nuevas en NULL.' }
+Write-Host '   OK: todos los pedidos e items historicos quedaron con las columnas nuevas en NULL'
+
+# CHECK: cada prueba corre en una transaccion que no se confirma. Se toma un item existente como base.
+if (((Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; SELECT COUNT(*) AS items FROM order_items;") | Out-String) -match '\|\s+0\s+\|') {
+    throw 'La linea base no tiene items de pedido para probar los CHECK.'
+}
+function Test-Check([string]$name, [string]$sql, [bool]$mustBeRejected) {
+    $rejected = $false
+    try {
+        Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; START TRANSACTION; $sql ROLLBACK;" | Out-Null
+    } catch {
+        if ("$_" -match '3819|Check constraint|1062|Duplicate entry|1452|foreign key constraint fails') { $rejected = $true } else { throw }
+    }
+    if ($rejected -ne $mustBeRejected) { throw "CHECK: la prueba '$name' esperaba " + $(if ($mustBeRejected) { 'RECHAZO' } else { 'ACEPTACION' }) }
+    Write-Host ("   OK: " + $(if ($mustBeRejected) { 'rechazado ' } else { 'aceptado  ' }) + $name)
+}
+function New-Item6([string]$q, [string]$sub, [string]$unit, [string]$orig, [string]$disc, [string]$src, [string]$name, [string]$det) {
+    "INSERT INTO order_items (quantity, subtotal, unit_price, order_id, product_variant_id, external_id, original_unit_price, discount_amount, price_source, promotion_name_snapshot, promotion_detail_snapshot) SELECT $q, $sub, $unit, order_id, product_variant_id, UNHEX(REPLACE(UUID(),'-','')), $orig, $disc, $src, $name, $det FROM order_items ORDER BY id LIMIT 1;"
+}
+$firstOrder = "SET @o := (SELECT order_id FROM order_items ORDER BY id LIMIT 1);"
+Test-Check 'item historico (todo NULL): se puede actualizar otra columna' "UPDATE order_items SET quantity = quantity ORDER BY id LIMIT 1;" $false
+Test-Check '2x1 de 3 x 10000: lista 10000, descuento 10000, subtotal 20000 (unit_price 6666.67 no interviene)' (New-Item6 3 20000.00 6666.67 10000.00 10000.00 "'PROMOTION'" "'Fin de semana'" "'2x1'") $false
+Test-Check 'mayorista: 5 x 10000, descuento 7500, subtotal 42500' (New-Item6 5 42500.00 8500.00 10000.00 7500.00 "'WHOLESALE'" 'NULL' 'NULL') $false
+Test-Check 'subtotal 20000.01 (= unit_price x cantidad)' (New-Item6 3 20000.01 6666.67 10000.00 10000.00 "'PROMOTION'" "'Fin de semana'" "'2x1'") $true
+Test-Check 'desglose parcial (solo precio original)' (New-Item6 2 20000.00 10000.00 10000.00 NULL NULL NULL NULL) $true
+Test-Check 'origen NULL con el resto completo (el NULL no cuela)' (New-Item6 3 20000.00 6666.67 10000.00 10000.00 NULL NULL NULL) $true
+Test-Check 'descuento negativo' (New-Item6 1 10100.00 10100.00 10000.00 -100.00 "'RETAIL'" NULL NULL) $true
+Test-Check 'origen invalido (COUPON)' (New-Item6 1 10000.00 10000.00 10000.00 0.00 "'COUPON'" NULL NULL) $true
+Test-Check 'PROMOTION sin nombre' (New-Item6 3 20000.00 6666.67 10000.00 10000.00 "'PROMOTION'" NULL "'2x1'") $true
+Test-Check 'WHOLESALE con nombre de promocion' (New-Item6 5 42500.00 8500.00 10000.00 7500.00 "'WHOLESALE'" "'Fin de semana'" NULL) $true
+Test-Check 'orders: total + descuento = lista' "$firstOrder UPDATE orders SET items_original_total = total + 100.00, promotions_discount_total = 100.00 WHERE id = @o;" $false
+Test-Check 'orders: desglose que no cierra' "$firstOrder UPDATE orders SET items_original_total = total + 99.00, promotions_discount_total = 100.00 WHERE id = @o;" $true
+Test-Check 'orders: solo una de las dos columnas' "$firstOrder UPDATE orders SET promotions_discount_total = 0.00 WHERE id = @o;" $true
+
+Write-Host '   Control negativo: con etapa2 a etapa6 pero SIN etapa7, validate debe seguir fallando (faltan campaigns, promotions y promotion_variants)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa7.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Sin etapa7 validate paso: las entidades no estan exigiendo campaigns y promotions.' }
+Write-Host '   OK: validate falla sin etapa7'
+
+Write-Host '4f) Scripts V7 (campanas y promociones)'
+$permitEnumBefore7 = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$schema' AND TABLE_NAME='permit_entity' AND COLUMN_NAME='permit';" | Out-String
+# La base de desarrollo tiene una columna heredada role_permits.permits_id (NOT NULL, sin valor por defecto) que la linea base
+# no trae: se la agrega aca para ensayar la V7 en las mismas condiciones.
+Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; ALTER TABLE role_permits ADD COLUMN permits_id BIGINT NOT NULL;" | Out-Null
+$pre7 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql7Dir 'V7_00__prevalidacion.sql') $null | Out-String
+if ($pre7 -notmatch 'BLOQUEA el alta de permisos') { Write-Host $pre7; throw 'V7_00 no detecto la columna heredada role_permits.permits_id sin valor por defecto.' }
+if ($pre7 -match 'BLOQUEO') { Write-Host $pre7; throw 'V7_00 informa BLOQUEO sobre la linea base migrada.' }
+Write-Host '   OK: V7_00 sin bloqueos'
+$ordersBefore7 = Get-OrdersFingerprint
+Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql7Dir 'V7_01__campaigns_promotions.sql') $null | Out-Null
+$ordersAfter7 = Get-OrdersFingerprint
+if ($ordersBefore7 -ne $ordersAfter7) { Write-Host $ordersBefore7; Write-Host $ordersAfter7; throw 'V7_01 modifico datos de orders u order_items.' }
+Write-Host '   OK: V7_01 no modifico ninguna fila de orders ni de order_items'
+$post7 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql7Dir 'V7_99__postvalidacion.sql') $null | Out-String
+if ($post7 -match 'FALTANTE|ERROR') { Write-Host $post7; throw 'V7_99 informa objetos FALTANTES o datos incoherentes.' }
+Write-Host '   OK: V7_99 sin faltantes (tablas, columnas, CHECK, claves y ENUM de permisos)'
+# Idempotencia del paso del ENUM: reejecutar solo ese tramo no debe fallar ni duplicar valores.
+$enumRerun = (Get-Content (Join-Path $sql7Dir 'V7_01__campaigns_promotions.sql') -Raw)
+$enumRerun = $enumRerun.Substring($enumRerun.IndexOf('SET @permit_enum'))
+$enumRerunFile = Join-Path $env:TEMP 'V7_01_solo_enum.sql'
+Set-Content -Path $enumRerunFile -Value $enumRerun -Encoding utf8
+Invoke-Mysql $itPw 'corralon_it' $schema $enumRerunFile $null | Out-Null
+Write-Host '   OK: el paso del ENUM de permisos es reejecutable'
+
+# CHECK de las tablas nuevas y FK de order_items (cada prueba en una transaccion que no se confirma).
+function New-Campaign7([string]$extra) { "INSERT INTO campaigns (external_id, name, slug, start_at, end_at, active, created_at, updated_at$($extra.Split('|')[0])) VALUES (UNHEX(REPLACE(UUID(),'-','')), 'C', CONCAT('c-', UUID()), '2026-01-01 00:00:00', '2026-02-01 00:00:00', 0, NOW(), NOW()$($extra.Split('|')[1]));" }
+function New-Promo7([string]$type, [string]$value, [string]$buy, [string]$pay, [string]$start = "'2026-01-01 00:00:00'", [string]$end = "'2026-02-01 00:00:00'") {
+    "INSERT INTO promotions (external_id, name, type, discount_value, buy_qty, pay_qty, start_at, end_at, active, created_at, updated_at) VALUES (UNHEX(REPLACE(UUID(),'-','')), 'P', '$type', $value, $buy, $pay, $start, $end, 0, NOW(), NOW());"
+}
+Test-Check 'promocion PERCENT_OFF 15%' (New-Promo7 'PERCENT_OFF' 15 NULL NULL) $false
+Test-Check 'promocion AMOUNT_OFF 500' (New-Promo7 'AMOUNT_OFF' 500 NULL NULL) $false
+Test-Check 'promocion FIXED_PRICE sin valor general' (New-Promo7 'FIXED_PRICE' NULL NULL NULL) $false
+Test-Check 'promocion 2x1' (New-Promo7 'BUY_X_PAY_Y' NULL 2 1) $false
+Test-Check 'promocion 3x2' (New-Promo7 'BUY_X_PAY_Y' NULL 3 2) $false
+Test-Check 'PERCENT_OFF 101%' (New-Promo7 'PERCENT_OFF' 101 NULL NULL) $true
+Test-Check 'PERCENT_OFF 0%' (New-Promo7 'PERCENT_OFF' 0 NULL NULL) $true
+Test-Check 'PERCENT_OFF sin valor' (New-Promo7 'PERCENT_OFF' NULL NULL NULL) $true
+Test-Check 'AMOUNT_OFF negativo' (New-Promo7 'AMOUNT_OFF' -5 NULL NULL) $true
+Test-Check 'FIXED_PRICE con porcentaje' (New-Promo7 'FIXED_PRICE' 10 NULL NULL) $true
+Test-Check 'BUY_X_PAY_Y 2x2 (no regala nada)' (New-Promo7 'BUY_X_PAY_Y' NULL 2 2) $true
+Test-Check 'BUY_X_PAY_Y 3x0' (New-Promo7 'BUY_X_PAY_Y' NULL 3 0) $true
+Test-Check 'BUY_X_PAY_Y sin cantidades' (New-Promo7 'BUY_X_PAY_Y' NULL NULL NULL) $true
+Test-Check 'PERCENT_OFF con cantidades' (New-Promo7 'PERCENT_OFF' 10 2 1) $true
+Test-Check 'tipo desconocido' (New-Promo7 'COUPON' 10 NULL NULL) $true
+Test-Check 'promocion con fin igual al inicio' (New-Promo7 'PERCENT_OFF' 10 NULL NULL "'2026-01-01 00:00:00'" "'2026-01-01 00:00:00'") $true
+Test-Check 'campana valida' (New-Campaign7 '|') $false
+Test-Check 'campana con correo coherente' (New-Campaign7 ', last_email_sent_at, last_email_recipients|, NOW(), 3') $false
+Test-Check 'campana con fecha de correo sin cantidad' (New-Campaign7 ', last_email_sent_at|, NOW()') $true
+Test-Check 'campana con cantidad negativa' (New-Campaign7 ', last_email_sent_at, last_email_recipients|, NOW(), -1') $true
+Test-Check 'campana con fin anterior al inicio' "INSERT INTO campaigns (external_id, name, slug, start_at, end_at, active, created_at, updated_at) VALUES (UNHEX(REPLACE(UUID(),'-','')), 'C', 'x', '2026-02-01', '2026-01-01', 0, NOW(), NOW());" $true
+Test-Check 'variante con precio fijo 0' ("INSERT INTO campaigns (external_id, name, slug, start_at, end_at, active, created_at, updated_at) VALUES (UNHEX(REPLACE(UUID(),'-','')), 'C', 'x', '2026-01-01', '2026-02-01', 0, NOW(), NOW()); " + (New-Promo7 'FIXED_PRICE' NULL NULL NULL) + " INSERT INTO promotion_variants (promotion_id, product_variant_id, fixed_price) SELECT LAST_INSERT_ID(), id, 0 FROM product_variants LIMIT 1;") $true
+Test-Check 'variante repetida en la misma promocion' ((New-Promo7 'FIXED_PRICE' NULL NULL NULL) + " SET @p := LAST_INSERT_ID(); INSERT INTO promotion_variants (promotion_id, product_variant_id, fixed_price) SELECT @p, id, 100 FROM product_variants LIMIT 1; INSERT INTO promotion_variants (promotion_id, product_variant_id, fixed_price) SELECT @p, id, 100 FROM product_variants LIMIT 1;") $true
+function New-Scope7([string]$type, [string]$product, [string]$category, [string]$brand) {
+    (New-Promo7 'PERCENT_OFF' 10 NULL NULL) + " INSERT INTO promotion_scopes (promotion_id, scope_type, product_id, category_id, brand_id) SELECT LAST_INSERT_ID(), '$type', $product, $category, $brand FROM products LIMIT 1;"
+}
+Test-Check 'alcance PRODUCT con producto' (New-Scope7 'PRODUCT' 'id' NULL NULL) $false
+Test-Check 'alcance CATEGORY con categoria' (New-Scope7 'CATEGORY' NULL 'category_id' NULL) $false
+Test-Check 'alcance BRAND con marca' (New-Scope7 'BRAND' NULL NULL 'brand_id') $false
+Test-Check 'alcance PRODUCT sin producto' (New-Scope7 'PRODUCT' NULL NULL NULL) $true
+Test-Check 'alcance PRODUCT con categoria en vez de producto' (New-Scope7 'PRODUCT' NULL 'category_id' NULL) $true
+Test-Check 'alcance con dos destinos' (New-Scope7 'CATEGORY' 'id' 'category_id' NULL) $true
+Test-Check 'alcance de tipo desconocido' (New-Scope7 'VARIANT' 'id' NULL NULL) $true
+Test-Check 'alcance repetido en la misma promocion' ((New-Promo7 'PERCENT_OFF' 10 NULL NULL) + " SET @p := LAST_INSERT_ID(); INSERT INTO promotion_scopes (promotion_id, scope_type, category_id) SELECT @p, 'CATEGORY', category_id FROM products LIMIT 1; INSERT INTO promotion_scopes (promotion_id, scope_type, category_id) SELECT @p, 'CATEGORY', category_id FROM products LIMIT 1;") $true
+Test-Check 'alcance con categoria inexistente' ((New-Promo7 'PERCENT_OFF' 10 NULL NULL) + " INSERT INTO promotion_scopes (promotion_id, scope_type, category_id) VALUES (LAST_INSERT_ID(), 'CATEGORY', 999999999);") $true
+Test-Check 'order_items.promotion_id inexistente' "UPDATE order_items SET promotion_id = 999999999 ORDER BY id LIMIT 1;" $true
+# Los permisos nuevos se pueden insertar (ENUM ampliado) y un valor desconocido sigue rechazado.
+function Test-Insert([string]$name, [string]$sql, [bool]$mustFail) {
+    $failed = $false
+    try { Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; START TRANSACTION; $sql ROLLBACK;" | Out-Null } catch { $failed = $true }
+    if ($failed -ne $mustFail) { throw "ENUM: la prueba '$name' esperaba " + $(if ($mustFail) { 'RECHAZO' } else { 'ACEPTACION' }) }
+    Write-Host ("   OK: " + $(if ($mustFail) { 'rechazado ' } else { 'aceptado  ' }) + $name)
+}
+Test-Insert 'permiso PROMOTION_MANAGE_SCOPE' "INSERT INTO permit_entity (permit) VALUES ('PROMOTION_MANAGE_SCOPE');" $false
+Test-Insert 'permiso CAMPAIGN_SEND_EMAIL' "INSERT INTO permit_entity (permit) VALUES ('CAMPAIGN_SEND_EMAIL');" $false
+Test-Insert 'alta en role_permits solo con (role_id, permit_id), como hace la aplicacion (columna heredada con DEFAULT 0)' "INSERT INTO role_entity (role) VALUES ('ROLE_ADMIN'); INSERT INTO permit_entity (permit) VALUES ('CAMPAIGN_LIST'); INSERT INTO role_permits (role_id, permit_id) SELECT (SELECT id FROM role_entity LIMIT 1), id FROM permit_entity WHERE permit = 'CAMPAIGN_LIST';" $false
+Test-Insert 'permiso inexistente' "INSERT INTO permit_entity (permit) VALUES ('COUPON_CREATE');" $true
+# Borrar una promocion deja el item con promotion_id NULL y sin tocar importes (ON DELETE SET NULL).
+$setNull = Invoke-Mysql $itPw 'corralon_it' $schema $null ("USE $schema; START TRANSACTION; " + (New-Promo7 'PERCENT_OFF' 10 NULL NULL) + " SET @p := LAST_INSERT_ID(); UPDATE order_items SET promotion_id = @p, original_unit_price = unit_price, discount_amount = original_unit_price * quantity - subtotal, price_source = 'PROMOTION', promotion_name_snapshot = 'P', promotion_detail_snapshot = '2x1' ORDER BY id LIMIT 1; SET @i := (SELECT id FROM order_items WHERE promotion_id = @p); DELETE FROM promotions WHERE id = @p; SELECT (SELECT promotion_id IS NULL FROM order_items WHERE id = @i) AS promo_en_null, (SELECT price_source FROM order_items WHERE id = @i) AS origen; ROLLBACK;") | Out-String
+if ($setNull -notmatch '\|\s+1\s+\|\s+PROMOTION\s+\|') { Write-Host $setNull; throw 'Borrar una promocion no dejo promotion_id en NULL conservando el origen del item.' }
+Write-Host '   OK: borrar una promocion deja promotion_id en NULL y conserva el desglose del item'
+
+Write-Host '   Control negativo: con etapa2 a etapa7 pero SIN etapa8, validate debe seguir fallando (falta campaigns.send_email_on_publish)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa8.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Sin etapa8 validate paso: la entidad no exige send_email_on_publish.' }
+Write-Host '   OK: validate falla sin etapa8'
+
+Write-Host '4g) Scripts V8 (correo simple al publicar una campana)'
+$campaignInsert = "INSERT INTO campaigns (external_id, name, slug, start_at, end_at, active, created_at, updated_at{0}) VALUES (UNHEX(REPLACE(UUID(),'-','')), '{1}', '{2}', '2026-01-01 00:00:00', '2026-12-31 00:00:00', 0, NOW(), NOW(){3});"
+Invoke-Mysql $itPw 'corralon_it' $schema $null ("USE $schema; " + ($campaignInsert -f '', 'Campana A', 'campana-a', '')) | Out-Null
+Invoke-Mysql $itPw 'corralon_it' $schema $null ("USE $schema; " + ($campaignInsert -f ', last_email_sent_at, last_email_recipients', 'Campana B', 'campana-b', ", '2026-02-01 10:00:00', 7")) | Out-Null
+
+# V8_00 y V8_01 se detienen si hay un envio de correo registrado (datos que se perderian).
+$pre8Blocked = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_00__prevalidacion.sql') $null | Out-String
+if ($pre8Blocked -notmatch 'BLOQUEO: hay datos que se perderian') { Write-Host $pre8Blocked; throw 'V8_00 no detecto la campana con un envio registrado.' }
+$guardStopped = $false
+try { Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_01__campaign_email_on_publish.sql') $null | Out-Null } catch { $guardStopped = $true }
+if (-not $guardStopped) { throw 'V8_01 se aplico aunque habia un envio registrado: la guarda no funciona.' }
+$stillThere = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT COUNT(*) AS columnas FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$schema' AND TABLE_NAME='campaigns' AND COLUMN_NAME IN ('last_email_sent_at','last_email_recipients','send_email_on_publish');" | Out-String
+if ($stillThere -notmatch '\|\s+2\s+\|') { Write-Host $stillThere; throw 'La guarda de V8_01 dejo la tabla a medio modificar.' }
+Write-Host '   OK: V8_00 avisa BLOQUEO y V8_01 se detiene sin tocar nada si hay un envio registrado'
+Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; DELETE FROM campaigns WHERE slug = 'campana-b';" | Out-Null
+
+$pre8 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_00__prevalidacion.sql') $null | Out-String
+if ($pre8 -match 'BLOQUEO') { Write-Host $pre8; throw 'V8_00 informa BLOQUEO sobre la base migrada hasta V7 (sin envios registrados).' }
+Write-Host '   OK: V8_00 sin bloqueos'
+function Get-V8Fingerprint {
+    $text = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_00__prevalidacion.sql') $null | Out-String
+    $i = $text.IndexOf('2. conteo exacto')
+    return ($text.Substring($i) -split "`r?`n" | Where-Object { $_.Trim() }) -join "`n"
+}
+$fingerprintBefore8 = Get-V8Fingerprint
+Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_01__campaign_email_on_publish.sql') $null | Out-Null
+if ((Get-V8Fingerprint) -ne $fingerprintBefore8) { throw 'V8_01 modifico datos o estructura fuera de lo previsto (huellas distintas).' }
+Write-Host '   OK: V8_01 no modifico ninguna fila ni nada fuera de campaigns (huellas identicas)'
+$post8 = Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_99__postvalidacion.sql') $null | Out-String
+if ($post8 -match 'FALTANTE|ERROR') { Write-Host $post8; throw 'V8_99 informa objetos FALTANTES o datos incoherentes.' }
+Write-Host '   OK: V8_99 sin faltantes'
+$kept = Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; SELECT name, send_email_on_publish + 0 AS casilla FROM campaigns WHERE slug = 'campana-a';" | Out-String
+if ($kept -notmatch 'Campana A\s+\|\s+0') { Write-Host $kept; throw 'La campana existente no conservo sus datos o quedo con la casilla marcada.' }
+Write-Host '   OK: la campana existente se conservo y quedo con la casilla desmarcada'
+Test-Insert 'campana nueva con la casilla marcada' ($campaignInsert -f ', send_email_on_publish', 'Campana C', 'campana-c', ', 1') $false
+Test-Insert 'campana nueva sin indicar la casilla (queda desmarcada por defecto)' ($campaignInsert -f '', 'Campana D', 'campana-d', '') $false
+$defaultFlag = Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; START TRANSACTION; $($campaignInsert -f '', 'Campana E', 'campana-e', '') SELECT send_email_on_publish + 0 AS casilla FROM campaigns WHERE slug = 'campana-e'; ROLLBACK;" | Out-String
+if ($defaultFlag -notmatch '\|\s+0\s+\|') { Write-Host $defaultFlag; throw 'La casilla no queda desmarcada por defecto.' }
+Write-Host '   OK: la casilla queda desmarcada por defecto'
+
 Write-Host '5) ddl-auto=validate con las entidades actuales'
 $script:lastLog = Join-Path $env:TEMP 'verify-schema-migrated.log'
 if ((Invoke-SchemaTest) -ne 0) { throw "validate FALLA con el esquema migrado. Ver $script:lastLog" }
 Write-Host '   OK: las entidades actuales son compatibles con el esquema migrado'
 
 if (-not $SkipRollback) {
-    Write-Host '6) Rollback V5_90, V4_90, V3_90 y V2_90, y reaplicacion'
+    Write-Host '6) Rollback V8_90, V7_90, V6_90, V5_90, V4_90, V3_90 y V2_90, y reaplicacion'
+    # El paso 5 arranca la aplicacion (el inicializador de seguridad carga roles y permisos): se compara contra el estado
+    # justo antes de revertir, y el efecto de V8_01 ya se comparo en el paso 4g.
+    $fingerprintBeforeRollback8 = Get-V8Fingerprint
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_90__rollback.sql') $null | Out-Null
+    if ((Get-V8Fingerprint) -ne $fingerprintBeforeRollback8) { throw 'Tras V8_90 los datos o la estructura no coinciden con los previos al rollback.' }
+    $restored = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT COUNT(*) AS columnas FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$schema' AND TABLE_NAME='campaigns' AND COLUMN_NAME IN ('last_email_sent_at','last_email_recipients') ; SELECT COUNT(*) AS casilla FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$schema' AND TABLE_NAME='campaigns' AND COLUMN_NAME = 'send_email_on_publish';" | Out-String
+    if ($restored -notmatch '\|\s+2\s+\|[\s\S]*\|\s+0\s+\|') { Write-Host $restored; throw 'V8_90 no restauro las columnas del correo manual y quito la casilla.' }
+    Write-Host '   OK: V8_90 devolvio campaigns a su estado previo (huellas identicas, la campana existente intacta)'
+    # Se cargan los permisos nuevos y una campana con promocion para comprobar que el rollback los elimina.
+    Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; INSERT IGNORE INTO role_entity (id, role) VALUES (1, 'ROLE_ADMIN'); INSERT IGNORE INTO permit_entity (permit) VALUES ('CAMPAIGN_CREATE'), ('PROMOTION_MANAGE_SCOPE'); INSERT IGNORE INTO role_permits (permit_id, role_id) SELECT p.id, r.id FROM permit_entity p, (SELECT id FROM role_entity LIMIT 1) r WHERE p.permit IN ('CAMPAIGN_CREATE','PROMOTION_MANAGE_SCOPE');" | Out-Null
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql7Dir 'V7_90__rollback.sql') $null | Out-Null
+    $ordersAfterRollback7 = Get-OrdersFingerprint
+    if ($ordersBefore7 -ne $ordersAfterRollback7) { throw 'Tras V7_90 los datos de orders u order_items no coinciden con los previos a V7_01.' }
+    $permitEnumAfter7 = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$schema' AND TABLE_NAME='permit_entity' AND COLUMN_NAME='permit';" | Out-String
+    if ($permitEnumAfter7 -ne $permitEnumBefore7) { Write-Host $permitEnumBefore7; Write-Host $permitEnumAfter7; throw 'Tras V7_90 el ENUM de permisos no volvio a su definicion previa.' }
+    $leftover7 = Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; SELECT (SELECT COUNT(*) FROM permit_entity WHERE permit LIKE 'CAMPAIGN%' OR permit LIKE 'PROMOTION%') AS permisos, (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='$schema' AND TABLE_NAME IN ('campaigns','promotions','promotion_variants','promotion_scopes')) AS tablas;" | Out-String
+    if ($leftover7 -notmatch '\|\s+0\s+\|\s+0\s+\|') { Write-Host $leftover7; throw 'V7_90 dejo permisos o tablas de la V7.' }
+    Write-Host '   OK: V7_90 quito tablas, FK, permisos y valores del ENUM sin tocar los pedidos'
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql6Dir 'V6_90__rollback.sql') $null | Out-Null
+    $ordersAfterRollback6 = Get-OrdersFingerprint
+    if ($ordersBefore6 -ne $ordersAfterRollback6) { throw 'Tras V6_90 los datos de orders u order_items no coinciden con los previos a V6_01.' }
+    Write-Host '   OK: V6_90 quito las columnas y los CHECK sin tocar los datos previos'
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql5Dir 'V5_90__rollback.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql4Dir 'V4_90__rollback.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir 'V3_90__rollback.sql') $null | Out-Null
@@ -179,6 +406,9 @@ if (-not $SkipRollback) {
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql3Dir $stage3) $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql4Dir 'V4_01__birth_date.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql5Dir 'V5_01__cart_transfers.sql') $null | Out-Null
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql6Dir 'V6_01__order_price_history.sql') $null | Out-Null
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql7Dir 'V7_01__campaigns_promotions.sql') $null | Out-Null
+    Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_01__campaign_email_on_publish.sql') $null | Out-Null
     $script:lastLog = Join-Path $env:TEMP 'verify-schema-reapplied.log'
     if ((Invoke-SchemaTest) -ne 0) { throw "validate falla tras reaplicar. Ver $script:lastLog" }
     Write-Host '   OK: reaplicados, validate pasa'

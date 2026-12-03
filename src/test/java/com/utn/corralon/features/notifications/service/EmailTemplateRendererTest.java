@@ -396,4 +396,116 @@ class EmailTemplateRendererTest {
 
         assertThat(email.html()).doesNotContain("<img src=x").contains("&lt;img");
     }
+
+    // ------------------------------------------------------------- desglose de precios (V6 / etapa 2)
+
+    /** 3 unidades de $10.000 con 2x1: paga $20.000. unit_price es el efectivo (6.666,67) y NO debe mostrarse. */
+    private static OrderResponseDTO orderWithTwoForOne() {
+        OrderResponseDTO order = order(DeliveryType.PICKUP, OrderStatus.PAID);
+        OrderItemResponseDTO item = order.getItems().get(0);
+        item.setProductName("Malbec Reserva");
+        item.setQuantity(3);
+        item.setUnitPrice(new BigDecimal("6666.67"));
+        item.setSubtotal(new BigDecimal("20000.00"));
+        item.setOriginalUnitPrice(new BigDecimal("10000.00"));
+        item.setOriginalTotal(new BigDecimal("30000.00"));
+        item.setDiscountAmount(new BigDecimal("10000.00"));
+        item.setPriceSource(com.utn.corralon.features.pricing.engine.PriceSource.PROMOTION);
+        item.setPromotionName("Fin de semana");
+        item.setPromotionDetail("2x1");
+        order.setItemsOriginalTotal(new BigDecimal("30000.00"));
+        order.setPromotionsDiscountTotal(new BigDecimal("10000.00"));
+        order.setTotal(new BigDecimal("20000.00"));
+        return order;
+    }
+
+    @Test
+    void purchaseConfirmed_showsListPriceDiscountWithItsPromotionAndTheFinalSubtotal() {
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", orderWithTwoForOne(), PAID_AT);
+
+        assertCleanRender(email);
+
+        for (String body : new String[] {email.text(), email.html()}) {
+            assertThat(body)
+                    .contains("Precio de lista")
+                    .contains("$ 10.000,00")
+                    .contains("Promo «Fin de semana» (2x1)")
+                    .contains("−$ 10.000,00")
+                    .contains("Subtotal sin descuentos")
+                    .contains("$ 30.000,00")
+                    .contains("Descuentos")
+                    .contains("$ 20.000,00");
+            // El unitario efectivo es referencial: nunca se muestra ni se usa para armar importes.
+            assertThat(body).doesNotContain("6.666,67").doesNotContain("Precio unitario");
+        }
+
+        assertThat(email.text())
+                .contains("Cantidad: 3 - Precio de lista: $ 10.000,00 - Subtotal: $ 20.000,00")
+                .contains("Promo «Fin de semana» (2x1): −$ 10.000,00")
+                .contains("Subtotal sin descuentos: $ 30.000,00")
+                .contains("Descuentos: −$ 10.000,00")
+                .contains("Total: $ 20.000,00");
+    }
+
+    @Test
+    void purchaseConfirmed_wholesaleDiscountIsLabelledAsWholesalePrice() {
+        OrderResponseDTO order = orderWithTwoForOne();
+        OrderItemResponseDTO item = order.getItems().get(0);
+        item.setQuantity(5);
+        item.setUnitPrice(new BigDecimal("8500.00"));
+        item.setSubtotal(new BigDecimal("42500.00"));
+        item.setOriginalTotal(new BigDecimal("50000.00"));
+        item.setDiscountAmount(new BigDecimal("7500.00"));
+        item.setPriceSource(com.utn.corralon.features.pricing.engine.PriceSource.WHOLESALE);
+        item.setPromotionName(null);
+        item.setPromotionDetail(null);
+        order.setItemsOriginalTotal(new BigDecimal("50000.00"));
+        order.setPromotionsDiscountTotal(new BigDecimal("7500.00"));
+        order.setTotal(new BigDecimal("42500.00"));
+
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", order, PAID_AT);
+
+        assertThat(email.text()).contains("Precio mayorista: −$ 7.500,00").contains("Total: $ 42.500,00");
+        assertThat(email.html()).contains("Precio mayorista").contains("−$ 7.500,00");
+    }
+
+    @Test
+    void purchaseConfirmed_withBreakdownButNoDiscount_hasNoDiscountLines() {
+        OrderResponseDTO order = order(DeliveryType.PICKUP, OrderStatus.PAID);
+        OrderItemResponseDTO item = order.getItems().get(0);
+        item.setOriginalUnitPrice(new BigDecimal("1450.25"));
+        item.setOriginalTotal(new BigDecimal("2900.50"));
+        item.setDiscountAmount(BigDecimal.ZERO);
+        item.setPriceSource(com.utn.corralon.features.pricing.engine.PriceSource.RETAIL);
+        order.setItemsOriginalTotal(new BigDecimal("2900.50"));
+        order.setPromotionsDiscountTotal(BigDecimal.ZERO);
+        order.setTotal(new BigDecimal("2900.50"));
+
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", order, PAID_AT);
+
+        assertThat(email.text()).contains("Subtotal sin descuentos: $ 2.900,50").contains("Total: $ 2.900,50")
+                .doesNotContain("Descuentos:").doesNotContain("Promo");
+        assertThat(email.html()).doesNotContain("Descuentos");
+    }
+
+    @Test
+    void historicalOrder_withoutBreakdown_isRenderedExactlyAsBefore() {
+        RenderedEmail email = renderer.purchaseConfirmed("Ana", order(DeliveryType.PICKUP, OrderStatus.PAID), PAID_AT);
+
+        assertThat(email.text()).contains("Precio unitario: $ 1.450,25").contains("Subtotal: $ 2.900,50")
+                .contains("Total: $ 4.350,50")
+                .doesNotContain("Precio de lista").doesNotContain("sin descuentos").doesNotContain("Descuentos");
+        assertThat(email.html()).contains("Precio unit.").doesNotContain("Precio de lista");
+    }
+
+    @Test
+    void orderReceived_alsoShowsTheDiscountAndTheTotals() {
+        RenderedEmail email = renderer.orderReceived("Ana", orderWithTwoForOne());
+
+        assertCleanRender(email);
+        assertThat(email.text()).contains("Promo «Fin de semana» (2x1): −$ 10.000,00")
+                .contains("Subtotal sin descuentos: $ 30.000,00").contains("Total: $ 20.000,00");
+        assertThat(email.html()).contains("Promo «Fin de semana» (2x1)").contains("Subtotal sin descuentos");
+    }
+
 }

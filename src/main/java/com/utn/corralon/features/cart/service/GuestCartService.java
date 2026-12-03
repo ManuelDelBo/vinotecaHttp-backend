@@ -21,6 +21,7 @@ import com.utn.corralon.features.cart_item.dto.CartItemRequestDTO;
 import com.utn.corralon.features.cart_item.dto.CartItemResponseDTO;
 import com.utn.corralon.features.cart_item.entity.CartItemEntity;
 import com.utn.corralon.features.order.util.CheckoutCanonicalPayload;
+import com.utn.corralon.features.pricing.engine.PriceQuote;
 import com.utn.corralon.features.pricing.service.PricingService;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import com.utn.corralon.features.productVariant.repository.ProductVariantRepository;
@@ -91,8 +92,9 @@ public class GuestCartService {
     public GuestCartPreviewResponseDTO preview(GuestCartPreviewRequestDTO request) {
         List<CartItemRequestDTO> items = validatedItems(request == null ? null : request.getItems(), true);
 
-        List<CartItemResponseDTO> lines = new ArrayList<>();
         List<UUID> unknown = new ArrayList<>();
+        List<CartItemRequestDTO> known = new ArrayList<>();
+        List<ProductVariantEntity> variants = new ArrayList<>();
 
         for (CartItemRequestDTO item : items) {
             Optional<ProductVariantEntity> found =
@@ -103,33 +105,43 @@ public class GuestCartService {
                 continue;
             }
 
-            ProductVariantEntity variant = found.get();
-            int quantity = item.getQuantity();
+            known.add(item);
+            variants.add(found.get());
+        }
+
+        // Misma cotizacion por lote que el carrito de la cuenta y el checkout (promociones leidas una sola vez).
+        List<PriceQuote> quotes = pricingService.quoteAll(java.util.stream.IntStream.range(0, known.size())
+                .mapToObj(index -> new PricingService.QuoteRequest(variants.get(index), known.get(index).getQuantity()))
+                .toList());
+
+        List<CartItemResponseDTO> lines = new ArrayList<>();
+
+        for (int index = 0; index < known.size(); index++) {
+            ProductVariantEntity variant = variants.get(index);
+            int quantity = known.get(index).getQuantity();
             CartItemAvailability availability = CartAvailabilityRules.availabilityOf(variant, quantity);
 
-            lines.add(CartItemResponseDTO.builder()
+            CartItemResponseDTO line = CartItemResponseDTO.builder()
                     .productVariantExternalId(variant.getExternalId())
                     .productName(variant.getProduct() != null ? variant.getProduct().getName() : null)
                     .variantAttribute(variant.getAttribute())
-                    .unitPrice(pricingService.calculateUnitPrice(variant, quantity))
                     .quantity(quantity)
                     .availability(availability)
                     .available(availability == CartItemAvailability.AVAILABLE)
                     .availableStock(CartAvailabilityRules.purchasableStock(variant))
-                    .build());
-        }
+                    .build();
 
-        BigDecimal total = lines.stream()
-                .filter(line -> Boolean.TRUE.equals(line.getAvailable()))
-                .map(line -> line.getUnitPrice().multiply(BigDecimal.valueOf(line.getQuantity())))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+            CartPricing.applyQuote(line, quotes.get(index));
+            lines.add(line);
+        }
 
         CartResponseDTO cart = CartResponseDTO.builder()
                 .cartItems(lines)
-                .totalAmount(total)
                 .purchasable(!lines.isEmpty() && unknown.isEmpty()
                         && lines.stream().allMatch(line -> Boolean.TRUE.equals(line.getAvailable())))
                 .build();
+
+        CartPricing.applyTotals(cart, lines);
 
         return GuestCartPreviewResponseDTO.builder().cart(cart).unknownVariantIds(unknown).build();
     }

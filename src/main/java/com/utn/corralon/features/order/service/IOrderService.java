@@ -24,6 +24,19 @@ public interface IOrderService {
             String checkoutRequestHash
     );
 
+    /**
+     * Crea el pedido con las cotizaciones YA calculadas (una por linea del carrito, en el mismo orden): el checkout
+     * las compara con expectedTotal y esas mismas se guardan, sin volver a calcular precios.
+     */
+    OrderResponseDTO createFromCart(
+            CartEntity cart,
+            UUID addressId,
+            DeliveryType deliveryType,
+            String idempotencyKey,
+            String checkoutRequestHash,
+            List<com.utn.corralon.features.pricing.engine.PriceQuote> quotes
+    );
+
     List<OrderAdminResponseDTO> getAll();
 
     OrderResponseDTO getByExternalId(UUID externalId, String username);

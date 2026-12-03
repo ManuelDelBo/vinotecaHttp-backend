@@ -24,6 +24,9 @@ public class OrderResponseDTO {
     private UUID addressExternalId;
 
     private BigDecimal total;
+    // Desglose (pedidos posteriores a la V6): suma de precio de lista x cantidad y descuentos. En historicos: null.
+    private BigDecimal itemsOriginalTotal;
+    private BigDecimal promotionsDiscountTotal;
 
     private LocalDateTime createdAt;
 

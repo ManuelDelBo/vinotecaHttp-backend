@@ -145,13 +145,17 @@ public class CartController {
             @RequestParam DeliveryType deliveryType,
             @Parameter(description = "ID de la direccion de entrega (opcional para retiro en tienda)")
             @RequestParam(required = false) UUID addressId,
+            @Parameter(description = "Total que el cliente estaba viendo (opcional). Si no coincide con el total "
+                    + "vigente no se crea el pedido y se responde 409 CHECKOUT_PRICE_CHANGED")
+            @RequestParam(required = false) java.math.BigDecimal expectedTotal,
             Authentication authentication) {
 
         CheckoutResultDTO result = cartService.checkout(
                 authentication.getName(),
                 addressId,
                 deliveryType,
-                idempotencyKey
+                idempotencyKey,
+                expectedTotal
         );
 
         HttpStatus status = result.isReplay() ? HttpStatus.OK : HttpStatus.CREATED;

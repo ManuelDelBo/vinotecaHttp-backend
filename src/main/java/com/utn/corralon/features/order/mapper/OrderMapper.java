@@ -61,6 +61,8 @@ public class OrderMapper {
         dto.setUserExternalId(orderEntity.getUser().getExternalId());
         dto.setAddressExternalId(resolveAddressExternalId(orderEntity));
         dto.setTotal(orderEntity.getTotal());
+        dto.setItemsOriginalTotal(orderEntity.getItemsOriginalTotal());
+        dto.setPromotionsDiscountTotal(orderEntity.getPromotionsDiscountTotal());
         dto.setCreatedAt(orderEntity.getCreatedAt());
         dto.setExpiresAt(orderEntity.getExpiresAt());
         dto.setStatus(orderEntity.getStatus());
@@ -87,6 +89,8 @@ public class OrderMapper {
         dto.setCustomerName(order.getUser().getName() + " " + order.getUser().getLastName());
         dto.setAddressExternalId(resolveAddressExternalId(order));
         dto.setTotal(order.getTotal());
+        dto.setItemsOriginalTotal(order.getItemsOriginalTotal());
+        dto.setPromotionsDiscountTotal(order.getPromotionsDiscountTotal());
         dto.setStatus(order.getStatus());
         dto.setCreatedAt(order.getCreatedAt());
         dto.setExpiresAt(order.getExpiresAt());

@@ -63,6 +63,19 @@ public class GlobalExceptionHandler {
                 .body(body);
     }
 
+    // El total del carrito cambio desde que el cliente lo vio (por ejemplo, vencio una promocion): no se creo pedido.
+    @ExceptionHandler(CheckoutPriceChangedException.class)
+    public ResponseEntity<Map<String, Object>> handleCheckoutPriceChanged(CheckoutPriceChangedException ex) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("code", CheckoutPriceChangedException.CODE);
+        body.put("message", ex.getMessage());
+        body.put("expectedTotal", ex.getExpectedTotal());
+        body.put("currentTotal", ex.getCurrentTotal());
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(body);
+    }
+
     @ExceptionHandler(BadRequestException.class)
     public ResponseEntity<String> handleBadRequest(BadRequestException ex) {
         return ResponseEntity

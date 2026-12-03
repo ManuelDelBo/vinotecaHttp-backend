@@ -20,6 +20,9 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariantEn
     // JPQL con @Lock: bloquea la fila pero no actualiza una variante que ya
     // estaba cargada en la transaccion, y el stock en memoria queda viejo.
 
+    /** Variantes ACTIVAS de un producto (para sumarlas de una vez a una promocion). */
+    java.util.List<ProductVariantEntity> findByProductIdAndActiveTrueOrderByIdAsc(Long productId);
+
     boolean existsByProductAndAttribute(ProductEntity product, String attribute);
 
     Optional<ProductVariantEntity>findByProductAndAttribute(ProductEntity product, String attribute);

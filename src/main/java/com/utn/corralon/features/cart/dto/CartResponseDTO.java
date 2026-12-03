@@ -21,6 +21,9 @@ public class CartResponseDTO {
    private LocalDateTime lastUpdated;
    // Suma solo los items disponibles.
    private BigDecimal totalAmount;
+   // Suma de precio de lista x cantidad y de descuentos de los items disponibles: total + descuentos = lista.
+   private BigDecimal itemsOriginalTotal;
+   private BigDecimal promotionsDiscountTotal;
    private List<CartItemResponseDTO> cartItems;
 
    // true si el carrito tiene items y todos estan disponibles: es la

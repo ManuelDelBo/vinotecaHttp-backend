@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{_layout :: shell(${subject}, ${preheader}, ~{::#content})}">
+<body>
+<div id="content">
+<h1 class="h1 txt" style="margin:0 0 16px 0;font-family:Georgia, 'Times New Roman', serif;font-size:28px;font-weight:500;letter-spacing:-0.8px;line-height:1.2;color:#282127;"><span th:text="${campaignName}">Campaña</span></h1>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;">Hola <span th:text="${name}">Ana</span>, tenemos novedades para vos.</p>
+<p class="txt" style="margin:0 0 14px 0;color:#282127;" th:if="${!#strings.isEmpty(description)}" th:text="${description}">Descripción breve</p>
+<div th:replace="~{_layout :: button(${campaignUrl}, 'Ver la campaña')}"></div>
+<p class="muted" style="margin:0 0 12px 0;font-size:13px;color:#71666c;">Recibís este aviso porque tenés una cuenta verificada en la tienda.</p>
+</div>
+</body>
+</html>

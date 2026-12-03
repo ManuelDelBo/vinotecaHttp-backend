@@ -9,6 +9,8 @@ import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.address.entity.AddressEntity;
 import com.utn.corralon.features.address.repository.AddressRepository;
 import com.utn.corralon.features.cart.entity.CartEntity;
+import com.utn.corralon.features.cart_item.entity.CartItemEntity;
+import com.utn.corralon.features.pricing.engine.PriceQuote;
 import com.utn.corralon.features.cart.repository.CartRepository;
 import com.utn.corralon.features.notifications.service.IEmailService;
 import com.utn.corralon.features.order.dto.OrderAdminResponseDTO;
@@ -33,6 +35,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -67,6 +70,23 @@ public class OrderService implements IOrderService {
             DeliveryType deliveryType,
             String idempotencyKey,
             String checkoutRequestHash) {
+        // Sin cotizaciones previas (llamadas que no pasan por el checkout): se cotiza ahora con el mismo motor.
+        List<PriceQuote> quotes = pricingService.quoteAll(cart.getCartItems().stream()
+                .map(item -> new PricingService.QuoteRequest(item.getProductVariant(), item.getQuantity()))
+                .toList());
+
+        return createFromCart(cart, addressId, deliveryType, idempotencyKey, checkoutRequestHash, quotes);
+    }
+
+    @Override
+    @Transactional
+    public OrderResponseDTO createFromCart(
+            CartEntity cart,
+            UUID addressId,
+            DeliveryType deliveryType,
+            String idempotencyKey,
+            String checkoutRequestHash,
+            List<PriceQuote> quotes) {
 
         // =========================
         // 1. VALIDACIONES DE DOMINIO
@@ -132,31 +152,54 @@ public class OrderService implements IOrderService {
         // 4. CREAR ITEMS
         // =========================
 
-        List<OrderItemEntity> items =
-                cart.getCartItems()
-                        .stream()
-                        .map(cartItem -> {
+        // El precio de cada linea sale de la cotizacion recibida (la MISMA que se comparo con expectedTotal): aca no se
+        // vuelve a calcular nada. subtotal es el importe final y autoritativo; unit_price es el unitario efectivo.
+        List<CartItemEntity> cartItems = cart.getCartItems();
 
-                            ProductVariantEntity variant = cartItem.getProductVariant();
+        if (quotes == null || quotes.size() != cartItems.size()) {
+            throw new IllegalStateException("Hace falta una cotizacion por cada linea del carrito.");
+        }
 
-                            if (!Boolean.TRUE.equals(variant.getActive())) {
-                                throw new BusinessRuleException("Product variant is inactive");
-                            }
+        List<OrderItemEntity> items = new ArrayList<>();
+        BigDecimal itemsOriginalTotal = BigDecimal.ZERO;
+        BigDecimal promotionsDiscountTotal = BigDecimal.ZERO;
 
-                            BigDecimal unitPrice =
-                                    pricingService.calculateUnitPrice(variant, cartItem.getQuantity());
+        for (int index = 0; index < cartItems.size(); index++) {
+            CartItemEntity cartItem = cartItems.get(index);
+            PriceQuote quote = quotes.get(index);
 
-                            BigDecimal subtotal =
-                                    unitPrice.multiply(BigDecimal.valueOf(cartItem.getQuantity()));
+            ProductVariantEntity variant = cartItem.getProductVariant();
 
-                            OrderItemEntity orderItem = orderItemMapper.toEntity(order, variant, cartItem.getQuantity(), unitPrice, subtotal);
-                            if (variant.getProduct() != null) {
-                                orderItem.setProductNameSnapshot(variant.getProduct().getName());
-                            }
-                            orderItem.setVariantAttributeSnapshot(variant.getAttribute());
-                            return orderItem;
-                        })
-                        .toList();
+            if (!Boolean.TRUE.equals(variant.getActive())) {
+                throw new BusinessRuleException("Product variant is inactive");
+            }
+
+            OrderItemEntity orderItem = orderItemMapper.toEntity(
+                    order, variant, cartItem.getQuantity(), quote.effectiveUnitPrice(), quote.finalTotal());
+
+            if (variant.getProduct() != null) {
+                orderItem.setProductNameSnapshot(variant.getProduct().getName());
+            }
+            orderItem.setVariantAttributeSnapshot(variant.getAttribute());
+
+            // Desglose congelado: precio de lista, descuento, origen y promocion (nombre y detalle como texto).
+            orderItem.setOriginalUnitPrice(quote.originalUnitPrice());
+            orderItem.setDiscountAmount(quote.discountAmount());
+            orderItem.setPriceSource(quote.source());
+
+            if (quote.promotion() != null) {
+                orderItem.setPromotionId(quote.promotion().id());
+                orderItem.setPromotionNameSnapshot(quote.promotion().name());
+                orderItem.setPromotionDetailSnapshot(quote.promotion().detail());
+            }
+
+            // promotion_id solo con origen PROMOTION y los importes cierran (la base no puede exigir lo primero).
+            orderItem.assertPriceBreakdownIsConsistent();
+
+            items.add(orderItem);
+            itemsOriginalTotal = itemsOriginalTotal.add(quote.originalTotal());
+            promotionsDiscountTotal = promotionsDiscountTotal.add(quote.discountAmount());
+        }
 
         // =========================
         // 5. TOTAL
@@ -167,6 +210,8 @@ public class OrderService implements IOrderService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         order.setItems(items);
+        order.setItemsOriginalTotal(itemsOriginalTotal);
+        order.setPromotionsDiscountTotal(promotionsDiscountTotal);
         order.setTotal(total);
 
         // (NO seteamos status acá porque ya lo maneja el mapper)

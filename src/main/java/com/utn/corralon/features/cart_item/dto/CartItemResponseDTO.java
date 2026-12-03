@@ -5,6 +5,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import com.utn.corralon.features.pricing.engine.PriceSource;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -19,7 +21,18 @@ public class CartItemResponseDTO {
 
     private String productName; // <-- Nuevo
     private String variantAttribute; // <-- Nuevo
+    // Precio unitario EFECTIVO (importe final de la linea / cantidad). Solo referencial: para mostrar importes usar
+    // lineTotal, originalTotal y discountAmount (con 2x1 el unitario por la cantidad puede diferir un centavo).
     private BigDecimal unitPrice; // <-- Nuevo
+
+    // Desglose de la linea (mismo calculo que usa el checkout): lista x cantidad - descuento = lineTotal.
+    private BigDecimal originalUnitPrice;
+    private BigDecimal originalTotal;
+    private BigDecimal discountAmount;
+    private BigDecimal lineTotal;
+    private PriceSource priceSource;
+    private String promotionName;
+    private String promotionDetail;
 
     private Integer quantity;
     private LocalDateTime createdAt;

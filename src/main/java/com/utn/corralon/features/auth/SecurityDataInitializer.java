@@ -160,6 +160,21 @@ public class SecurityDataInitializer {
                             Permits.OFFER_ACTIVATE,
                             Permits.OFFER_DEACTIVATE,
 
+                            // Campanas y promociones (el envio masivo de correo queda solo para ADMIN)
+                            Permits.CAMPAIGN_CREATE,
+                            Permits.CAMPAIGN_READ,
+                            Permits.CAMPAIGN_LIST,
+                            Permits.CAMPAIGN_UPDATE,
+                            Permits.CAMPAIGN_ACTIVATE,
+                            Permits.CAMPAIGN_DEACTIVATE,
+                            Permits.PROMOTION_CREATE,
+                            Permits.PROMOTION_READ,
+                            Permits.PROMOTION_LIST,
+                            Permits.PROMOTION_UPDATE,
+                            Permits.PROMOTION_ACTIVATE,
+                            Permits.PROMOTION_DEACTIVATE,
+                            Permits.PROMOTION_MANAGE_SCOPE,
+
                             Permits.ORDER_READ_ALL,
                             Permits.ORDER_CANCEL_ANY,
                             Permits.ORDER_MANAGE_STATUS

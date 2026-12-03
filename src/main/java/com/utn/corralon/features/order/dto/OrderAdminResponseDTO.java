@@ -20,6 +20,8 @@ public class OrderAdminResponseDTO {
     private String customerName;
     private UUID addressExternalId;
     private BigDecimal total;
+    private BigDecimal itemsOriginalTotal;
+    private BigDecimal promotionsDiscountTotal;
     private OrderStatus status;
     private LocalDateTime createdAt;
     private DeliveryType deliveryType;
