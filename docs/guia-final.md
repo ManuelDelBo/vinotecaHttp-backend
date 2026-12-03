@@ -35,7 +35,7 @@ Docker **no es necesario**: ni para ejecutar ni para probar. (El `compose.yaml` 
 ```powershell
 git clone <repositorio-backend> corralon-api-utn
 cd corralon-api-utn
-copy .env.example .env      # completar valores, ver sección 3
+copy .env.example .env      # completar valores (incluidas las CLOUDINARY_*), ver sección 3
 ```
 
 **Frontend**
@@ -59,7 +59,8 @@ npm install
 | `SPRING_PROFILES_ACTIVE` | Perfil. `prod` desactiva Swagger/OpenAPI | vacío = desarrollo |
 | `APP_CORS_ALLOWED_ORIGINS` | Orígenes del frontend, separados por coma | `http://localhost:4200` |
 | `APP_FRONTEND_URL` | URL base del frontend (botones de los correos) | `http://localhost:4200` |
-| `APP_UPLOAD_DIR` | Carpeta de imágenes subidas | `uploads` |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Almacenamiento de imágenes (ver `docs/imagenes-cloudinary.md`) | **requeridas** |
+| `CLOUDINARY_FOLDER` | Carpeta raíz en Cloudinary | `vinoteca` |
 | `APP_BASE_URL` | URL pública de la API | `http://localhost:8080` |
 | `ORDER_EXPIRATION_ENABLED` | Activa el proceso que vence pedidos | `true` |
 | `FORWARD_HEADERS_STRATEGY` | `framework` solo detrás de un proxy de confianza | `none` |
@@ -95,6 +96,10 @@ V2_00 (solo lectura) → backup verificado → V2_01..V2_05 → V2_06A..D (opcio
 ```
 
 Estado de la verificación (2026-11-17): los scripts se probaron **solo en una base descartable** — línea base reconstruida de las entidades previas a la etapa 2, con datos de ejemplo — y con ellos `ddl-auto=validate` pasa con las entidades actuales; sin ellos, falla. También se probó el rollback `V2_90`. **Ningún script se ejecutó nunca en la base de desarrollo**, y hacerlo requiere autorización explícita y un backup previo.
+
+**Etapa 9 (imágenes en Cloudinary):** `db/manual/etapa9` (`V9_00`, `V9_01`, `V9_02` y sus postvalidaciones) agrega las columnas de Cloudinary y la tabla de eliminaciones pendientes. Se aplica **después** de las etapas 2 a 8 y **antes** de desplegar esta versión; ver su [README](../db/manual/etapa9/README.md).
+
+**Etapa 6 (historial de precios y descuentos en los pedidos):** `db/manual/etapa6` (`V6_01`, `V6_99`, rollback `V6_90`) agrega, de forma aditiva y nulable, el desglose de precios a `order_items` y `orders` (los pedidos históricos quedan en `NULL`) y se aplica **después** de las etapas 2 a 5 y **antes** de desplegar esta versión. Detalle y reglas: [`precios-en-pedidos.md`](precios-en-pedidos.md). Verificada solo en base descartable; pendiente de aplicar en la base de desarrollo.
 
 **Etapa 5 (carrito de invitado, VHT-46):** `db/manual/etapa5` (`V5_01`, `V5_99`, rollback `V5_90`) crea la tabla `cart_transfers` (idempotencia de la transferencia del carrito de invitado) y se aplica **después** de las etapas 2 a 4 y **antes** de desplegar esta versión; no modifica ningún dato existente. Detalle: [`carrito-invitado.md`](carrito-invitado.md). Verificada solo en base descartable; pendiente de aplicar en la base de desarrollo.
 
@@ -181,7 +186,7 @@ npx ng build                    # compila y valida; avisa si el bundle supera el
 5. Aplicar el esquema con los scripts V2, con backup previo y autorización (sección 4).
 6. Servir todo por HTTPS.
 7. Frontend: editar `src/environments/environment.production.ts` y compilar con `ng build`.
-8. Guardar `APP_UPLOAD_DIR` en un volumen persistente.
+8. Definir las credenciales de Cloudinary y un `CLOUDINARY_FOLDER` propio del entorno, y respaldar las imágenes junto con la base.
 
 ## 8. Funcionalidades pendientes y limitaciones
 
@@ -203,7 +208,9 @@ Limitaciones conocidas:
 
 | Síntoma | Causa probable |
 |---|---|
-| La API no arranca con `Schema-validation: missing column ...` | Faltan aplicar los scripts V2 (sección 4) |
+| La API no arranca con `Schema-validation: missing column ...` | Faltan aplicar scripts de `db/manual` (sección 4) |
+| La API no arranca con «Faltan las credenciales de Cloudinary» | Definir las variables `CLOUDINARY_*` que nombra el aviso |
+| Subir una imagen responde 502 | Cloudinary no está disponible o las credenciales son incorrectas |
 | `Could not resolve placeholder 'JWT_SECRET'` | Falta definir `JWT_SECRET` o `JWT_EXPIRATION` en `.env` |
 | El navegador bloquea las peticiones (CORS) | `APP_CORS_ALLOWED_ORIGINS` no incluye la URL del frontend |
 | Las pruebas de integración fallan con «La base exclusiva… no está disponible» | Instancia apagada: `.\scripts\it-db.ps1 start` |

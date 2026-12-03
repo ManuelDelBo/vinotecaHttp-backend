@@ -1,6 +1,7 @@
 package com.utn.corralon.features.orderItem.entity;
 
 import com.utn.corralon.features.order.entity.OrderEntity;
+import com.utn.corralon.features.pricing.engine.PriceSource;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -47,6 +48,84 @@ public class OrderItemEntity {
     @Column(name="unit_price",nullable = false,precision = 19, scale = 2)
     private BigDecimal unitPrice;
 
+    // Importe FINAL y autoritativo de la linea. No se recalcula nunca a partir de unit_price.
     @Column(name="subtotal",nullable = false,precision = 19, scale = 2)
     private BigDecimal subtotal; // SE LO SUMAMOS AUNQUE NO ESTE EN EL DER PORQUE ES IMPORTANTE YA QUE HAY QUE TENER UN HISTORIAL DE PRECIOS
+
+    // ------------------------------------------------------------------ desglose del precio (V6)
+    // Pedidos anteriores a la migracion: todo NULL. Pedidos nuevos: desglose completo y congelado.
+    // unit_price (arriba) es, en pedidos nuevos, el precio unitario EFECTIVO (subtotal / cantidad): referencial.
+
+    /** Precio minorista de lista al confirmar el pedido. */
+    @Column(name = "original_unit_price", precision = 19, scale = 2)
+    private BigDecimal originalUnitPrice;
+
+    /** Descuento total de la linea: lista x cantidad - subtotal. */
+    @Column(name = "discount_amount", precision = 19, scale = 2)
+    private BigDecimal discountAmount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "price_source", length = 16)
+    private PriceSource priceSource;
+
+    /** Promocion aplicada. Solo puede informarse si el origen es PROMOTION (la base no lo puede exigir: ver V6). */
+    @Column(name = "promotion_id")
+    private Long promotionId;
+
+    @Column(name = "promotion_name_snapshot", length = 255)
+    private String promotionNameSnapshot;
+
+    @Column(name = "promotion_detail_snapshot", length = 100)
+    private String promotionDetailSnapshot;
+
+    public boolean hasPriceBreakdown() {
+        return originalUnitPrice != null;
+    }
+
+    /**
+     * Coherencia del desglose. La base garantiza los importes con un CHECK, pero NO puede exigir que promotion_id solo
+     * se informe cuando el origen es PROMOTION (esa columna tiene clave foranea con ON DELETE SET NULL y MySQL no la
+     * admite en un CHECK): esa regla se valida aca, antes de guardar.
+     */
+    @PrePersist
+    @PreUpdate
+    public void assertPriceBreakdownIsConsistent() {
+        if (promotionId != null && priceSource != PriceSource.PROMOTION) {
+            throw new IllegalStateException(
+                    "promotion_id solo puede informarse cuando price_source es PROMOTION.");
+        }
+
+        if (originalUnitPrice == null) {
+            if (discountAmount != null || priceSource != null || promotionId != null
+                    || promotionNameSnapshot != null || promotionDetailSnapshot != null) {
+                throw new IllegalStateException("El desglose del precio esta incompleto: falta original_unit_price.");
+            }
+            return;
+        }
+
+        if (discountAmount == null || priceSource == null || quantity == null || subtotal == null) {
+            throw new IllegalStateException("El desglose del precio esta incompleto.");
+        }
+
+        if (discountAmount.signum() < 0 || subtotal.signum() < 0 || originalUnitPrice.signum() < 0) {
+            throw new IllegalStateException("El desglose del precio no admite importes negativos.");
+        }
+
+        // subtotal es el importe autoritativo: el unitario efectivo (unit_price) no interviene.
+        if (originalUnitPrice.multiply(BigDecimal.valueOf(quantity)).subtract(discountAmount).compareTo(subtotal) != 0) {
+            throw new IllegalStateException(
+                    "El desglose no cierra: precio de lista x cantidad - descuento debe ser igual al subtotal.");
+        }
+
+        boolean promotion = priceSource == PriceSource.PROMOTION;
+        boolean hasPromotionText = promotionNameSnapshot != null && promotionDetailSnapshot != null;
+
+        if (promotion && !hasPromotionText) {
+            throw new IllegalStateException("Una linea con origen PROMOTION necesita el nombre y el detalle de la promocion.");
+        }
+
+        if (!promotion && (promotionNameSnapshot != null || promotionDetailSnapshot != null)) {
+            throw new IllegalStateException("Solo el origen PROMOTION admite nombre y detalle de promocion.");
+        }
+    }
 }

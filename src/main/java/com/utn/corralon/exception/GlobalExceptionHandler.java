@@ -63,6 +63,19 @@ public class GlobalExceptionHandler {
                 .body(body);
     }
 
+    // El total del carrito cambio desde que el cliente lo vio (por ejemplo, vencio una promocion): no se creo pedido.
+    @ExceptionHandler(CheckoutPriceChangedException.class)
+    public ResponseEntity<Map<String, Object>> handleCheckoutPriceChanged(CheckoutPriceChangedException ex) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("code", CheckoutPriceChangedException.CODE);
+        body.put("message", ex.getMessage());
+        body.put("expectedTotal", ex.getExpectedTotal());
+        body.put("currentTotal", ex.getCurrentTotal());
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(body);
+    }
+
     @ExceptionHandler(BadRequestException.class)
     public ResponseEntity<String> handleBadRequest(BadRequestException ex) {
         return ResponseEntity
@@ -141,6 +154,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.PAYLOAD_TOO_LARGE)
                 .body("Each image must be smaller than 5 MB.");
+    }
+
+    // El servicio de imagenes (Cloudinary) fallo: el pedido era valido, el problema esta del lado del proveedor.
+    @ExceptionHandler(ImageStorageUnavailableException.class)
+    public ResponseEntity<String> handleImageStorageUnavailable(ImageStorageUnavailableException ex) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_GATEWAY)
+                .body(ex.getMessage());
     }
 
     @ExceptionHandler(FileStorageException.class)

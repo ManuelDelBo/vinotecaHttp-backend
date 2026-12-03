@@ -54,4 +54,16 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(response.getBody()).contains(variantId.toString());
     }
+
+    @Test
+    void handleCheckoutPriceChanged_shouldMapTo409WithTheCodeAndBothTotals() {
+        ResponseEntity<java.util.Map<String, Object>> response = handler.handleCheckoutPriceChanged(
+                new CheckoutPriceChangedException(new java.math.BigDecimal("30000.00"), new java.math.BigDecimal("20000.00")));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).containsEntry("code", "CHECKOUT_PRICE_CHANGED");
+        assertThat(response.getBody().get("expectedTotal")).isEqualTo(new java.math.BigDecimal("30000.00"));
+        assertThat(response.getBody().get("currentTotal")).isEqualTo(new java.math.BigDecimal("20000.00"));
+        assertThat((String) response.getBody().get("message")).contains("precios cambiaron");
+    }
 }

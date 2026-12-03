@@ -33,6 +33,29 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM UserEntity u WHERE u.externalId = :externalId")
     Optional<UserEntity> findByExternalIdForUpdate(@Param("externalId") UUID externalId);
+
+    /** Destinatario de un correo masivo: id, correo y nombre. */
+    interface MailRecipient {
+        Long getId();
+        String getEmail();
+        String getName();
+    }
+
+    /**
+     * Clientes a los que puede llegar un correo de campana: rol CUSTOMER, cuenta habilitada y activa y correo
+     * verificado.
+     */
+    @Query("SELECT COUNT(u) FROM CredentialsEntity c JOIN c.usuario u JOIN c.roles r "
+            + "WHERE r.role = :role AND c.enabled = true AND u.active = true AND u.emailVerifiedAt IS NOT NULL")
+    long countMailAudience(@Param("role") Roles role);
+
+    /** Una pagina de la audiencia, ordenada por id y desde {@code afterId} (paginacion por clave, estable). */
+    @Query("SELECT u.id AS id, u.email AS email, u.name AS name FROM CredentialsEntity c JOIN c.usuario u "
+            + "JOIN c.roles r WHERE r.role = :role AND c.enabled = true AND u.active = true "
+            + "AND u.emailVerifiedAt IS NOT NULL AND u.id > :afterId ORDER BY u.id")
+    List<MailRecipient> findMailAudience(@Param("role") Roles role, @Param("afterId") Long afterId,
+                                         org.springframework.data.domain.Pageable pageable);
+
     boolean existsByEmail(String email);
     boolean existsByExternalId(UUID externalId);
     List<UserEntity> findAllByActiveTrue();

@@ -2,7 +2,8 @@ package com.utn.corralon.integration;
 
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Value;
+import com.utn.corralon.features.imageStorage.FakeImageStorage;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
@@ -13,15 +14,12 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -32,8 +30,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Subida de imagenes de producto: permisos, validacion de contenido y limpieza. */
 class ProductImageIntegrationTest extends AbstractHttpIntegrationTest {
 
-    @Value("${app.upload.dir}")
-    private String uploadDir;
+    @Autowired
+    private FakeImageStorage cloud;
 
     // ------------------------------------------------------------- permisos
 
@@ -53,7 +51,7 @@ class ProductImageIntegrationTest extends AbstractHttpIntegrationTest {
     // ------------------------------------------------------------- contenido
 
     @Test
-    void firstImageIsThePrincipalOne_andIsServedPublicly() throws Exception {
+    void firstImageIsThePrincipalOne_andIsPublishedFromCloudinary() throws Exception {
         String productId = newProductId();
         String admin = adminToken();
 
@@ -61,16 +59,17 @@ class ProductImageIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$[0].principal").value(true))
                 .andExpect(jsonPath("$[1].principal").value(false))
+                .andExpect(jsonPath("$[0].url", startsWith("https://res.cloudinary.com/")))
                 .andReturn().getResponse().getContentAsString();
 
         String imagePath = JsonPath.read(body, "$[0].imagePath");
 
-        // El archivo se guardo con un nombre generado, no con el del cliente.
-        assertThat(imagePath).startsWith("products/").doesNotContain("uno");
-        assertThat(Files.exists(Paths.get(uploadDir).resolve(imagePath))).isTrue();
+        // El recurso se guardo con un identificador generado, no con el nombre del cliente.
+        assertThat(imagePath).contains("/products/").doesNotContain("uno");
+        assertThat(cloud.live).containsKey(imagePath);
 
-        // Y se sirve sin iniciar sesion.
-        mockMvc.perform(get("/uploads/" + imagePath)).andExpect(status().isOk());
+        // La aplicacion ya no sirve archivos propios.
+        mockMvc.perform(get("/uploads/products/cualquiera.png")).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -125,9 +124,9 @@ class ProductImageIntegrationTest extends AbstractHttpIntegrationTest {
     }
 
     @Test
-    void ifOneFileIsInvalid_noneIsStored_andNoFileIsLeftOnDisk() throws Exception {
+    void ifOneFileIsInvalid_nothingIsUploaded() throws Exception {
         String productId = newProductId();
-        long filesBefore = filesOnDisk();
+        int uploadsBefore = cloud.storeCalls;
 
         upload(adminToken(), productId,
                 png("buena.png"),
@@ -135,13 +134,13 @@ class ProductImageIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(status().isBadRequest());
 
         assertThat(imageCountOf(productId)).isZero();
-        assertThat(filesOnDisk()).isEqualTo(filesBefore);
+        assertThat(cloud.storeCalls).isEqualTo(uploadsBefore);
     }
 
     // ------------------------------------------------------------- baja y principal
 
     @Test
-    void deletingAnImage_removesTheFile_andPromotesTheNextOne() throws Exception {
+    void deletingAnImage_removesTheResource_andPromotesTheNextOne() throws Exception {
         String productId = newProductId();
         String admin = adminToken();
 
@@ -155,7 +154,7 @@ class ProductImageIntegrationTest extends AbstractHttpIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer(admin)))
                 .andExpect(status().isNoContent());
 
-        assertThat(Files.exists(Paths.get(uploadDir).resolve(firstPath))).isFalse();
+        assertThat(cloud.live).doesNotContainKey(firstPath);
 
         mockMvc.perform(get("/api/products/{p}/images", productId).header(HttpHeaders.AUTHORIZATION, bearer(admin)))
                 .andExpect(jsonPath("$", hasSize(1)))
@@ -209,16 +208,6 @@ class ProductImageIntegrationTest extends AbstractHttpIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer(adminToken())))
                 .andReturn().getResponse().getContentAsString();
         return ((List<?>) JsonPath.read(body, "$")).size();
-    }
-
-    private long filesOnDisk() throws IOException {
-        Path products = Paths.get(uploadDir).resolve("products");
-        if (!Files.exists(products)) {
-            return 0;
-        }
-        try (Stream<Path> files = Files.list(products)) {
-            return files.count();
-        }
     }
 
     private static MockMultipartFile png(String name) throws IOException {

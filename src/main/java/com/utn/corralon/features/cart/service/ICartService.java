@@ -46,5 +46,17 @@ public interface ICartService {
             String idempotencyKey
     );
 
+    /**
+     * Checkout con el total que el cliente estaba viendo. Si {@code expectedTotal} no es nulo y no coincide con el
+     * total vigente, no se crea el pedido y se lanza CheckoutPriceChangedException. Nulo = sin comparacion.
+     */
+    CheckoutResultDTO checkout(
+            String username,
+            UUID addressId,
+            DeliveryType deliveryType,
+            String idempotencyKey,
+            java.math.BigDecimal expectedTotal
+    );
+
     CartEntity getCartEntity(String username);
 }

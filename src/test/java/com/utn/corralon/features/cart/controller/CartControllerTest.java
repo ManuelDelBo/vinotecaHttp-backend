@@ -40,11 +40,11 @@ class CartControllerTest {
         order.setExternalId(UUID.randomUUID());
 
         when(authentication.getName()).thenReturn(USER_EMAIL);
-        when(cartService.checkout(USER_EMAIL, addressId, DeliveryType.DELIVERY, IDEMPOTENCY_KEY))
+        when(cartService.checkout(USER_EMAIL, addressId, DeliveryType.DELIVERY, IDEMPOTENCY_KEY, null))
                 .thenReturn(new CheckoutResultDTO(order, false));
 
         ResponseEntity<OrderResponseDTO> response = cartController.checkout(
-                IDEMPOTENCY_KEY, DeliveryType.DELIVERY, addressId, authentication);
+                IDEMPOTENCY_KEY, DeliveryType.DELIVERY, addressId, null, authentication);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(response.getBody()).isEqualTo(order);
@@ -56,13 +56,29 @@ class CartControllerTest {
         order.setExternalId(UUID.randomUUID());
 
         when(authentication.getName()).thenReturn(USER_EMAIL);
-        when(cartService.checkout(USER_EMAIL, null, DeliveryType.PICKUP, IDEMPOTENCY_KEY))
+        when(cartService.checkout(USER_EMAIL, null, DeliveryType.PICKUP, IDEMPOTENCY_KEY, null))
                 .thenReturn(new CheckoutResultDTO(order, true));
 
         ResponseEntity<OrderResponseDTO> response = cartController.checkout(
-                IDEMPOTENCY_KEY, DeliveryType.PICKUP, null, authentication);
+                IDEMPOTENCY_KEY, DeliveryType.PICKUP, null, null, authentication);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isEqualTo(order);
+    }
+
+    @Test
+    void checkout_passesTheExpectedTotalToTheService() {
+        OrderResponseDTO order = new OrderResponseDTO();
+        order.setExternalId(UUID.randomUUID());
+        java.math.BigDecimal expected = new java.math.BigDecimal("20000.00");
+
+        when(authentication.getName()).thenReturn(USER_EMAIL);
+        when(cartService.checkout(USER_EMAIL, null, DeliveryType.PICKUP, IDEMPOTENCY_KEY, expected))
+                .thenReturn(new CheckoutResultDTO(order, false));
+
+        ResponseEntity<OrderResponseDTO> response = cartController.checkout(
+                IDEMPOTENCY_KEY, DeliveryType.PICKUP, null, expected, authentication);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     }
 }

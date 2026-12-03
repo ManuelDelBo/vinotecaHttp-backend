@@ -1,5 +1,6 @@
 package com.utn.corralon.features.notifications.service;
 
+import com.utn.corralon.features.notifications.dto.CampaignEmailContent;
 import com.utn.corralon.features.offer.dto.OfferResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,12 @@ import java.time.LocalDateTime;
 public class AfterCommitEmailService implements IEmailService {
 
     private final EmailService delegate;
+
+    /** Lo invoca la tarea asincrona de la campana, fuera de toda transaccion: se envia de inmediato. */
+    @Override
+    public boolean sendCampaignEmail(String to, String name, CampaignEmailContent campaign) {
+        return delegate.sendCampaignEmail(to, name, campaign);
+    }
 
     @Override
     public void sendWelcomeEmail(String to, String name) {

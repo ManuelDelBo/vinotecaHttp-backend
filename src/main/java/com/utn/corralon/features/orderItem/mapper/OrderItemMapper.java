@@ -40,6 +40,16 @@ public class OrderItemMapper {
                 ? entity.getVariantAttributeSnapshot()
                 : entity.getProductVariant().getAttribute());
 
+        // Desglose guardado en el pedido (null en pedidos historicos). Nada se recalcula: todo sale de lo guardado.
+        if (entity.hasPriceBreakdown()) {
+            dto.setOriginalUnitPrice(entity.getOriginalUnitPrice());
+            dto.setOriginalTotal(entity.getOriginalUnitPrice().multiply(BigDecimal.valueOf(entity.getQuantity())));
+            dto.setDiscountAmount(entity.getDiscountAmount());
+            dto.setPriceSource(entity.getPriceSource());
+            dto.setPromotionName(entity.getPromotionNameSnapshot());
+            dto.setPromotionDetail(entity.getPromotionDetailSnapshot());
+        }
+
         return dto;
     }
 

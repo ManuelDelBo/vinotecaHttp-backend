@@ -27,6 +27,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         "spring.jpa.hibernate.ddl-auto=validate",
         "app.orders.expiration.enabled=false",
         "app.mail.enabled=false",
+        "app.cloudinary.cloud-name=pruebas-sin-red",
+        "app.cloudinary.api-key=clave-ficticia",
+        "app.cloudinary.api-secret=secreto-ficticio",
+        "app.storage.pending-retry.enabled=false",
         "jwt.secret=schema-validation-secret-key-only-for-tests-0123456789-abcdefghij",
         "jwt.expiration=3600000"
 })

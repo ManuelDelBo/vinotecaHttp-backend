@@ -1,0 +1,7 @@
+[(${campaignName})]
+
+Hola [(${name})], tenemos novedades para vos.
+[# th:if="${!#strings.isEmpty(description)}"]
+[(${description})]
+[/]
+Ver la campaña: [(${campaignUrl})]

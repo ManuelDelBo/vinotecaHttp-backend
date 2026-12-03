@@ -61,14 +61,15 @@ services:
       PASSWORD_RECOVERY_ENABLED: ${PASSWORD_RECOVERY_ENABLED:-false}
       APP_FRONTEND_URL: ${APP_FRONTEND_URL:-http://localhost:4200}
       APP_BASE_URL: http://localhost:8080
-      APP_UPLOAD_DIR: /app/uploads
+      # Imagenes: solo Cloudinary. Sin las tres credenciales el backend no arranca (ver docs/imagenes-cloudinary.md).
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CLOUDINARY_FOLDER: ${CLOUDINARY_FOLDER:-vinoteca}
+      PENDING_DELETION_RETRY_ENABLED: ${PENDING_DELETION_RETRY_ENABLED:-true}
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-3600000}
       JWT_REFRESH_EXPIRATION: ${JWT_REFRESH_EXPIRATION:-86400000}
-    volumes:
-      # Bind mount: la carpeta vive en el host (repositorio Git), no en un
-      # volumen nombrado por integrante. Asi todos comparten las mismas imagenes.
-      - ./uploads:/app/uploads
     depends_on:
       mysql:
         condition: service_healthy

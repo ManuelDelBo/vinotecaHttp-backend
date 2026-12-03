@@ -1,5 +1,6 @@
 package com.utn.corralon.features.notifications.service;
 
+import com.utn.corralon.features.notifications.dto.CampaignEmailContent;
 import com.utn.corralon.features.offer.dto.OfferResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 
@@ -23,4 +24,9 @@ public interface IEmailService {
     void sendOrderStatusChangedEmail(String to, String name, OrderResponseDTO order, String newStatus);
     void sendOrderCancelledEmail(String to, String name, OrderResponseDTO order, String reason);
     void sendNewPromotionEmail(String to, String name, OfferResponseDTO offer);
+    /**
+     * Correo de una campana a UN destinatario. Es SINCRONICO y devuelve true solo si se entrego al servidor de correo
+     * (false si el correo esta desactivado o bloqueado, o si el envio fallo): lo llama la tarea asincrona de la campana.
+     */
+    boolean sendCampaignEmail(String to, String name, CampaignEmailContent campaign);
 }
