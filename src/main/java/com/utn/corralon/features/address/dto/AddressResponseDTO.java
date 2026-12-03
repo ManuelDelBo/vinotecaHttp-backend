@@ -1,6 +1,8 @@
 package com.utn.corralon.features.address.dto;
 import lombok.*;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.UUID;
 @Setter
 @Getter
@@ -23,6 +25,11 @@ public class AddressResponseDTO{
     private String city;
 
     private String zipCode;
+    private String province;
+    private String countryCode;
+    private BigDecimal latitude;
+    private BigDecimal longitude;
+    private LocalDateTime locationConfirmedAt;
 
     private UUID userExternalId;
 

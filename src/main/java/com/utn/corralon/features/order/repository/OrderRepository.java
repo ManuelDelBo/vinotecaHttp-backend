@@ -7,6 +7,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -71,4 +72,10 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
             + "AND o.expiresAt <= :referenceTime")
     List<UUID> findExpiredOrderExternalIds(@Param("status") OrderStatus status,
                                            @Param("referenceTime") LocalDateTime referenceTime);
+
+    /** Purga de un usuario: quita las coordenadas copiadas en sus pedidos (el resto de la entrega se conserva). */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE orders SET delivery_latitude = NULL, delivery_longitude = NULL WHERE user_id = :userId",
+            nativeQuery = true)
+    int clearDeliveryLocationOfUser(@Param("userId") Long userId);
 }

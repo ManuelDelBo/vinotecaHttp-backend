@@ -239,6 +239,43 @@ class UserPurgeIntegrationTest extends AbstractHttpIntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM orders WHERE user_id = ?", userOf(email).getId())).isZero();
     }
 
+    @Test
+    void anonymizingRemovesTheCoordinatesFromAddressesAndOrders_butKeepsTheRestOfTheDelivery() throws Exception {
+        String admin = adminToken();
+        String email = newEmail();
+        registerCustomer(email);
+        UserEntity user = userOf(email);
+        String otherEmail = newEmail();
+        registerCustomer(otherEmail);
+        UserEntity other = userOf(otherEmail);
+
+        AddressEntity address = createAddress(user, true);
+        OrderEntity order = createOrder(user, OrderStatus.CANCELLED, address);
+        OrderEntity otherOrder = createOrder(other, OrderStatus.CANCELLED, createAddress(other, true));
+        jdbc.update("UPDATE addresses SET province = 'Santa Fe', country_code = 'AR', latitude = -32.9, longitude = -60.6, "
+                + "location_confirmed_at = NOW() WHERE user_id IN (?, ?)", user.getId(), other.getId());
+        jdbc.update("UPDATE orders SET delivery_province = 'Santa Fe', delivery_country_code = 'AR', "
+                + "delivery_latitude = -32.9, delivery_longitude = -60.6 WHERE id IN (?, ?)", order.getId(), otherOrder.getId());
+        disable(admin, user.getExternalId());
+
+        purge(admin, user.getExternalId(), email).andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("ANONYMIZED"));
+
+        assertThat(count("SELECT COUNT(*) FROM addresses WHERE user_id = ? AND (province IS NOT NULL OR country_code IS NOT NULL "
+                + "OR latitude IS NOT NULL OR longitude IS NOT NULL OR location_confirmed_at IS NOT NULL)", user.getId())).isZero();
+        Map<String, Object> row = jdbc.queryForMap("SELECT delivery_street, delivery_province, delivery_country_code, "
+                + "delivery_latitude, delivery_longitude FROM orders WHERE id = ?", order.getId());
+        assertThat(row.get("delivery_latitude")).isNull();
+        assertThat(row.get("delivery_longitude")).isNull();
+        assertThat(row.get("delivery_street")).isEqualTo("Calle Falsa");
+        assertThat(row.get("delivery_province")).isEqualTo("Santa Fe");
+        assertThat(row.get("delivery_country_code")).isEqualTo("AR");
+
+        // Los datos de otro cliente no se tocan.
+        assertThat(count("SELECT COUNT(*) FROM addresses WHERE user_id = ? AND latitude IS NOT NULL", other.getId())).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM orders WHERE id = ? AND delivery_latitude IS NOT NULL", otherOrder.getId()))
+                .isEqualTo(1);
+    }
+
     // ------------------------------------------------------------ reglas de rechazo
 
     @Test

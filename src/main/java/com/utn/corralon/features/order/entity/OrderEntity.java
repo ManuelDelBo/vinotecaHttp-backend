@@ -101,6 +101,18 @@ public class OrderEntity {
     @Column(name = "deliveryZipCode")
     private String deliveryZipCode;
 
+    @Column(name = "deliveryProvince", length = 100)
+    private String deliveryProvince;
+
+    @Column(name = "deliveryCountryCode", length = 2)
+    private String deliveryCountryCode;
+
+    @Column(name = "deliveryLatitude", precision = 9, scale = 6)
+    private BigDecimal deliveryLatitude;
+
+    @Column(name = "deliveryLongitude", precision = 9, scale = 6)
+    private BigDecimal deliveryLongitude;
+
     // Idempotencia del checkout (NULL en pedidos historicos).
     @Column(name = "idempotencyKey", length = 255)
     private String idempotencyKey;

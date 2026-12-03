@@ -146,6 +146,10 @@ public class OrderService implements IOrderService {
             order.setDeliveryApartmentNumber(address.getApartmentNumber());
             order.setDeliveryCity(address.getCity());
             order.setDeliveryZipCode(address.getZipCode());
+            order.setDeliveryProvince(address.getProvince());
+            order.setDeliveryCountryCode(address.getCountryCode());
+            order.setDeliveryLatitude(address.getLatitude());
+            order.setDeliveryLongitude(address.getLongitude());
         }
 
         // =========================
