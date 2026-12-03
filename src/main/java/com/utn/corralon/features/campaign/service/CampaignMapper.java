@@ -15,8 +15,6 @@ import java.time.LocalDateTime;
 @Component
 public class CampaignMapper {
 
-    private static final String PUBLIC_PREFIX = "/uploads/";
-
     private final PromotionRepository promotionRepository;
     private final Clock clock;
 
@@ -50,8 +48,6 @@ public class CampaignMapper {
     }
 
     public static String coverUrl(CampaignEntity campaign) {
-        return campaign.getCoverImagePath() == null || campaign.getCoverImagePath().isBlank()
-                ? null
-                : PUBLIC_PREFIX + campaign.getCoverImagePath().replace("\\", "/");
+        return campaign.getCoverSecureUrl();
     }
 }

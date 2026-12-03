@@ -156,6 +156,14 @@ public class GlobalExceptionHandler {
                 .body("Each image must be smaller than 5 MB.");
     }
 
+    // El servicio de imagenes (Cloudinary) fallo: el pedido era valido, el problema esta del lado del proveedor.
+    @ExceptionHandler(ImageStorageUnavailableException.class)
+    public ResponseEntity<String> handleImageStorageUnavailable(ImageStorageUnavailableException ex) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_GATEWAY)
+                .body(ex.getMessage());
+    }
+
     @ExceptionHandler(FileStorageException.class)
     public ResponseEntity<String> handleFileStorage(FileStorageException ex) {
         return ResponseEntity

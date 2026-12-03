@@ -1,0 +1,2 @@
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+com.utn.corralon.features.imageStorage.config.MissingCloudinaryCredentialsFailureAnalyzer

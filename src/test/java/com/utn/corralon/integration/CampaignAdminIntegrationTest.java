@@ -174,7 +174,7 @@ class CampaignAdminIntegrationTest extends AbstractPromotionIntegrationTest {
                         .file(new MockMultipartFile("file", "portada.png", "image/png", PNG))
                         .header(HttpHeaders.AUTHORIZATION, bearer(admin)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.coverImageUrl", startsWith("/uploads/campaigns/")))
+                .andExpect(jsonPath("$.coverImageUrl", startsWith("https://res.cloudinary.com/")))
                 .andReturn().getResponse().getContentAsString(), "$.coverImageUrl");
 
         // Un archivo que no es imagen (aunque diga serlo) se rechaza y no cambia la portada

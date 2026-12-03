@@ -29,6 +29,8 @@ public interface CampaignRepository extends JpaRepository<CampaignEntity, Long> 
     @Query("SELECT c FROM CampaignEntity c WHERE c.externalId = :externalId")
     Optional<CampaignEntity> findByExternalIdForUpdate(@Param("externalId") UUID externalId);
 
+    boolean existsByExternalId(UUID externalId);
+
     boolean existsBySlug(String slug);
 
     boolean existsBySlugAndIdNot(String slug, Long id);

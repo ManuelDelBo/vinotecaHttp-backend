@@ -11,7 +11,7 @@ public record CampaignResponseDTO(
         String name,
         String description,
         String slug,
-        /** Ruta publica de la portada (por ejemplo /uploads/campaigns/x.jpg) o nulo. */
+        /** URL https de la portada en Cloudinary; nulo si no tiene. */
         String coverImageUrl,
         LocalDateTime startAt,
         LocalDateTime endAt,

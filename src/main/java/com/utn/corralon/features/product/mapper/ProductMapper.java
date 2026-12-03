@@ -48,11 +48,13 @@ public class ProductMapper {
                 .toList();
 
         response.setImages(images);
+        // Las imagenes vienen con la principal primero. Una fila sin URL (por ejemplo, de una base anterior a la migracion)
+        // se saltea: nunca rompe la respuesta.
         response.setPrincipalImagePath(images.stream()
-                .filter(ProductImageResponseDTO::isPrincipal)
                 .map(ProductImageResponseDTO::getUrl)
+                .filter(Objects::nonNull)
                 .findFirst()
-                .orElseGet(() -> images.isEmpty() ? null : images.get(0).getUrl()));
+                .orElse(null));
 
         List<ProductVariantEntity> activeVariants = product.getProductVariants() == null
                 ? List.of()

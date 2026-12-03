@@ -4,6 +4,7 @@ import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.promotion.entity.PromotionEntity;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UuidGenerator;
 
 import java.time.LocalDateTime;
@@ -22,6 +23,8 @@ import java.util.UUID;
 @Builder
 @Entity
 @Table(name = "campaigns")
+// Solo se actualizan las columnas cambiadas: una copia leida antes de un reemplazo no restaura referencias viejas.
+@DynamicUpdate
 public class CampaignEntity {
 
     @Id
@@ -41,9 +44,19 @@ public class CampaignEntity {
     @Column(name = "slug", nullable = false, unique = true, length = 120)
     private String slug;
 
-    /** Ruta relativa a la carpeta de subidas (por ejemplo {@code campaigns/<uuid>.jpg}). */
+    /**
+     * Igual a {@link #coverPublicId}. Las portadas migradas conservan la ruta del archivo original.
+     */
     @Column(name = "cover_image_path", length = 255)
     private String coverImagePath;
+
+    /** Identificador del recurso en Cloudinary; nulo si no tiene portada. */
+    @Column(name = "cover_public_id", unique = true, length = 255)
+    private String coverPublicId;
+
+    /** URL https en Cloudinary; si existe, es la que se publica. */
+    @Column(name = "cover_secure_url", length = 1000)
+    private String coverSecureUrl;
 
     @Column(name = "start_at", nullable = false)
     private LocalDateTime startAt;

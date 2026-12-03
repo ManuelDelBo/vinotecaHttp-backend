@@ -54,7 +54,6 @@ public class SecurityConfig {
         http.authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll()
-                        .requestMatchers("/uploads/**").permitAll()
                         // Vista previa del carrito de invitado: solo consulta, sin sesion.
                         .requestMatchers(HttpMethod.POST, "/api/carts/guest/preview").permitAll()
                         .requestMatchers(HttpMethod.GET,

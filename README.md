@@ -37,7 +37,7 @@ Spring Boot 4.0.6 · Spring Security + JWT (jjwt) · JPA/Hibernate 7 · MySQL 8.
 
 ## Inicio rápido (sin Docker)
 
-Requisitos: **JDK 21 o superior** y **MySQL 8.0** local con una base y un usuario propios.
+Requisitos: **JDK 21 o superior**, **MySQL 8.0** local con una base y un usuario propios, y una cuenta de **Cloudinary** (las imágenes se guardan ahí).
 
 1. Crear el archivo de configuración a partir del ejemplo y completarlo:
 
@@ -45,7 +45,9 @@ Requisitos: **JDK 21 o superior** y **MySQL 8.0** local con una base y un usuari
    cp .env.example .env
    ```
 
-2. Preparar el esquema de la base. **El esquema no lo crea la aplicación** (`ddl-auto: validate`): se administra con los scripts de [`db/manual/etapa2`](db/manual/etapa2/README.md), que hay que revisar y aprobar antes de ejecutarlos.
+2. Preparar el esquema de la base. **El esquema no lo crea la aplicación** (`ddl-auto: validate`): se administra con los scripts de `db/manual/`, en orden desde [`etapa2`](db/manual/etapa2/README.md) hasta [`etapa9`](db/manual/etapa9/README.md), que hay que revisar y aprobar antes de ejecutarlos.
+
+   Completar además en el `.env` las tres credenciales `CLOUDINARY_*`: sin ellas la aplicación no arranca.
 
 3. Arrancar:
 
@@ -77,6 +79,10 @@ Las variables se leen del `.env` de la raíz (ignorado por Git) o del entorno. T
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP: Brevo (`smtp-relay.brevo.com:587`) o MailHog (`localhost:1025`) | `localhost`, `1025` |
 | `MAIL_FROM`, `MAIL_FROM_NAME` | Remitente (verificado en el proveedor) y nombre visible | —, `Vinoteca` |
 | `FORWARD_HEADERS_STRATEGY` | `framework` si hay un proxy inverso de confianza | `none` |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Almacenamiento de imágenes (único) | **requeridas** |
+| `CLOUDINARY_FOLDER` | Carpeta raíz en Cloudinary; una distinta por cada base | `vinoteca` |
+
+Imágenes, respaldo y recuperación: [`docs/imagenes-cloudinary.md`](docs/imagenes-cloudinary.md).
 
 ---
 
@@ -86,7 +92,7 @@ Las variables se leen del `.env` de la raíz (ignorado por Git) o del entorno. T
 |---|---|---|
 | Unitarias y de configuración | `./mvnw test` | nada (sin base de datos) |
 | Integración y concurrencia | `.\scripts\it-db.ps1 maven -B verify -Pintegration` | instancia MySQL exclusiva de pruebas (`.\scripts\it-db.ps1 start`) |
-| Esquema SQL (línea base + scripts V2 + `validate`) | `.\scripts\verify-schema.ps1` | la misma instancia |
+| Esquema SQL (línea base + scripts V2 a V9 + `validate`) | `.\scripts\verify-schema.ps1` | la misma instancia |
 
 Las pruebas de integración usan una instancia MySQL **independiente** (`127.0.0.1:3316`, esquema `*_test`) y se niegan a conectarse a cualquier otra base. Detalles en [`docs/pruebas-integracion.md`](docs/pruebas-integracion.md).
 
@@ -119,7 +125,7 @@ Detalle con esquemas en Swagger UI (solo desarrollo).
 | Usuarios | `GET/POST /api/users`, `GET/PUT /api/users/{id}`, `DELETE /api/users/{id}` (baja lógica), `PATCH /api/users/{id}/activate`, `GET/PUT /api/users/me`, `PUT /api/users/me/password`, `POST /api/users/me/email-verification` |
 | Catálogo público | `GET /api/catalog/{categories,brands,suppliers,products}`, `GET /api/catalog/products/{id}/variants` |
 | Productos | `GET /api/products/search`, `GET /api/products/{id}`, `POST /api/products`, `POST /api/products/with-variants`, `PUT/DELETE /api/products/{id}`, `PATCH /api/products/{id}/activate` |
-| Imágenes | `POST/GET /api/products/{id}/images`, `DELETE /{imageId}`, `PATCH /{imageId}/principal` |
+| Imágenes | `POST/GET /api/products/{id}/images`, `DELETE /{imageId}`, `PATCH /{imageId}/principal`; portada de campaña: `POST/DELETE /api/campaigns/{id}/cover` |
 | Variantes y stock | `/api/product-variants/**`, `GET /api/stock-movements/variant/{id}` |
 | Categorías, marcas, proveedores | `/api/categories`, `/api/brands`, `/api/suppliers` (CRUD con baja lógica) |
 | Carrito | `GET/POST/DELETE /api/carts`, `POST /api/carts/items`, `PATCH/DELETE /api/carts/items/{variantId}`, `POST /api/carts/checkout` (header `Idempotency-Key`; `deliveryType`, `addressId`) |
@@ -151,6 +157,7 @@ Detalle con esquemas en Swagger UI (solo desarrollo).
 | 409 | Regla de negocio, duplicado o stock insuficiente |
 | 429 | Demasiados intentos (login o recuperación) |
 | 500 | Error inesperado (mensaje genérico; el detalle va al log) |
+| 502 | Cloudinary no pudo guardar la imagen; no se modificó nada |
 
 ---
 
@@ -162,9 +169,9 @@ src/main/java/com/utn/corralon/
 ├── exception/         # Excepciones y GlobalExceptionHandler
 ├── validation/        # Validadores propios (enteros estrictos, bytes UTF-8)
 └── features/<área>/   # controller, dto, entity, mapper, repository, service
-db/manual/etapa2/      # Scripts SQL de esquema + línea base reconstruida
+db/manual/             # Scripts SQL de esquema por etapa (2 a 9) + línea base reconstruida
 docs/                  # Guía final, pruebas de integración, pendientes
-scripts/               # it-db.ps1 (instancia de pruebas), verify-schema.ps1
+scripts/               # it-db.ps1 (instancia de pruebas), verify-schema.ps1, migrate-images.ps1 (verificar imágenes)
 ```
 
 ---

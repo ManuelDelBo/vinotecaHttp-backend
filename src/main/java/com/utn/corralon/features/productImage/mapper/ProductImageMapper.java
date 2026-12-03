@@ -7,8 +7,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class ProductImageMapper {
 
-    private static final String PUBLIC_PREFIX = "/uploads/";
-
     public ProductImageResponseDTO toResponse(ProductImageEntity image) {
         String normalizedPath = image.getImagePath() == null
                 ? ""
@@ -17,7 +15,7 @@ public class ProductImageMapper {
         return ProductImageResponseDTO.builder()
                 .externalId(image.getExternalId())
                 .imagePath(normalizedPath)
-                .url(PUBLIC_PREFIX + normalizedPath)
+                .url(image.getSecureUrl())
                 .principal(image.isPrincipal())
                 .build();
     }

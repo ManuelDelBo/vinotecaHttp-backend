@@ -2,9 +2,13 @@ package com.utn.corralon.features.productImage.service;
 
 import com.utn.corralon.exception.BadRequestException;
 import com.utn.corralon.exception.BusinessRuleException;
-import com.utn.corralon.exception.FileStorageException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.features.product.entity.ProductEntity;
+import com.utn.corralon.features.imageStorage.ImageOperation;
+import com.utn.corralon.features.imageStorage.ImageStorageGateway;
+import com.utn.corralon.features.imageStorage.model.ImageRef;
+import com.utn.corralon.features.imageStorage.model.StoredImage;
+import com.utn.corralon.features.imageStorage.model.ValidatedImage;
 import com.utn.corralon.features.product.repository.ProductRepository;
 import com.utn.corralon.features.productImage.dto.ProductImageResponseDTO;
 import com.utn.corralon.features.productImage.entity.ProductImageEntity;
@@ -14,10 +18,10 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -34,6 +38,8 @@ public class ProductImageService implements IProductImageService {
     private final ProductImageRepository productImageRepository;
     private final ProductImageMapper productImageMapper;
     private final ImageFileSupport imageFiles;
+    private final ImageStorageGateway imageStorage;
+    private final PlatformTransactionManager transactionManager;
 
     @Override
     @Transactional
@@ -47,60 +53,79 @@ public class ProductImageService implements IProductImageService {
                 .toList();
     }
 
+    /** Sin transaccion alrededor: las subidas se hacen sin transaccion ni bloqueos; solo el guardado es transaccional. */
     @Override
-    @Transactional
     public List<ProductImageResponseDTO> upload(UUID productExternalId, List<MultipartFile> files) {
-        ProductEntity product = productRepository.findByExternalId(productExternalId)
-                .orElseThrow(() -> new ResourceNotFoundException("Product not found. ID: ", productExternalId));
+        // Comprobaciones previas sin cargar entidades: se repiten con el producto bloqueado.
+        ensureProductExists(productExternalId);
 
         if (files == null || files.isEmpty()) {
             throw new BadRequestException("At least one image file is required.");
         }
 
-        long currentCount = productImageRepository.countByProductExternalId(productExternalId);
-        if (currentCount + files.size() > MAX_IMAGES_PER_PRODUCT) {
-            throw new BadRequestException("A product can have at most " + MAX_IMAGES_PER_PRODUCT + " images.");
-        }
+        ensureRoomFor(productExternalId, files.size());
 
-        List<Path> storedFiles = new ArrayList<>();
-        List<ProductImageEntity> newImages = new ArrayList<>();
-        boolean hasPrincipal = productImageRepository
-                .findFirstByProductExternalIdAndPrincipalTrue(productExternalId)
-                .isPresent();
+        // Se valida TODO antes de subir nada: un archivo invalido no deja ninguna subida a medias.
+        List<ValidatedImage> validated = files.stream().map(imageFiles::validate).toList();
+
+        ImageOperation operation = imageStorage.begin();
 
         try {
-            for (MultipartFile file : files) {
-                ImageFileSupport.StoredImage stored = imageFiles.store(file, PRODUCTS_FOLDER);
-                storedFiles.add(stored.path());
-
-                newImages.add(ProductImageEntity.builder()
-                        .imagePath(stored.relativePath())
-                        .principal(!hasPrincipal && newImages.isEmpty())
-                        .product(product)
-                        .build());
-            }
-
-            List<ProductImageEntity> savedImages = productImageRepository.saveAll(newImages);
-
-            return savedImages.stream()
-                    .map(productImageMapper::toResponse)
+            List<StoredImage> stored = validated.stream()
+                    .map(image -> operation.store(image, PRODUCTS_FOLDER))
                     .toList();
-        } catch (BadRequestException | BusinessRuleException ex) {
-            storedFiles.forEach(imageFiles::deleteQuietly);
-            throw ex;
-        } catch (IOException ex) {
-            storedFiles.forEach(imageFiles::deleteQuietly);
-            throw new FileStorageException("Could not store the image files.", ex);
+
+            return new TransactionTemplate(transactionManager)
+                    .execute(status -> saveImages(productExternalId, stored, operation));
         } catch (RuntimeException ex) {
-            storedFiles.forEach(imageFiles::deleteQuietly);
+            // Si falla una subida, la base o el commit: se deshacen TODAS las subidas de esta operacion.
+            operation.abort();
             throw ex;
         }
     }
 
+    private List<ProductImageResponseDTO> saveImages(UUID productExternalId, List<StoredImage> stored,
+                                                     ImageOperation operation) {
+        ProductEntity product = lockProduct(productExternalId);
+        ensureRoomFor(productExternalId, stored.size());
+
+        boolean hasPrincipal = productImageRepository
+                .findFirstByProductExternalIdAndPrincipalTrue(productExternalId)
+                .isPresent();
+
+        List<ProductImageEntity> newImages = new ArrayList<>();
+
+        for (StoredImage image : stored) {
+            newImages.add(ProductImageEntity.builder()
+                    .imagePath(image.imagePath())
+                    .publicId(image.publicId())
+                    .secureUrl(image.secureUrl())
+                    .principal(!hasPrincipal && newImages.isEmpty())
+                    .product(product)
+                    .build());
+        }
+
+        List<ProductImageEntity> savedImages = productImageRepository.saveAllAndFlush(newImages);
+        operation.confirmUploads();
+
+        return savedImages.stream()
+                .map(productImageMapper::toResponse)
+                .toList();
+    }
+
     @Override
-    @Transactional
     public void delete(UUID productExternalId, UUID imageExternalId) {
-        ensureProductExists(productExternalId);
+        ImageOperation operation = imageStorage.begin();
+
+        new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> remove(productExternalId, imageExternalId, operation));
+
+        // El borrado ya quedo registrado junto con el cambio; recien confirmado se intenta eliminar el recurso.
+        operation.afterCommit();
+    }
+
+    private void remove(UUID productExternalId, UUID imageExternalId, ImageOperation operation) {
+        lockProduct(productExternalId);
 
         ProductImageEntity image = productImageRepository
                 .findByExternalIdAndProductExternalId(imageExternalId, productExternalId)
@@ -123,13 +148,25 @@ public class ProductImageService implements IProductImageService {
                     });
         }
 
-        imageFiles.deleteStored(image.getImagePath());
+        operation.deleteOnCommit(ImageRef.ofNullable(image.getPublicId()));
+    }
+
+    private ProductEntity lockProduct(UUID productExternalId) {
+        return productRepository.findByExternalIdForUpdate(productExternalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found. ID: ", productExternalId));
+    }
+
+    private void ensureRoomFor(UUID productExternalId, int newImages) {
+        if (productImageRepository.countByProductExternalId(productExternalId) + newImages > MAX_IMAGES_PER_PRODUCT) {
+            throw new BadRequestException("A product can have at most " + MAX_IMAGES_PER_PRODUCT + " images.");
+        }
     }
 
     @Override
     @Transactional
     public ProductImageResponseDTO setPrincipal(UUID productExternalId, UUID imageExternalId) {
-        ensureProductExists(productExternalId);
+        // Con el mismo bloqueo que altas y bajas: nunca quedan dos principales ni ninguna.
+        lockProduct(productExternalId);
 
         ProductImageEntity selected = productImageRepository
                 .findByExternalIdAndProductExternalId(imageExternalId, productExternalId)
