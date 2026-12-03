@@ -1,6 +1,6 @@
-# Campañas y promociones (Etapa 3, backend)
+# Campañas y promociones (backend y administración en Gestión)
 
-Las promociones alimentan al motor de precios existente (`PricingEngine` / `PricingService`): el carrito, el checkout y el catálogo no calculan nada por su cuenta. Esta etapa agrega el origen real de promociones (`DatabasePromotionSource`) y la administración.
+Este documento describe el backend (Etapa 3) y cómo se administra desde el frontend, en la sección Gestión (Etapa C, repositorio `vinoteca-api`). Las promociones alimentan al motor de precios existente (`PricingEngine` / `PricingService`): el carrito, el checkout y el catálogo no calculan nada por su cuenta. Esta etapa agrega el origen real de promociones (`DatabasePromotionSource`) y la administración.
 
 ## Modelo (migración V7, `db/manual/etapa7`)
 
@@ -44,8 +44,63 @@ Administración (permisos `CAMPAIGN_*` / `PROMOTION_*`):
 | `POST /api/promotions`, `PUT /{id}`, `GET /{id}`, `GET` | `PROMOTION_CREATE` / `_UPDATE` / `_READ` / `_LIST` |
 | `POST /api/promotions/{id}/activate`, `/deactivate` | `PROMOTION_ACTIVATE` / `_DEACTIVATE` |
 | `POST /api/promotions/{id}/variants`, `DELETE .../variants/{variantId}`, `POST .../variants/products/{productId}` | `PROMOTION_MANAGE_SCOPE` |
+| `POST`/`DELETE /api/promotions/{id}/scopes` (producto, categoría o marca completos) | `PROMOTION_MANAGE_SCOPE` |
+| `GET /api/promotions/{id}/scopes` | `PROMOTION_READ` |
 
 Públicos (sin sesión, solo lo vigente): `GET /api/catalog/campaigns`, `/api/catalog/campaigns/{slug}`, `/api/catalog/promotions`, `/api/catalog/promotions/variants/{variantId}`.
+
+## Administración en Gestión (frontend)
+
+Las pantallas viven en `/management` (carga diferida) y cada ruta se habilita por permiso, no por rol: ADMIN y EMPLOYEE entran según los permisos de su sesión (el backend vuelve a validar todo).
+
+| Pantalla | Ruta | Permiso |
+|---|---|---|
+| Listado de campañas | `/management/campaigns` | `CAMPAIGN_LIST` |
+| Alta / edición de campaña | `/management/campaigns/new`, `/:id/edit` | `CAMPAIGN_CREATE` / `CAMPAIGN_UPDATE` |
+| Detalle de campaña | `/management/campaigns/:id` | `CAMPAIGN_READ` |
+| Listado de promociones | `/management/promotions` | `PROMOTION_LIST` |
+| Alta / edición de promoción | `/management/promotions/new`, `/:id/edit` | `PROMOTION_CREATE` / `PROMOTION_UPDATE` |
+| Detalle de promoción | `/management/promotions/:id` | `PROMOTION_READ` |
+
+### Campañas
+
+- **Listado:** paginado en el backend, más nuevas primero, con filtro por publicación (todas, publicadas, no publicadas). Página y filtro viajan en la URL.
+- **Formulario:** nombre, descripción, `slug` (si se deja vacío lo genera el backend), vigencia (fecha y hora de Argentina), portada y, solo con `CAMPAIGN_SEND_EMAIL`, la casilla «Enviar email al publicar la campaña» (desmarcada por defecto).
+- **Detalle:** datos, estado, publicar o despublicar con confirmación (avisa del correo si corresponde y, si no se envió, explica por qué) y la sección «Promociones de la campaña».
+- **Promociones de la campaña:** lista las de la campaña con su estado efectivo, permite quitarlas de la campaña, incorporar una existente y **crear una nueva** (ver más abajo).
+- Una campaña no se puede publicar sin al menos una promoción.
+
+### Promociones
+
+- **Listado:** paginado en el backend, con los únicos filtros que soporta (`active`, `campaignId`, `independent`), combinables: activación (todas, activas, inactivas) y origen (todas, independientes o una campaña). Muestra nombre, tipo, estado efectivo, vigencia, campaña y resumen de alcances. No hay búsqueda por texto ni filtro por tipo o por estado efectivo: requerirían cambios en el backend.
+- **Estado efectivo** (lo que de verdad pasa en la tienda, distinto de «activa»): *Aplicándose*, *Activa, no se aplica* (con el motivo: su campaña no está publicada o vigente, o ninguna de sus variantes está activa), *Programada*, *Vencida* e *Inactiva*. Si la campaña no se puede consultar, se indica «campaña sin verificar».
+- **Tipos:**
+  - `PERCENT_OFF`: porcentaje de descuento (mayor que 0 y hasta 100, hasta 2 decimales).
+  - `AMOUNT_OFF`: importe de descuento **por unidad**, menor que el precio de cada variante.
+  - `FIXED_PRICE`: precio promocional por variante (menor que el precio de lista); solo admite variantes puntuales.
+  - `BUY_X_PAY_Y`: se llevan de 2 a 100 unidades y se paga al menos 1 y menos de las que se llevan (2x1, 3x2).
+- **Formulario:** muestra solo los campos del tipo elegido y valida con las mismas reglas que el backend, que sigue decidiendo. Al crear, el fin tiene que ser futuro; al editar, solo si cambian las fechas. Una promoción de campaña tiene que quedar dentro de la vigencia de la campaña. Cambiar el tipo de una promoción existente avisa lo que provoca: dejar `FIXED_PRICE` borra los precios promocionales y pasar a `FIXED_PRICE` con productos, categorías o marcas completos no se permite.
+- **Activación:** desde el detalle, con confirmación. Exige que no haya vencido, que tenga al menos una variante o alcance y, en `FIXED_PRICE`, el precio de cada variante; si el backend la rechaza, el motivo se muestra tal cual.
+- **Vigencia y activación (resumen):** inicio inclusivo, fin exclusivo, hora de Argentina; no hay tareas programadas. Una promoción se aplica solo si está activa y vigente y, si pertenece a una campaña, la campaña está publicada y vigente.
+
+### Alcances (variantes, productos, categorías y marcas)
+
+- **Alta:** se pueden elegir los alcances iniciales y viajan en el mismo `POST` que los datos (en `FIXED_PRICE`, con el precio de cada variante).
+- **Detalle:** con `PROMOTION_MANAGE_SCOPE` se agregan y quitan (quitar pide confirmación); sin ese permiso se ve en solo lectura. Cada operación actualiza el detalle. En `FIXED_PRICE` las variantes sin precio se marcan y el precio se puede completar o corregir.
+- **Selectores:** las variantes se buscan por nombre de producto (se muestra producto, variante y precio de lista), los productos se buscan por nombre y las categorías y marcas se filtran de la lista de activas. Lo ya asociado aparece marcado y no se puede agregar de nuevo. Los cuatro tipos de alcance se distinguen con insignia y color, siempre con texto.
+- Solo se pueden agregar variantes activas de productos activos, y productos, categorías y marcas activos. Productos, categorías y marcas son dinámicos (ver «Alcances de una promoción»). «Agregar todas las variantes de un producto» existe en el backend pero no tiene pantalla.
+
+### Crear una promoción desde una campaña
+
+En el detalle de la campaña, «Crear promoción» (con `PROMOTION_CREATE`; no aparece en campañas vencidas) abre `/management/promotions/new?campaignId=<id>&returnUrl=/management/campaigns/<id>`. El formulario:
+
+1. Precarga la campaña y la muestra bloqueada.
+2. Parte de su vigencia y no deja salirse de ella.
+3. Permite los cuatro tipos y elegir los alcances iniciales, con los precios por variante en `FIXED_PRICE`.
+4. Crea todo con un único `POST` que incluye `campaignId`.
+5. Al guardar o cancelar vuelve a la campaña, y su lista de promociones se carga de nuevo.
+
+`returnUrl` solo se acepta si es una ruta interna de `/management` (sin `//`, esquemas, `..` ni caracteres de control); cualquier otro valor se ignora y se vuelve al detalle de la promoción creada. Un `campaignId` que no es un UUID se ignora y el formulario lo avisa.
 
 ## Correo al publicar
 

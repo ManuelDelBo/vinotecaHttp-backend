@@ -167,4 +167,120 @@ class PublicPromotionCatalogIntegrationTest extends AbstractPromotionIntegration
         mockMvc.perform(get("/api/campaigns")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/promotions")).andExpect(status().isUnauthorized());
     }
+
+    // ------------------------------------------------------------------ cantidad de promociones visibles
+
+    /** Campana vigente (publicada) sin promociones activadas todavia: crea la campana, le asocia las promociones y la publica. */
+    private String campaignWithPromotions(String admin, String slug, String... promotionBodies) throws Exception {
+        String campaign = idOf(postJson(admin, "/api/campaigns", campaignJson("Camp " + slug, slug, now().minusDays(1), now().plusDays(5)))
+                .andExpect(status().isCreated()));
+        for (String body : promotionBodies) {
+            createPromotion(admin, body.replace("CAMPAIGN_ID", campaign));
+        }
+        activateCampaign(admin, campaign);
+        return campaign;
+    }
+
+    @Test
+    void campaignListing_countsOnlyTheVisiblePromotions_notTheAssociatedOnes() throws Exception {
+        String admin = adminToken();
+        ProductVariantEntity variant = wine("1000.00");
+        String slug = "conteo-" + shortId();
+        String start = now().minusHours(1).toString();
+        String end = now().plusDays(2).toString();
+
+        String campaign = campaignWithPromotions(admin, slug,
+                // Visible: activa, vigente y con descuento real
+                "{\"name\":\"Visible 1\",\"type\":\"PERCENT_OFF\",\"discountValue\":10,\"startAt\":\"" + start + "\",\"endAt\":\"" + end
+                        + "\",\"campaignId\":\"CAMPAIGN_ID\",\"variants\":" + variantsJson(variant) + "}",
+                "{\"name\":\"Visible 2\",\"type\":\"BUY_X_PAY_Y\",\"buyQty\":2,\"payQty\":1,\"startAt\":\"" + start + "\",\"endAt\":\"" + end
+                        + "\",\"campaignId\":\"CAMPAIGN_ID\",\"variants\":" + variantsJson(variant) + "}",
+                // Asociada pero sin activar
+                "{\"name\":\"Borrador\",\"type\":\"PERCENT_OFF\",\"discountValue\":50,\"startAt\":\"" + start + "\",\"endAt\":\"" + end
+                        + "\",\"campaignId\":\"CAMPAIGN_ID\",\"variants\":" + variantsJson(variant) + "}",
+                // Activa pero todavia no empezo
+                "{\"name\":\"Futura\",\"type\":\"PERCENT_OFF\",\"discountValue\":30,\"startAt\":\"" + now().plusDays(1) + "\",\"endAt\":\"" + now().plusDays(3)
+                        + "\",\"campaignId\":\"CAMPAIGN_ID\",\"variants\":" + variantsJson(variant) + "}");
+
+        String[] ids = promotionIdsOf(admin, campaign);
+        activatePromotion(admin, ids[0]);
+        activatePromotion(admin, ids[1]);
+        activatePromotion(admin, ids[3]);
+
+        mockMvc.perform(get("/api/catalog/campaigns"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.slug=='" + slug + "')].promotionCount").value(2))
+                // El listado nunca trae el detalle: solo la cantidad
+                .andExpect(jsonPath("$[?(@.slug=='" + slug + "')].promotions").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.hasSize(0))));
+
+        mockMvc.perform(get("/api/catalog/campaigns/" + slug))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.promotionCount").value(2))
+                .andExpect(jsonPath("$.promotions", hasSize(2)));
+    }
+
+    @Test
+    void aCampaignWhosePromotionsAreNotVisible_isHiddenFromTheListing_butItsDetailStillAnswers() throws Exception {
+        String admin = adminToken();
+        ProductVariantEntity variant = wine("1000.00");
+        String slug = "vacia-" + shortId();
+
+        // La campana se publica (tiene una promocion) pero la promocion nunca se activa
+        campaignWithPromotions(admin, slug,
+                promotionJson("Sin activar", "PERCENT_OFF", "10", null, null, now().minusHours(1), now().plusDays(2), "CAMPAIGN_ID", variantsJson(variant)));
+
+        mockMvc.perform(get("/api/catalog/campaigns"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.slug=='" + slug + "')]").doesNotExist());
+
+        mockMvc.perform(get("/api/catalog/campaigns/" + slug))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.promotionCount").value(0))
+                .andExpect(jsonPath("$.promotions", hasSize(0)));
+    }
+
+    @Test
+    void aCampaignAppearsAndDisappearsFromTheListingWithTheRealDiscount() throws Exception {
+        String admin = adminToken();
+        ProductVariantEntity variant = wine("1000.00");
+        String slug = "visibilidad-" + shortId();
+        String campaign = campaignWithPromotions(admin, slug,
+                promotionJson("Unica", "PERCENT_OFF", "10", null, null, now().minusHours(1), now().plusDays(2), "CAMPAIGN_ID", variantsJson(variant)));
+        activatePromotion(admin, promotionIdsOf(admin, campaign)[0]);
+
+        mockMvc.perform(get("/api/catalog/campaigns")).andExpect(jsonPath("$[?(@.slug=='" + slug + "')].promotionCount").value(1));
+
+        // Si la unica variante deja de estar activa, ya no hay descuento real que mostrar
+        setVariantActive(variant, false);
+        mockMvc.perform(get("/api/catalog/campaigns")).andExpect(jsonPath("$[?(@.slug=='" + slug + "')]").doesNotExist());
+        mockMvc.perform(get("/api/catalog/campaigns/" + slug)).andExpect(jsonPath("$.promotionCount").value(0));
+
+        setVariantActive(variant, true);
+        mockMvc.perform(get("/api/catalog/campaigns")).andExpect(jsonPath("$[?(@.slug=='" + slug + "')].promotionCount").value(1));
+    }
+
+    @Test
+    void theCountNeverExposesAdministrativeData() throws Exception {
+        String admin = adminToken();
+        ProductVariantEntity variant = wine("1000.00");
+        String slug = "publica-" + shortId();
+        String campaign = campaignWithPromotions(admin, slug,
+                promotionJson("Unica", "PERCENT_OFF", "10", null, null, now().minusHours(1), now().plusDays(2), "CAMPAIGN_ID", variantsJson(variant)));
+        activatePromotion(admin, promotionIdsOf(admin, campaign)[0]);
+
+        mockMvc.perform(get("/api/catalog/campaigns"))
+                .andExpect(content().string(not(containsString("sendEmailOnPublish"))))
+                .andExpect(content().string(not(containsString("emailOutcome"))))
+                .andExpect(content().string(not(containsString("\"active\""))));
+    }
+
+    /** IDs externos de las promociones de la campana, en el orden en que se crearon. */
+    private String[] promotionIdsOf(String admin, String campaign) throws Exception {
+        String body = mockMvc.perform(get("/api/promotions").param("campaignId", campaign).param("sort", "id,asc")
+                        .header(org.springframework.http.HttpHeaders.AUTHORIZATION, bearer(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        java.util.List<String> ids = com.jayway.jsonpath.JsonPath.read(body, "$.content[*].id");
+
+        return ids.toArray(new String[0]);
+    }
 }

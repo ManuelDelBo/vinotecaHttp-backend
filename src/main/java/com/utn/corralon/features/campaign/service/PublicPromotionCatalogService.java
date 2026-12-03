@@ -51,12 +51,25 @@ public class PublicPromotionCatalogService {
         this.clock = clock;
     }
 
-    /** Campanas vigentes (sin el detalle de sus promociones). */
+    /**
+     * Campanas vigentes con al menos una promocion visible (sin el detalle de sus promociones, solo su cantidad). Una
+     * campana vigente cuyas promociones no tienen hoy ningun descuento real (inactivas, fuera de fecha, sin variantes
+     * activas...) no se lista: no hay nada que mostrarle al cliente.
+     */
     @Transactional(readOnly = true)
     public List<PublicCampaignDTO> currentCampaigns() {
-        return campaignRepository.findCurrent(LocalDateTime.now(clock)).stream()
-                .map(campaign -> toPublic(campaign, List.of()))
-                .toList();
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<PublicCampaignDTO> result = new ArrayList<>();
+
+        for (CampaignEntity campaign : campaignRepository.findCurrent(now)) {
+            int visible = publicPromotions(promotionRepository.findCurrentByCampaign(campaign.getId(), now), null).size();
+
+            if (visible > 0) {
+                result.add(toPublic(campaign, visible, List.of()));
+            }
+        }
+
+        return result;
     }
 
     /** Detalle de una campana vigente con sus promociones vigentes. 404 si no existe o no esta vigente. */
@@ -67,7 +80,9 @@ public class PublicPromotionCatalogService {
         CampaignEntity campaign = campaignRepository.findCurrentBySlug(slug, now)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign not found. Slug: ", slug));
 
-        return toPublic(campaign, publicPromotions(promotionRepository.findCurrentByCampaign(campaign.getId(), now), null));
+        List<PublicPromotionDTO> promotions = publicPromotions(promotionRepository.findCurrentByCampaign(campaign.getId(), now), null);
+
+        return toPublic(campaign, promotions.size(), promotions);
     }
 
     /** Promociones vigentes que no pertenecen a ninguna campana. */
@@ -108,7 +123,7 @@ public class PublicPromotionCatalogService {
         return result;
     }
 
-    private static PublicCampaignDTO toPublic(CampaignEntity campaign, List<PublicPromotionDTO> promotions) {
+    private static PublicCampaignDTO toPublic(CampaignEntity campaign, int promotionCount, List<PublicPromotionDTO> promotions) {
         return new PublicCampaignDTO(
                 campaign.getExternalId(),
                 campaign.getName(),
@@ -117,6 +132,7 @@ public class PublicPromotionCatalogService {
                 CampaignMapper.coverUrl(campaign),
                 campaign.getStartAt(),
                 campaign.getEndAt(),
+                promotionCount,
                 promotions);
     }
 }
