@@ -1,5 +1,8 @@
 package com.utn.corralon.features.productVariant.controller;
 
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.domain.Pageable;
+import com.utn.corralon.features.productVariant.dto.StockPageDTO;
 import com.utn.corralon.features.productVariant.dto.ProductVariantRequestDTO;
 import com.utn.corralon.features.productVariant.dto.ProductVariantResponseDTO;
 import com.utn.corralon.features.productVariant.service.IProductVariantService;
@@ -110,6 +113,21 @@ public class ProductVariantController {
         return ResponseEntity
                 .status(HttpStatus.NO_CONTENT)
                 .build();
+    }
+
+    @GetMapping("/stock")
+    @PreAuthorize("hasAuthority('STOCK_READ')")
+    @Operation(summary = "Stock por variante",
+            description = "Variantes activas paginadas: primero las de stock bajo y luego por cantidad")
+    public ResponseEntity<StockPageDTO> stock(
+            @Parameter(description = "Nombre del producto o atributo") @RequestParam(required = false) String search,
+            @Parameter(description = "Parte del ID de la variante") @RequestParam(required = false) String id,
+            @Parameter(description = "ID de la categoria") @RequestParam(required = false) UUID categoryId,
+            @Parameter(description = "ID de la marca") @RequestParam(required = false) UUID brandId,
+            @Parameter(description = "ID del proveedor") @RequestParam(required = false) UUID supplierId,
+            @Parameter(description = "asc o desc") @RequestParam(required = false) String sort,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(productVariantService.getStock(search, id, categoryId, brandId, supplierId, sort, pageable));
     }
 
     @GetMapping("/search")

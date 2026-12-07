@@ -1,5 +1,8 @@
 package com.utn.corralon.features.user.service;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.auth.RegisterRequestDTO;
 import com.utn.corralon.features.user.dto.UserProfileUpdateDTO;
 import com.utn.corralon.features.user.dto.UserRequestDTO;
@@ -12,7 +15,7 @@ import java.util.UUID;
 public interface IUserService {
     UserResponseDTO create(UserRequestDTO dto);
     UserResponseDTO register(RegisterRequestDTO dto);
-    List<UserResponseDTO> getAll();
+    Page<UserResponseDTO> getAll(Roles role, Pageable pageable);
     UserResponseDTO getByExternalId(UUID externalId);
     UserResponseDTO getByEmail(String email);
     /**
@@ -30,6 +33,6 @@ public interface IUserService {
      *                      deshabilitar su propia cuenta
      */
     void delete(UUID externalId, String actorUsername);
-    List<UserResponseDTO> getInactiveUsers();
+    Page<UserResponseDTO> getInactiveUsers(Roles role, Pageable pageable);
     void activate(UUID externalId);
 }

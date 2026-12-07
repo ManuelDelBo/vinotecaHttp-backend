@@ -1,5 +1,10 @@
 package com.utn.corralon.features.catalog.controller;
 
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.features.product.specification.ProductListingFilter;
+import java.math.BigDecimal;
 import com.utn.corralon.features.brand.service.IBrandService;
 import com.utn.corralon.features.catalog.dto.CatalogOptionDTO;
 import com.utn.corralon.features.category.service.ICategoryService;
@@ -70,13 +75,20 @@ public class CatalogController {
     @GetMapping("/products")
     @Operation(summary = "Productos del catalogo",
             description = "Productos activos con al menos una variante activa. Primero los que tienen stock; "
-                    + "los que no, al final e identificados con available=false")
-    public ResponseEntity<List<ProductResponseDTO>> getProducts(
+                    + "los que no, al final e identificados con available=false. Paginado")
+    public ResponseEntity<Page<ProductResponseDTO>> getProducts(
             @Parameter(description = "Nombre del producto (busqueda parcial)") @RequestParam(required = false) String name,
-            @Parameter(description = "ID del proveedor") @RequestParam(required = false) UUID supplierId,
-            @Parameter(description = "ID de la categoria") @RequestParam(required = false) UUID categoryId,
-            @Parameter(description = "ID de la marca") @RequestParam(required = false) UUID brandId) {
-        return ResponseEntity.ok(productService.searchCatalog(name, supplierId, categoryId, brandId));
+            @Parameter(description = "IDs de proveedor") @RequestParam(required = false) List<UUID> supplierId,
+            @Parameter(description = "IDs de categoria") @RequestParam(required = false) List<UUID> categoryId,
+            @Parameter(description = "IDs de marca") @RequestParam(required = false) List<UUID> brandId,
+            @Parameter(description = "Solo estos productos") @RequestParam(required = false) List<UUID> ids,
+            @Parameter(description = "Precio \"desde\" minimo") @RequestParam(required = false) BigDecimal minPrice,
+            @Parameter(description = "Precio \"desde\" maximo") @RequestParam(required = false) BigDecimal maxPrice,
+            @Parameter(description = "Solo productos con stock") @RequestParam(defaultValue = "false") boolean inStock,
+            @Parameter(description = "price-asc, price-desc, name-asc, name-desc") @RequestParam(required = false) String order,
+            @PageableDefault(size = 12) Pageable pageable) {
+        return ResponseEntity.ok(productService.searchCatalog(new ProductListingFilter(
+                name, categoryId, brandId, supplierId, ids, minPrice, maxPrice, inStock, order), pageable));
     }
 
     @GetMapping("/products/{productId}/variants")

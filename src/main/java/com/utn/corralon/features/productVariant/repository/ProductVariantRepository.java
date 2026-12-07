@@ -12,6 +12,10 @@ import java.util.UUID;
 @Repository
 public interface ProductVariantRepository extends JpaRepository<ProductVariantEntity, Long>, JpaSpecificationExecutor<ProductVariantEntity> {
 
+    long countByActiveTrue();
+
+    long countByActiveTrueAndStockLessThan(Integer stock);
+
     Optional<ProductVariantEntity> findByExternalId(UUID externalId);
     Optional<ProductVariantEntity> findByExternalIdAndActiveTrue(UUID externalId);
 

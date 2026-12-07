@@ -1,5 +1,13 @@
 package com.utn.corralon.features.productVariant.service;
 
+import org.springframework.data.web.PagedModel;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.features.productVariant.specification.StockListingSpecification;
+import com.utn.corralon.features.productVariant.dto.StockRowDTO;
+import com.utn.corralon.features.productVariant.dto.StockPageDTO;
+import com.utn.corralon.config.PageRequests;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.features.product.entity.ProductEntity;
@@ -175,6 +183,29 @@ public class ProductVariantService implements IProductVariantService {
                 .stream()
                 .map(productVariantMapper::toResponse)
                 .toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    @Override
+    public StockPageDTO getStock(String search, String idPart, UUID categoryId, UUID brandId, UUID supplierId,
+                                 String sort, Pageable pageable) {
+        Page<StockRowDTO> rows = productVariantRepository
+                .findAll(StockListingSpecification.of(search, idPart, categoryId, brandId, supplierId, sort),
+                        PageRequests.of(pageable, Sort.unsorted()))
+                .map(variant -> {
+                    ProductEntity product = variant.getProduct();
+                    return new StockRowDTO(productVariantMapper.toResponse(variant),
+                            product.getCategory().getExternalId(), product.getCategory().getName(),
+                            product.getBrand().getExternalId(), product.getBrand().getName(),
+                            product.getSupplier().getExternalId(), product.getSupplier().getName());
+                });
+
+        return new StockPageDTO(rows.getContent(),
+                new PagedModel.PageMetadata(rows.getSize(), rows.getNumber(), rows.getTotalElements(),
+                        rows.getTotalPages()),
+                productVariantRepository.countByActiveTrue(),
+                productVariantRepository.countByActiveTrueAndStockLessThan(
+                        StockListingSpecification.LOW_STOCK_THRESHOLD));
     }
 
     //GET ALL INACTIVES

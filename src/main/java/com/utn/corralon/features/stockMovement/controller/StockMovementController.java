@@ -1,5 +1,8 @@
 package com.utn.corralon.features.stockMovement.controller;
 
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
 import com.utn.corralon.features.stockMovement.dto.StockMovementResponseDTO;
 import com.utn.corralon.features.stockMovement.service.IStockMovementService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,10 +28,11 @@ public class StockMovementController {
 
     @GetMapping("/variant/{variantId}")
     @PreAuthorize("hasAuthority('STOCK_MOVEMENT_LIST_BY_VARIANT')")
-    @Operation(summary = "Obtener movimientos por variante", description = "Retorna todos los movimientos de stock de una variante de producto")
-    public ResponseEntity<List<StockMovementResponseDTO>> getMovementsByVariant(
-            @Parameter(description = "ID externo de la variante de producto") @PathVariable UUID variantId) {
-        return ResponseEntity.ok(stockMovementService.getMovementsByVariant(variantId));
+    @Operation(summary = "Obtener movimientos por variante", description = "Retorna, paginados y del mas reciente al mas antiguo, los movimientos de stock de una variante")
+    public ResponseEntity<Page<StockMovementResponseDTO>> getMovementsByVariant(
+            @Parameter(description = "ID externo de la variante de producto") @PathVariable UUID variantId,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(stockMovementService.getMovementsByVariant(variantId, pageable));
     }
 
     @GetMapping("/{externalId}")

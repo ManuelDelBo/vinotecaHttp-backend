@@ -1,5 +1,6 @@
 package com.utn.corralon.features.product.entity;
 
+import org.hibernate.annotations.BatchSize;
 import com.utn.corralon.features.productImage.entity.ProductImageEntity;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import com.utn.corralon.features.supplier.entity.SupplierEntity;
@@ -38,9 +39,11 @@ public class ProductEntity {
     @Column(name = "active", nullable = false)
     private boolean active;
 
+    @BatchSize(size = 100)
     @OneToMany(mappedBy = "product", fetch = FetchType.LAZY)
     private List<ProductVariantEntity> productVariants;
 
+    @BatchSize(size = 100)
     @OneToMany(mappedBy = "product", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ProductImageEntity> productImages;
 

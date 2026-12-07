@@ -201,9 +201,7 @@ class RegistrationBirthDateIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(status().isNoContent());
         login(email, "otra-clave-segura-2");
         login(staffEmail, PASSWORD);
-        mockMvc.perform(get("/api/users").header(HttpHeaders.AUTHORIZATION, bearer(admin)))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString(email)));
+        assertThat(allUsers(admin, "/api/users")).extracting(row -> row.get("email")).contains(email);
 
         // Al editar el perfil se guarda la fecha enviada (la ficticia de la migracion se puede corregir).
         UserEntity stored = userRepository.findByEmail(email).orElseThrow();

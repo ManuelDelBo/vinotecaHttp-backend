@@ -1,5 +1,10 @@
 package com.utn.corralon.features.user.service;
 
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.config.PageRequests;
+import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.EmailAlreadyExistsException;
 import com.utn.corralon.exception.ResourceNotFoundException;
@@ -96,19 +101,8 @@ public class UserService implements IUserService {
     }
 
     @Override
-    public List<UserResponseDTO> getAll() {
-        Set<Long> usersWithValidLink = emailVerification.usersWithValidLink();
-
-        return userRepository.findAllByActiveTrue().stream()
-                .filter(user -> !UserPurgeService.isAnonymized(user.getEmail()))
-                .map(user -> {
-                    CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
-                            .orElse(null);
-                    UserResponseDTO dto = userMapper.toResponse(user, credentials);
-                    dto.setVerificationStatus(EmailVerificationService.statusOf(user, usersWithValidLink));
-                    return dto;
-                })
-                .toList();
+    public Page<UserResponseDTO> getAll(Roles role, Pageable pageable) {
+        return listing(true, role, pageable);
     }
 
     @Override
@@ -463,20 +457,8 @@ public class UserService implements IUserService {
     }
 
     @Override
-    public List<UserResponseDTO> getInactiveUsers() {
-        Set<Long> usersWithValidLink = emailVerification.usersWithValidLink();
-
-        return userRepository.findAllByActiveFalse().stream()
-                // Las cuentas anonimizadas (eliminadas) no se listan.
-                .filter(user -> !UserPurgeService.isAnonymized(user.getEmail()))
-                .map(user -> {
-                    CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
-                            .orElse(null);
-                    UserResponseDTO dto = userMapper.toResponse(user, credentials);
-                    dto.setVerificationStatus(EmailVerificationService.statusOf(user, usersWithValidLink));
-                    return dto;
-                })
-                .toList();
+    public Page<UserResponseDTO> getInactiveUsers(Roles role, Pageable pageable) {
+        return listing(false, role, pageable);
     }
 
     @Override
@@ -499,6 +481,20 @@ public class UserService implements IUserService {
 
         userRepository.save(entity);
         credentialsRepository.save(credentials);
+    }
+
+    private Page<UserResponseDTO> listing(boolean active, Roles role, Pageable pageable) {
+        Set<Long> usersWithValidLink = emailVerification.usersWithValidLink();
+
+        return userRepository.findListing(active, role, "%" + UserPurgeService.ANONYMIZED_DOMAIN,
+                        PageRequests.of(pageable, Sort.by("id")))
+                .map(user -> {
+                    CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
+                            .orElse(null);
+                    UserResponseDTO dto = userMapper.toResponse(user, credentials);
+                    dto.setVerificationStatus(EmailVerificationService.statusOf(user, usersWithValidLink));
+                    return dto;
+                });
     }
 
 }

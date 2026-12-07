@@ -1,5 +1,6 @@
 package com.utn.corralon.features.category.entity;
 
+import org.hibernate.annotations.BatchSize;
 import com.utn.corralon.features.product.entity.ProductEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -13,6 +14,7 @@ import java.util.UUID;
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
+@BatchSize(size = 100)
 @Entity
 @Table(name = "categories")
 public class CategoryEntity {

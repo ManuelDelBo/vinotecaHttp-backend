@@ -1,5 +1,11 @@
 package com.utn.corralon.features.product.service;
 
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.features.product.specification.ProductListingSpecification;
+import com.utn.corralon.features.product.specification.ProductListingFilter;
+import com.utn.corralon.config.PageRequests;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import com.utn.corralon.features.stockMovement.service.IStockService;
 import com.utn.corralon.exception.BusinessRuleException;
@@ -14,17 +20,14 @@ import com.utn.corralon.features.product.dto.ProductResponseDTO;
 import com.utn.corralon.features.product.entity.ProductEntity;
 import com.utn.corralon.features.product.mapper.ProductMapper;
 import com.utn.corralon.features.product.repository.ProductRepository;
-import com.utn.corralon.features.product.specification.ProductSpecification;
 import com.utn.corralon.features.productVariant.dto.DisabledVariantDTO;
 import com.utn.corralon.features.productVariant.repository.ProductVariantRepository;
 import com.utn.corralon.features.supplier.entity.SupplierEntity;
 import com.utn.corralon.features.supplier.repository.SupplierRepository;
 import jakarta.transaction.Transactional;
 import lombok.AllArgsConstructor;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -204,53 +207,33 @@ public class ProductService implements IProductService{
         return inactiveVariants.size();
     }
 
-    // Catalogo publico: solo productos con al menos una variante activa, con
-    // los que tienen stock primero.
-    @Transactional
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     @Override
-    public List<ProductResponseDTO> searchCatalog(String name, UUID supplierId, UUID categoryId, UUID brandId) {
-        return search(name, supplierId, categoryId, brandId).stream()
-                .filter(product -> Boolean.TRUE.equals(product.getHasActiveVariants()))
-                .sorted(Comparator
-                        .comparing((ProductResponseDTO product) -> !Boolean.TRUE.equals(product.getAvailable()))
-                        .thenComparing(ProductResponseDTO::getName, String.CASE_INSENSITIVE_ORDER))
-                .toList();
+    public Page<ProductResponseDTO> searchCatalog(ProductListingFilter filter, Pageable pageable) {
+        return listing(filter, true, true, pageable);
     }
 
     //SEARCH WITH FILTERS
-    @Transactional
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     @Override
-    public List<ProductResponseDTO> search(String name, UUID supplierId, UUID categoryId, UUID brandId){
-        Specification<ProductEntity> specification = Specification
-                .where(ProductSpecification.hasName(name))
-                .and(ProductSpecification.isActive(true))
-                .and(ProductSpecification.hasSupplier(supplierId))
-                .and(ProductSpecification.hasCategory(categoryId))
-                .and(ProductSpecification.hasBrand(brandId));
-
-        return productRepository.findAll(specification)
-                .stream()
-                .map(productMapper::toResponse)
-                .toList();
+    public Page<ProductResponseDTO> search(ProductListingFilter filter, Pageable pageable) {
+        return listing(filter, true, false, pageable);
     }
 
     //LIST ALL INACTIVES
-    @Transactional
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     @Override
-    public List<ProductResponseDTO> getInactive(String name, UUID supplierId, UUID categoryId, UUID brandId) {
+    public Page<ProductResponseDTO> getInactive(ProductListingFilter filter, Pageable pageable) {
+        return listing(filter, false, false, pageable);
+    }
 
-        Specification<ProductEntity> specification = Specification
-                .where(ProductSpecification.hasName(name))
-                .and(ProductSpecification.isActive(false))
-                .and(ProductSpecification.hasSupplier(supplierId))
-                .and(ProductSpecification.hasCategory(categoryId))
-                .and(ProductSpecification.hasBrand(brandId));
-
+    private Page<ProductResponseDTO> listing(ProductListingFilter filter, boolean active, boolean catalog,
+                                             Pageable pageable) {
+        // El orden lo arma la especificacion (depende de las variantes): la pagina va sin sort.
         return productRepository
-                .findAll(specification)
-                .stream()
-                .map(productMapper::toResponse)
-                .toList();
+                .findAll(ProductListingSpecification.of(filter, active, catalog),
+                        PageRequests.of(pageable, Sort.unsorted()))
+                .map(productMapper::toResponse);
     }
 
     //GET BY ID

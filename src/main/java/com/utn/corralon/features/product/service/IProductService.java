@@ -1,5 +1,8 @@
 package com.utn.corralon.features.product.service;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.features.product.specification.ProductListingFilter;
 import com.utn.corralon.features.product.dto.ProductDeleteResponseDTO;
 import com.utn.corralon.features.product.dto.ProductRequestDTO;
 import com.utn.corralon.features.product.dto.ProductResponseDTO;
@@ -11,7 +14,7 @@ import java.util.UUID;
 public interface IProductService {
     ProductResponseDTO getById(UUID externalId);
     ProductResponseDTO getInactiveByExternalId(UUID externalId);
-    List<ProductResponseDTO> search(String name, UUID supplierId, UUID categoryId, UUID brandId);
+    Page<ProductResponseDTO> search(ProductListingFilter filter, Pageable pageable);
     ProductResponseDTO create(ProductRequestDTO productRequestDTO);
     ProductResponseDTO update(UUID externalId,
                               ProductRequestDTO productRequestDTO);
@@ -28,6 +31,6 @@ public interface IProductService {
      * Busqueda del catalogo publico: productos activos con al menos una
      * variante activa, ordenados con los que tienen stock primero.
      */
-    List<ProductResponseDTO> searchCatalog(String name, UUID supplierId, UUID categoryId, UUID brandId);
-    List<ProductResponseDTO> getInactive(String name, UUID supplierId, UUID categoryId, UUID brandId);
+    Page<ProductResponseDTO> searchCatalog(ProductListingFilter filter, Pageable pageable);
+    Page<ProductResponseDTO> getInactive(ProductListingFilter filter, Pageable pageable);
 }

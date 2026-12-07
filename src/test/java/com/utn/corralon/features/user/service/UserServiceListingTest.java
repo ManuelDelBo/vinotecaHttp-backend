@@ -14,6 +14,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -21,6 +24,10 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -63,10 +70,11 @@ class UserServiceListingTest {
     @Test
     void getAll_doesNotFailWhenAUserHasNoCredentials() {
         UserEntity orphan = userWithoutCredentials();
-        when(userRepository.findAllByActiveTrue()).thenReturn(List.of(orphan));
+        when(userRepository.findListing(eq(true), isNull(), anyString(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(orphan)));
         when(credentialsRepository.findByUsername(orphan.getEmail())).thenReturn(Optional.empty());
 
-        List<UserResponseDTO> users = service().getAll();
+        List<UserResponseDTO> users = service().getAll(null, PageRequest.of(0, 20)).getContent();
 
         assertThat(users).hasSize(1);
         assertThat(users.get(0).getRoles()).isEmpty();
@@ -76,9 +84,10 @@ class UserServiceListingTest {
     void getInactiveUsers_doesNotFailWhenAUserHasNoCredentials() {
         UserEntity orphan = userWithoutCredentials();
         orphan.setActive(false);
-        when(userRepository.findAllByActiveFalse()).thenReturn(List.of(orphan));
+        when(userRepository.findListing(eq(false), isNull(), anyString(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(orphan)));
         when(credentialsRepository.findByUsername(orphan.getEmail())).thenReturn(Optional.empty());
 
-        assertThat(service().getInactiveUsers()).hasSize(1);
+        assertThat(service().getInactiveUsers(null, PageRequest.of(0, 20)).getContent()).hasSize(1);
     }
 }
