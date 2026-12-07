@@ -12,9 +12,10 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Como se aplica un pedido de alta o edicion sobre una direccion, incluida su ubicacion geografica (opcional). El punto
- * solo se guarda si el cliente lo confirmo; la fecha de confirmacion la pone el servidor. Compatibilidad: un cliente que
- * no conoce los campos nuevos no los manda, y no pierde lo guardado salvo que cambie el domicilio al que correspondian.
+ * Como se aplica un pedido de alta o edicion sobre una direccion y que se exige para enviar a ella. Solo hay envios
+ * dentro de Argentina y toda direccion que se guarda queda con pais AR y un punto confirmado por el cliente; la fecha de
+ * confirmacion la pone el servidor. Lo que no se manda se conserva, salvo que cambie el domicilio al que correspondia el
+ * punto. Las direcciones anteriores a esta regla no se tocan, pero no sirven para envios hasta completarlas.
  *
  * <ul>
  *   <li>Provincia y pais: ausentes se conservan; en blanco se borran.</li>
@@ -24,18 +25,38 @@ import java.util.Objects;
  *       pais (mayusculas y espacios no cuentan).</li>
  * </ul>
  */
-final class AddressLocationRules {
+public final class AddressLocationRules {
+
+    public static final String COUNTRY = "AR";
+    public static final String ONLY_ARGENTINA = "Solo realizamos envíos dentro de Argentina.";
+    public static final String LOCATION_REQUIRED = "Marcá el domicilio en el mapa y confirmá la ubicación.";
+    public static final String OUTSIDE_ARGENTINA = "El punto marcado está fuera de Argentina. Marcá otro en el mapa.";
+    public static final String NOT_DELIVERABLE =
+            "La dirección elegida no tiene una ubicación confirmada en Argentina. Editala en Mi perfil antes de pedir el envío.";
 
     private static final int COORDINATE_DECIMALS = 6;
 
     private AddressLocationRules() {
     }
 
-    /** Rechaza combinaciones incompletas ANTES de tocar nada. */
+    /** Si se puede enviar a la direccion: en Argentina y con un punto confirmado. */
+    public static boolean isDeliverable(AddressEntity address) {
+        return COUNTRY.equalsIgnoreCase(address.getCountryCode())
+                && address.getLatitude() != null
+                && address.getLongitude() != null
+                && address.getLocationConfirmedAt() != null
+                && ArgentinaTerritory.contains(address.getLatitude(), address.getLongitude());
+    }
+
+    /** Rechaza otros paises y combinaciones incompletas ANTES de tocar nada. */
     static void validate(AddressRequestDTO dto) {
         boolean latitude = dto.getLatitude() != null;
         boolean longitude = dto.getLongitude() != null;
 
+        String country = dto.getCountryCode() == null ? null : dto.getCountryCode().trim();
+        if (country != null && !country.isEmpty() && !COUNTRY.equalsIgnoreCase(country)) {
+            throw new BadRequestException(ONLY_ARGENTINA);
+        }
         if (latitude != longitude) {
             throw new BadRequestException("La latitud y la longitud se envían juntas.");
         }
@@ -45,12 +66,18 @@ final class AddressLocationRules {
         if (!latitude && Boolean.TRUE.equals(dto.getLocationConfirmed())) {
             throw new BadRequestException("Para confirmar la ubicación hacen falta la latitud y la longitud.");
         }
+        // El pais declarado no alcanza: el punto tiene que estar en el territorio.
+        if (latitude && !ArgentinaTerritory.contains(dto.getLatitude(), dto.getLongitude())) {
+            throw new BadRequestException(OUTSIDE_ARGENTINA);
+        }
     }
 
     /**
      * Copia el pedido sobre la direccion (nueva o existente). El dueno nunca se toca.
      *
      * @param now momento de la confirmacion, si se guarda un punto nuevo
+     * @throws BadRequestException si el resultado no queda en Argentina con un punto confirmado; quien llama no debe
+     *                             guardar la direccion (la transaccion se revierte)
      */
     static void apply(AddressEntity address, AddressRequestDTO dto, LocalDateTime now) {
         validate(dto);
@@ -77,6 +104,14 @@ final class AddressLocationRules {
         } else if (Boolean.FALSE.equals(dto.getLocationConfirmed())
                 || !Objects.equals(previousText, locationText(address))) {
             clearLocation(address);
+        }
+
+        // Se controla el RESULTADO: asi editar piso o departamento no obliga a reenviar el punto.
+        if (!COUNTRY.equals(address.getCountryCode())) {
+            throw new BadRequestException(ONLY_ARGENTINA);
+        }
+        if (!isDeliverable(address)) {
+            throw new BadRequestException(LOCATION_REQUIRED);
         }
     }
 

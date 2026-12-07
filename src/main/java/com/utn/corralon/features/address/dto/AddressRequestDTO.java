@@ -44,11 +44,11 @@ public class AddressRequestDTO {
     @Size(max = 100, message = "Province must have at most 100 characters")
     private String province;
 
-    /** Opcional, ISO 3166-1 de dos letras (AR). Ausente conserva el guardado; en blanco lo borra. */
+    /** Solo AR (se acepta en minusculas). Obligatorio al crear; al editar, ausente conserva el guardado. */
     @Pattern(regexp = "^\\s*([A-Za-z]{2})?\\s*$", message = "Country code must have two letters")
     private String countryCode;
 
-    /** Punto opcional: latitud y longitud se envian juntas y con {@code locationConfirmed = true}. */
+    /** Obligatorio al crear: latitud y longitud se envian juntas y con {@code locationConfirmed = true}. */
     @DecimalMin(value = "-90", message = "Latitude must be between -90 and 90")
     @DecimalMax(value = "90", message = "Latitude must be between -90 and 90")
     // El rango no alcanza: 1e-999999999 esta "entre -90 y 90" y no se puede redondear. Se limitan los decimales.
@@ -60,7 +60,7 @@ public class AddressRequestDTO {
     @Digits(integer = 3, fraction = 30, message = "Longitude has too many digits")
     private BigDecimal longitude;
 
-    /** {@code true} confirma el punto enviado; {@code false} sin punto lo quita; ausente no decide nada. */
+    /** {@code true} confirma el punto enviado; ausente conserva el guardado; {@code false} se rechaza. */
     private Boolean locationConfirmed;
 
     /**

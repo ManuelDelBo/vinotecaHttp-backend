@@ -13,13 +13,13 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Reglas de la ubicacion opcional de una direccion: alta, edicion y compatibilidad con clientes anteriores. */
+/** Reglas de una direccion: solo Argentina y con ubicacion confirmada, en el alta y en la edicion. */
 class AddressLocationRulesTest {
 
     private static final LocalDateTime FIRST = LocalDateTime.of(2026, 12, 3, 10, 0, 0, 123_456_789);
     private static final LocalDateTime LATER = FIRST.plusDays(1);
 
-    /** Lo que manda el Angular actual: sin ningun campo nuevo. */
+    /** Solo el domicilio escrito, sin pais ni punto. */
     private static AddressRequestDTO.AddressRequestDTOBuilder legacy() {
         return AddressRequestDTO.builder().street("San Martín").streetNumber("1234").city("Mar del Plata").zipCode("7600");
     }
@@ -38,23 +38,30 @@ class AddressLocationRulesTest {
         return saved(withPoint("-38.005500", "-57.542600").province("Buenos Aires").countryCode("AR").build());
     }
 
-    private static void assertNoPoint(AddressEntity address) {
-        assertThat(address.getLatitude()).isNull();
-        assertThat(address.getLongitude()).isNull();
-        assertThat(address.getLocationConfirmedAt()).isNull();
+    private static void assertRejected(AddressEntity address, AddressRequestDTO dto, String message) {
+        assertThatThrownBy(() -> AddressLocationRules.apply(address, dto, LATER))
+                .isInstanceOf(BadRequestException.class).hasMessage(message);
     }
 
     // ------------------------------------------------------------- alta
 
     @Test
-    void anAddressWithoutLocationIsValid() {
-        AddressEntity address = saved(legacy().build());
+    void withoutCountryOrPointTheAddressIsRejected() {
+        assertRejected(new AddressEntity(), legacy().build(), AddressLocationRules.ONLY_ARGENTINA);
+        assertRejected(new AddressEntity(), legacy().countryCode("AR").build(), AddressLocationRules.LOCATION_REQUIRED);
+        assertRejected(new AddressEntity(), withPoint("-38.0055", "-57.5426").build(), AddressLocationRules.ONLY_ARGENTINA);
+    }
 
-        assertThat(address.getStreet()).isEqualTo("San Martín");
-        assertThat(address.getProvince()).isNull();
-        assertThat(address.getCountryCode()).isNull();
-        assertThat(address.getActive()).isTrue();
-        assertNoPoint(address);
+    @Test
+    void otherCountriesAreRejected_withoutTouchingTheAddress() {
+        for (String country : new String[]{"BO", "uy", " br "}) {
+            AddressEntity address = located();
+
+            assertRejected(address, withPoint("-38.0055", "-57.5426").countryCode(country).street("Otra").build(),
+                    AddressLocationRules.ONLY_ARGENTINA);
+            assertThat(address.getStreet()).isEqualTo("San Martín");
+            assertThat(address.getCountryCode()).isEqualTo("AR");
+        }
     }
 
     @Test
@@ -72,10 +79,10 @@ class AddressLocationRulesTest {
     @Test
     void incompleteOrUnconfirmedLocationsAreRejected_withoutTouchingTheAddress() {
         AddressRequestDTO[] invalid = {
-                legacy().latitude(BigDecimal.ONE).locationConfirmed(true).build(),
-                legacy().longitude(BigDecimal.ONE).locationConfirmed(true).build(),
-                legacy().latitude(BigDecimal.ONE).longitude(BigDecimal.ONE).build(),
-                legacy().latitude(BigDecimal.ONE).longitude(BigDecimal.ONE).locationConfirmed(false).build(),
+                legacy().latitude(new BigDecimal("-38")).locationConfirmed(true).build(),
+                legacy().longitude(new BigDecimal("-57.6")).locationConfirmed(true).build(),
+                legacy().latitude(new BigDecimal("-38")).longitude(new BigDecimal("-57.6")).build(),
+                legacy().latitude(new BigDecimal("-38")).longitude(new BigDecimal("-57.6")).locationConfirmed(false).build(),
                 legacy().locationConfirmed(true).build()
         };
 
@@ -112,7 +119,7 @@ class AddressLocationRulesTest {
     }
 
     @Test
-    void aLegacyUpdateKeepsPointProvinceAndCountry_whenTheLocationTextDoesNotChange() {
+    void changingOnlyFloorOrApartmentKeepsThePoint() {
         AddressEntity address = located();
 
         AddressLocationRules.apply(address, legacy().floor("3").apartmentNumber("B")
@@ -126,44 +133,58 @@ class AddressLocationRulesTest {
     }
 
     @Test
-    void changingAnyPartOfTheLocationTextRemovesThePoint() {
+    void changingAnyPartOfTheLocationTextAsksForANewPoint() {
         AddressRequestDTO[] changes = {
                 legacy().street("Belgrano").build(),
                 legacy().streetNumber("1235").build(),
                 legacy().city("Balcarce").build(),
                 legacy().zipCode("7620").build(),
                 legacy().province("Córdoba").build(),
-                legacy().countryCode("UY").build(),
                 legacy().province("").build()
         };
 
         for (AddressRequestDTO change : changes) {
-            AddressEntity address = located();
-
-            AddressLocationRules.apply(address, change, LATER);
-
-            assertNoPoint(address);
+            assertRejected(located(), change, AddressLocationRules.LOCATION_REQUIRED);
         }
+
+        AddressEntity address = located();
+        AddressLocationRules.apply(address, withPoint("-38.1", "-57.6").street("Belgrano").build(), LATER);
+        assertThat(address.getLatitude()).isEqualByComparingTo("-38.1");
     }
 
     @Test
-    void anExplicitFalseRemovesThePoint() {
-        AddressEntity address = located();
-
-        AddressLocationRules.apply(address, legacy().locationConfirmed(false).build(), LATER);
-
-        assertNoPoint(address);
-        assertThat(address.getProvince()).isEqualTo("Buenos Aires");
+    void thePointCannotBeRemovedNorTheCountryCleared() {
+        assertRejected(located(), legacy().locationConfirmed(false).build(), AddressLocationRules.LOCATION_REQUIRED);
+        assertRejected(located(), legacy().countryCode("").build(), AddressLocationRules.ONLY_ARGENTINA);
     }
 
     @Test
-    void blankValuesClearProvinceAndCountry() {
+    void declaringArgentinaIsNotEnoughForAPointAbroad() {
         AddressEntity address = located();
 
-        AddressLocationRules.apply(address, legacy().province("   ").countryCode("").build(), LATER);
+        assertRejected(address, withPoint("-34.9011", "-56.1645").countryCode("AR").street("Otra").build(),
+                AddressLocationRules.OUTSIDE_ARGENTINA);
+        assertThat(address.getStreet()).isEqualTo("San Martín");
 
-        assertThat(address.getProvince()).isNull();
-        assertThat(address.getCountryCode()).isNull();
+        address.setLatitude(new BigDecimal("-34.901100"));
+        address.setLongitude(new BigDecimal("-56.164500"));
+        assertThat(AddressLocationRules.isDeliverable(address)).isFalse();
+    }
+
+    @Test
+    void onlyArgentineAddressesWithAConfirmedPointAreDeliverable() {
+        assertThat(AddressLocationRules.isDeliverable(located())).isTrue();
+
+        AddressEntity old = AddressEntity.builder().street("a").streetNumber("1").city("b").zipCode("c").build();
+        assertThat(AddressLocationRules.isDeliverable(old)).isFalse();
+
+        AddressEntity abroad = located();
+        abroad.setCountryCode("BO");
+        assertThat(AddressLocationRules.isDeliverable(abroad)).isFalse();
+
+        AddressEntity unconfirmed = located();
+        unconfirmed.setLocationConfirmedAt(null);
+        assertThat(AddressLocationRules.isDeliverable(unconfirmed)).isFalse();
     }
 
     // ------------------------------------------------------------- validacion del request

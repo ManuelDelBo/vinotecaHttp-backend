@@ -55,7 +55,7 @@ Authorization: Bearer <token>
 | 504 | `GEOCODING_TIMEOUT` | El proveedor tardó demasiado |
 | 502 | `GEOCODING_CONNECTION`, `GEOCODING_BAD_RESPONSE` | Sin conexión o respuesta inesperada |
 
-En todos los casos la carga y edición manual de direcciones sigue funcionando.
+En todos los casos los datos se pueden escribir a mano y el punto se marca tocando el mapa (no depende de Geoapify).
 
 ## Sugerencias (`/autocomplete`)
 
@@ -96,6 +96,14 @@ La aplicación guarda el punto que el usuario confirma. Lo que dicen las fuentes
 - Sobre uso comercial del plan gratuito, los términos son más estrechos que el FAQ de precios: lo permiten en producción «con algunas limitaciones» y piden consultarlos.
 
 Antes de un uso real conviene pedirles confirmación por escrito. La atribución obligatoria en el plan gratuito es la de Geoapify y la de OpenStreetMap: mostrarla también donde se muestren puntos guardados. Geoapify además registra cada pedido (incluido el texto buscado), normalmente hasta 24 horas, según su [política de privacidad](https://www.geoapify.com/privacy-policy/).
+
+## Reglas de las direcciones
+
+- Solo Argentina (`countryCode` `AR`, se acepta en minúsculas).
+- Toda dirección que se crea o edita queda con latitud, longitud y confirmación; la fecha la pone el servidor. Cambiar calle, altura, ciudad, código postal o provincia exige un punto nuevo; piso y departamento no.
+- Un pedido con envío rechaza (409) direcciones que no cumplan. El retiro en el local no usa dirección.
+- Las direcciones anteriores no se modifican: se completan al editarlas.
+- El servidor comprueba, sin consultar a Geoapify, que el punto esté dentro del contorno de Argentina (continente, Tierra del Fuego, Malvinas, Georgias y Sandwich del Sur; no la Antártida) o a menos de 2 km. Contorno: Natural Earth 1:10m (dominio público) en `src/main/resources/geo/argentina.txt`. Es aproximado: acepta puntos extranjeros pegados a la frontera.
 
 ## Cambiar de proveedor
 

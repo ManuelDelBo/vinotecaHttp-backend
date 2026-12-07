@@ -167,7 +167,8 @@ class GeocodingEndpointIntegrationTest extends AbstractHttpIntegrationTest {
 
         mockMvc.perform(post("/api/addresses").header(HttpHeaders.AUTHORIZATION, bearer(customer))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"street\": \"Colón\", \"streetNumber\": \"1\", \"city\": \"Mar del Plata\", \"zipCode\": \"7600\"}"))
+                        .content("{\"street\": \"Colón\", \"streetNumber\": \"1\", \"city\": \"Mar del Plata\", \"zipCode\": \"7600\", "
+                                + "\"countryCode\": \"AR\", \"latitude\": -38.0055, \"longitude\": -57.5426, \"locationConfirmed\": true}"))
                 .andExpect(status().isCreated());
     }
 
