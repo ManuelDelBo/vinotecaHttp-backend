@@ -1,6 +1,10 @@
 package com.utn.corralon.features.product.controller;
 
 
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.features.product.specification.ProductListingFilter;
 import com.utn.corralon.features.product.dto.ProductDeleteResponseDTO;
 import com.utn.corralon.features.product.dto.ProductRequestDTO;
 import com.utn.corralon.features.product.dto.ProductResponseDTO;
@@ -133,33 +137,31 @@ public class ProductController {
 
     @GetMapping("/search")
     @Operation(summary = "Buscar productos activos", description = "Busca productos activos con filtros opcionales")
-    public ResponseEntity<List<ProductResponseDTO>> search(
+    public ResponseEntity<Page<ProductResponseDTO>> search(
             @Parameter(description = "Nombre del producto") @RequestParam(required = false) String name,
-            @Parameter(description = "ID del proveedor") @RequestParam(required = false) UUID supplierId,
-            @Parameter(description = "ID de la categoria") @RequestParam(required = false) UUID categoryId,
-            @Parameter(description = "ID de la marca") @RequestParam(required = false) UUID brandId
-    ) {
-        return ResponseEntity
-                .status(HttpStatus.OK)
-                .body(productService.search(name, supplierId, categoryId, brandId));
+            @Parameter(description = "IDs de proveedor") @RequestParam(required = false) List<UUID> supplierId,
+            @Parameter(description = "IDs de categoria") @RequestParam(required = false) List<UUID> categoryId,
+            @Parameter(description = "IDs de marca") @RequestParam(required = false) List<UUID> brandId,
+            @Parameter(description = "price-asc, price-desc, name-asc, name-desc") @RequestParam(required = false) String order,
+            @PageableDefault(size = 12) Pageable pageable) {
+
+        return ResponseEntity.ok(productService.search(
+                new ProductListingFilter(name, categoryId, brandId, supplierId, null, null, null, false, order), pageable));
     }
 
     @PreAuthorize("hasAuthority('PRODUCT_LIST_INACTIVE')")
     @GetMapping("/inactive")
     @Operation(summary = "Buscar productos inactivos", description = "Busca productos inactivos con filtros opcionales")
-    public ResponseEntity<List<ProductResponseDTO>> getInactive(
+    public ResponseEntity<Page<ProductResponseDTO>> getInactive(
             @Parameter(description = "Nombre del producto") @RequestParam(required = false) String name,
-            @Parameter(description = "ID del proveedor") @RequestParam(required = false) UUID supplierId,
-            @Parameter(description = "ID de la categoria") @RequestParam(required = false) UUID categoryId,
-            @Parameter(description = "ID de la marca") @RequestParam(required = false) UUID brandId) {
+            @Parameter(description = "IDs de proveedor") @RequestParam(required = false) List<UUID> supplierId,
+            @Parameter(description = "IDs de categoria") @RequestParam(required = false) List<UUID> categoryId,
+            @Parameter(description = "IDs de marca") @RequestParam(required = false) List<UUID> brandId,
+            @Parameter(description = "price-asc, price-desc, name-asc, name-desc") @RequestParam(required = false) String order,
+            @PageableDefault(size = 12) Pageable pageable) {
 
-        return ResponseEntity
-                .status(HttpStatus.OK)
-                .body(productService.getInactive(
-                                name,
-                                supplierId,
-                                categoryId,
-                                brandId));
+        return ResponseEntity.ok(productService.getInactive(
+                new ProductListingFilter(name, categoryId, brandId, supplierId, null, null, null, false, order), pageable));
     }
 
 }

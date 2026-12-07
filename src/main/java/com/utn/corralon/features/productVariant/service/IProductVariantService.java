@@ -1,5 +1,7 @@
 package com.utn.corralon.features.productVariant.service;
 
+import org.springframework.data.domain.Pageable;
+import com.utn.corralon.features.productVariant.dto.StockPageDTO;
 import com.utn.corralon.features.productVariant.dto.ProductVariantRequestDTO;
 import com.utn.corralon.features.productVariant.dto.ProductVariantResponseDTO;
 import com.utn.corralon.features.stockMovement.dto.StockMovementRequestDTO;
@@ -40,4 +42,8 @@ public interface IProductVariantService {
             UUID brandId,
             String productName
     );
+
+    /** Variantes activas de la pantalla de stock, filtradas, ordenadas y paginadas. */
+    StockPageDTO getStock(String search, String idPart, UUID categoryId, UUID brandId, UUID supplierId, String sort,
+                          Pageable pageable);
 }

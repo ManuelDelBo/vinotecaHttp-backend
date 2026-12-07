@@ -1,5 +1,9 @@
 package com.utn.corralon.features.order.service;
 
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.config.PageRequests;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.exception.UnauthorizedException;
@@ -44,6 +48,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional
 public class OrderService implements IOrderService {
+
+    /** Los mas recientes primero; el id desempata para que las paginas no se solapen. */
+    private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
     private final OrderRepository orderRepository;
     private final OrderMapper orderMapper;
@@ -257,12 +264,10 @@ public class OrderService implements IOrderService {
     }
 
     @Override
-    public List<OrderAdminResponseDTO> getAll() {
+    public Page<OrderAdminResponseDTO> getAll(Pageable pageable) {
 
-        return orderRepository.findAll()
-                .stream()
-                .map(orderMapper::toAdminResponse)
-                .toList();
+        return orderRepository.findAll(PageRequests.of(pageable, NEWEST_FIRST))
+                .map(orderMapper::toAdminResponse);
     }
 
     @Override
@@ -291,17 +296,15 @@ public class OrderService implements IOrderService {
     }
 
     @Override
-    public List<OrderSummaryDTO> getOrdersByUser(String username) {
+    public Page<OrderSummaryDTO> getOrdersByUser(String username, Pageable pageable) {
 
         UserEntity user = userRepository.findByEmail(username)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found", username));
 
         return orderRepository
-                .findByUser_ExternalId(user.getExternalId())
-                .stream()
-                .map(orderMapper::toSummary)
-                .toList();
+                .findByUser_ExternalId(user.getExternalId(), PageRequests.of(pageable, NEWEST_FIRST))
+                .map(orderMapper::toSummary);
     }
 
     @Override
@@ -394,16 +397,15 @@ public class OrderService implements IOrderService {
                 .orElse(null);
     }
     @Override
-    public List<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId) {
+    public Page<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId, Pageable pageable) {
 
         UserEntity user = userRepository.findByExternalId(userExternalId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found with ID: ", userExternalId));
 
-        return orderRepository.findByUser_ExternalId(userExternalId)
-                .stream()
-                .map(orderMapper::toSummary)
-                .toList();
+        return orderRepository
+                .findByUser_ExternalId(userExternalId, PageRequests.of(pageable, NEWEST_FIRST))
+                .map(orderMapper::toSummary);
     }
 
 }

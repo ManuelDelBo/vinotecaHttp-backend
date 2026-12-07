@@ -194,10 +194,7 @@ class UserVerificationStatusIntegrationTest extends AbstractHttpIntegrationTest 
     }
 
     private List<Map<String, Object>> listing(String token) throws Exception {
-        String body = mockMvc.perform(get("/api/users").header(HttpHeaders.AUTHORIZATION, bearer(token)))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(body, "$");
+        return allUsers(token, "/api/users");
     }
 
     private static Object statusOf(List<Map<String, Object>> users, String email) {

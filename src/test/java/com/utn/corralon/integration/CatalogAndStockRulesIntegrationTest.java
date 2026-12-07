@@ -72,20 +72,20 @@ class CatalogAndStockRulesIntegrationTest extends AbstractHttpIntegrationTest {
         // Sin sesion. El que tiene stock va primero aunque alfabeticamente sea el ultimo.
         mockMvc.perform(get("/api/catalog/products").param("categoryId", categoryId.toString()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(2)))
-                .andExpect(jsonPath("$[0].name").value("Zeta con stock"))
-                .andExpect(jsonPath("$[0].available").value(true))
-                .andExpect(jsonPath("$[0].availableStock").value(4))
-                .andExpect(jsonPath("$[1].name").value("Alfa sin stock"))
-                .andExpect(jsonPath("$[1].available").value(false))
-                .andExpect(jsonPath("$[1].availableStock").value(0))
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[0].name").value("Zeta con stock"))
+                .andExpect(jsonPath("$.content[0].available").value(true))
+                .andExpect(jsonPath("$.content[0].availableStock").value(4))
+                .andExpect(jsonPath("$.content[1].name").value("Alfa sin stock"))
+                .andExpect(jsonPath("$.content[1].available").value(false))
+                .andExpect(jsonPath("$.content[1].availableStock").value(0))
                 // Sin stock, pero activo y con el precio de su variante activa mas economica.
-                .andExpect(jsonPath("$[1].active").value(true))
-                .andExpect(jsonPath("$[1].minPrice").value(100.00));
+                .andExpect(jsonPath("$.content[1].active").value(true))
+                .andExpect(jsonPath("$.content[1].minPrice").value(100.00));
 
         // La busqueda de gestion sigue mostrando los tres.
         mockMvc.perform(get("/api/products/search").param("categoryId", categoryId.toString()))
-                .andExpect(jsonPath("$", hasSize(3)));
+                .andExpect(jsonPath("$.content", hasSize(3)));
     }
 
     @Test
@@ -179,12 +179,12 @@ class CatalogAndStockRulesIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        List<Integer> saleEffect = JsonPath.read(body, "$[?(@.type == 'SALE')].signedQuantity");
-        List<Integer> saleResult = JsonPath.read(body, "$[?(@.type == 'SALE')].resultingStock");
-        List<String> saleOrder = JsonPath.read(body, "$[?(@.type == 'SALE')].orderExternalId");
-        List<Integer> adjustmentEffect = JsonPath.read(body, "$[?(@.type == 'ADJUSTMENT')].signedQuantity");
-        List<Integer> adjustmentResult = JsonPath.read(body, "$[?(@.type == 'ADJUSTMENT')].resultingStock");
-        List<String> adjustmentReason = JsonPath.read(body, "$[?(@.type == 'ADJUSTMENT')].reason");
+        List<Integer> saleEffect = JsonPath.read(body, "$.content[?(@.type == 'SALE')].signedQuantity");
+        List<Integer> saleResult = JsonPath.read(body, "$.content[?(@.type == 'SALE')].resultingStock");
+        List<String> saleOrder = JsonPath.read(body, "$.content[?(@.type == 'SALE')].orderExternalId");
+        List<Integer> adjustmentEffect = JsonPath.read(body, "$.content[?(@.type == 'ADJUSTMENT')].signedQuantity");
+        List<Integer> adjustmentResult = JsonPath.read(body, "$.content[?(@.type == 'ADJUSTMENT')].resultingStock");
+        List<String> adjustmentReason = JsonPath.read(body, "$.content[?(@.type == 'ADJUSTMENT')].reason");
 
         assertThat(saleEffect).containsExactly(-3);
         assertThat(saleResult).containsExactly(7);
@@ -261,10 +261,10 @@ class CatalogAndStockRulesIntegrationTest extends AbstractHttpIntegrationTest {
     private void expectAvailability(UUID categoryId, boolean available, int stock, double minPrice) throws Exception {
         mockMvc.perform(get("/api/catalog/products").param("categoryId", categoryId.toString()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].available").value(available))
-                .andExpect(jsonPath("$[0].availableStock").value(stock))
-                .andExpect(jsonPath("$[0].minPrice").value(minPrice));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].available").value(available))
+                .andExpect(jsonPath("$.content[0].availableStock").value(stock))
+                .andExpect(jsonPath("$.content[0].minPrice").value(minPrice));
     }
 
     /** Otro producto, con una variante, en la misma categoria que el de referencia. */

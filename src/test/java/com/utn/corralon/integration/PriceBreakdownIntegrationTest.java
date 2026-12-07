@@ -274,7 +274,7 @@ class PriceBreakdownIntegrationTest extends AbstractHttpIntegrationTest {
 
         mockMvc.perform(get("/api/orders/user").header(HttpHeaders.AUTHORIZATION, bearer(token)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(0)));
+                .andExpect(jsonPath("$.content", hasSize(0)));
         getCart(token)
                 .andExpect(jsonPath("$.cartItems", hasSize(1)))
                 .andExpect(jsonPath("$.cartItems[0].quantity").value(3))
@@ -315,7 +315,7 @@ class PriceBreakdownIntegrationTest extends AbstractHttpIntegrationTest {
         checkout(token, UUID.randomUUID().toString(), "cien").andExpect(status().isBadRequest());
 
         mockMvc.perform(get("/api/orders/user").header(HttpHeaders.AUTHORIZATION, bearer(token)))
-                .andExpect(jsonPath("$", hasSize(0)));
+                .andExpect(jsonPath("$.content", hasSize(0)));
         assertThat(currentStock(vino)).isEqualTo(10);
     }
 

@@ -186,9 +186,9 @@ class IntegrationRulesIntegrationTest extends AbstractHttpIntegrationTest {
 
         mockMvc.perform(get("/api/orders/user").header(HttpHeaders.AUTHORIZATION, bearer(customer)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].status").value("PENDING_PAYMENT"))
-                .andExpect(jsonPath("$[0].expiresAt").isNotEmpty());
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].status").value("PENDING_PAYMENT"))
+                .andExpect(jsonPath("$.content[0].expiresAt").isNotEmpty());
     }
 
     // ------------------------------------------------------------- helpers

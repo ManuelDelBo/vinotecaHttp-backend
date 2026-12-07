@@ -1,5 +1,10 @@
 package com.utn.corralon.integration;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.HttpHeaders;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import com.jayway.jsonpath.JsonPath;
 import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.user.dto.UserRequestDTO;
@@ -101,6 +106,24 @@ public abstract class AbstractHttpIntegrationTest extends AbstractMySqlIntegrati
                 .getContentAsString();
 
         return JsonPath.read(body, "$.token");
+    }
+
+    /** Todos los usuarios de un listado de gestion, recorriendo sus paginas. */
+    protected List<Map<String, Object>> allUsers(String token, String path) throws Exception {
+        List<Map<String, Object>> users = new ArrayList<>();
+        int page = 0;
+        int totalPages;
+
+        do {
+            String body = mockMvc.perform(get(path).param("page", String.valueOf(page)).param("size", "100")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            users.addAll(JsonPath.<List<Map<String, Object>>>read(body, "$.content"));
+            totalPages = JsonPath.read(body, "$.page.totalPages");
+        } while (++page < totalPages);
+
+        return users;
     }
 
     protected static String bearer(String token) {
