@@ -137,6 +137,8 @@ public class UserPurgeService {
         // se vacian: el pedido conserva su propia copia de la entrega.
         addressRepository.deleteNotUsedByOrders(user.getId());
         addressRepository.scrubAllOfUser(user.getId());
+        // Las coordenadas ubican el domicilio con precision y el historial no las necesita.
+        orderRepository.clearDeliveryLocationOfUser(user.getId());
 
         String anonymizedEmail = ANONYMIZED_PREFIX + user.getExternalId() + ANONYMIZED_DOMAIN;
         // Hash de un valor aleatorio que nadie conoce: la cuenta no puede iniciar sesion ni recuperarse.

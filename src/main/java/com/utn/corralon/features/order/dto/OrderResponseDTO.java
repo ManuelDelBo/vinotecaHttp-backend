@@ -49,5 +49,9 @@ public class OrderResponseDTO {
     private String deliveryApartmentNumber;
     private String deliveryCity;
     private String deliveryZipCode;
+    private String deliveryProvince;
+    private String deliveryCountryCode;
+    private BigDecimal deliveryLatitude;
+    private BigDecimal deliveryLongitude;
 
 }

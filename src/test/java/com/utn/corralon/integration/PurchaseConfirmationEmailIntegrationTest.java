@@ -250,6 +250,8 @@ class PurchaseConfirmationEmailIntegrationTest extends AbstractHttpIntegrationTe
         String token = registerCustomer(email);
         UserEntity buyer = userRepository.findByEmail(email).orElseThrow();
         AddressEntity address = transaction().execute(status -> addressRepository.save(AddressEntity.builder()
+                        .countryCode("AR").latitude(new java.math.BigDecimal("-38.005500"))
+                        .longitude(new java.math.BigDecimal("-57.542600")).locationConfirmedAt(java.time.LocalDateTime.now())
                 .street("Av. Siempre Viva").streetNumber("742").city("Mar del Plata").zipCode("7600").active(true)
                 .user(userRepository.getReferenceById(buyer.getId())).build()));
         addToCart(token, createVariant(10), 1);

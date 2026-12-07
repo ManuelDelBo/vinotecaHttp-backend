@@ -152,7 +152,7 @@ class AddressOwnershipIntegrationTest extends AbstractHttpIntegrationTest {
 
     private static String addressJson(String street, String userExternalId) {
         return """
-                {"street": "%s", "streetNumber": "123", "city": "Rosario", "zipCode": "2000",
+                {"street": "%s", "streetNumber": "123", "city": "Rosario", "zipCode": "2000", "countryCode": "AR", "latitude": -38.0055, "longitude": -57.5426, "locationConfirmed": true,
                  "userExternalId": %s}
                 """.formatted(street, userExternalId == null ? "null" : "\"" + userExternalId + "\"");
     }

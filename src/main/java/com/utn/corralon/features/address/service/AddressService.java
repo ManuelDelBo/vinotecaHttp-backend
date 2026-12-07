@@ -2,6 +2,7 @@ package com.utn.corralon.features.address.service;
 
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.exception.UnauthorizedException;
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.address.dto.AddressRequestDTO;
 import com.utn.corralon.features.address.dto.AddressResponseDTO;
 import com.utn.corralon.features.address.entity.AddressEntity;
@@ -9,19 +10,30 @@ import com.utn.corralon.features.address.mapper.AddressMapper;
 import com.utn.corralon.features.address.repository.AddressRepository;
 import com.utn.corralon.features.user.entity.UserEntity;
 import com.utn.corralon.features.user.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.beans.factory.annotation.Qualifier;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
-@RequiredArgsConstructor
 @Service
 public class AddressService implements IAddressService {
     private final AddressRepository addressRepository;
     private final AddressMapper addressMapper;
     private final UserRepository userRepository;
+    private final Clock clock;
+
+    public AddressService(AddressRepository addressRepository, AddressMapper addressMapper, UserRepository userRepository,
+                          @Qualifier(AppTime.ARGENTINA_CLOCK) Clock clock) {
+        this.addressRepository = addressRepository;
+        this.addressMapper = addressMapper;
+        this.userRepository = userRepository;
+        this.clock = clock;
+    }
 
     @Override
     @Transactional
@@ -29,7 +41,8 @@ public class AddressService implements IAddressService {
         UserEntity authenticatedUser = getAuthenticatedUser(username);
         assertNoReassignment(dto, authenticatedUser);
 
-        AddressEntity entity = addressMapper.toEntity(dto);
+        AddressEntity entity = new AddressEntity();
+        AddressLocationRules.apply(entity, dto, LocalDateTime.now(clock));
         entity.setUser(authenticatedUser);
 
         AddressEntity savedEntity = addressRepository.save(entity);
@@ -63,7 +76,7 @@ public class AddressService implements IAddressService {
         assertNoReassignment(dto, authenticatedUser);
 
         // El propietario nunca se modifica desde el request.
-        addressMapper.updateEntity(entity, dto);
+        AddressLocationRules.apply(entity, dto, LocalDateTime.now(clock));
 
         AddressEntity updatedEntity = addressRepository.save(entity);
         return addressMapper.toResponse(updatedEntity);

@@ -66,6 +66,9 @@ import java.util.UUID;
         "app.cloudinary.cloud-name=pruebas-sin-red",
         "app.cloudinary.api-key=clave-ficticia",
         "app.cloudinary.api-secret=secreto-ficticio",
+        // Nunca Geoapify real en las pruebas, aunque el .env local tenga la clave.
+        "app.geocoding.api-key=",
+        "app.geocoding.base-url=http://127.0.0.1:1",
         // El reintento de pendientes se prueba llamando al servicio, no esperando al reloj.
         "app.storage.pending-retry.enabled=false",
         "jwt.secret=integration-test-secret-key-only-for-tests-0123456789-abcdefghij",
