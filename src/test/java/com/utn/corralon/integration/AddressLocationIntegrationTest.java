@@ -113,6 +113,27 @@ class AddressLocationIntegrationTest extends AbstractHttpIntegrationTest {
         assertThat(addresses.count()).isEqualTo(before);
     }
 
+    /** Regresion: un exponente extremo pasaba el control de rango y fallaba al redondear (error 500). */
+    @Test
+    void coordinatesWithExtremeExponentsAreABadRequest() throws Exception {
+        String customer = registerCustomer();
+        long before = addresses.count();
+
+        for (String extreme : new String[]{"1e-999999999", "-1e-999999999", "1e-10000000", "1e999999999"}) {
+            save(customer, LOCATED.replace("-38.00554449", extreme)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.latitude").isNotEmpty());
+            save(customer, LOCATED.replace("-57.5426", extreme)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.longitude").isNotEmpty());
+        }
+        assertThat(addresses.count()).isEqualTo(before);
+
+        // Los valores normales con muchos decimales o en notacion cientifica corta siguen siendo validos.
+        save(customer, LOCATED.replace("-38.00554449", "-38.005544499999999987").replace("-57.5426", "-5.75426E1"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.latitude").value(-38.005544))
+                .andExpect(jsonPath("$.longitude").value(-57.5426));
+    }
+
     @Test
     void anotherCustomerCannotMoveMyPoint() throws Exception {
         String owner = registerCustomer();

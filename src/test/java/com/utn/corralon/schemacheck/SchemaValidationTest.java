@@ -30,6 +30,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         "app.cloudinary.cloud-name=pruebas-sin-red",
         "app.cloudinary.api-key=clave-ficticia",
         "app.cloudinary.api-secret=secreto-ficticio",
+        // Nunca Geoapify real en las pruebas, aunque el .env local tenga la clave.
+        "app.geocoding.api-key=",
+        "app.geocoding.base-url=http://127.0.0.1:1",
         "app.storage.pending-retry.enabled=false",
         "jwt.secret=schema-validation-secret-key-only-for-tests-0123456789-abcdefghij",
         "jwt.expiration=3600000"

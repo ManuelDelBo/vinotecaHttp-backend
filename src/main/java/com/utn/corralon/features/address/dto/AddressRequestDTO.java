@@ -2,6 +2,7 @@ package com.utn.corralon.features.address.dto;
 
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -50,10 +51,13 @@ public class AddressRequestDTO {
     /** Punto opcional: latitud y longitud se envian juntas y con {@code locationConfirmed = true}. */
     @DecimalMin(value = "-90", message = "Latitude must be between -90 and 90")
     @DecimalMax(value = "90", message = "Latitude must be between -90 and 90")
+    // El rango no alcanza: 1e-999999999 esta "entre -90 y 90" y no se puede redondear. Se limitan los decimales.
+    @Digits(integer = 3, fraction = 30, message = "Latitude has too many digits")
     private BigDecimal latitude;
 
     @DecimalMin(value = "-180", message = "Longitude must be between -180 and 180")
     @DecimalMax(value = "180", message = "Longitude must be between -180 and 180")
+    @Digits(integer = 3, fraction = 30, message = "Longitude has too many digits")
     private BigDecimal longitude;
 
     /** {@code true} confirma el punto enviado; {@code false} sin punto lo quita; ausente no decide nada. */

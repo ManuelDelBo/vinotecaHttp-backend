@@ -174,6 +174,10 @@ class AddressLocationRulesTest {
 
         assertThat(validator.validate(legacy().zipCode("C1001 abc").countryCode("").province("").build())).isEmpty();
         assertThat(validator.validate(withPoint("-90", "180").countryCode("AR").build())).isEmpty();
+        assertThat(validator.validate(withPoint("-38.005544499999999987", "-5.75426E1").build())).isEmpty();
+        assertThat(validator.validate(withPoint("1e-999999999", "1e-31").build()))
+                .extracting(violation -> violation.getPropertyPath().toString())
+                .containsExactlyInAnyOrder("latitude", "longitude");
         assertThat(validator.validate(withPoint("90.000001", "-180.5").countryCode("ARG").build()))
                 .extracting(violation -> violation.getPropertyPath().toString())
                 .containsExactlyInAnyOrder("latitude", "longitude", "countryCode");

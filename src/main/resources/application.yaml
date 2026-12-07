@@ -76,6 +76,22 @@ app:
     # Carpeta raiz de los recursos: vinoteca-dev en desarrollo.
     folder: ${CLOUDINARY_FOLDER:vinoteca}
     timeout-seconds: ${CLOUDINARY_TIMEOUT_SECONDS:30}
+  geocoding:
+    # Busqueda de direcciones (Geoapify). Opcional: sin GEOAPIFY_API_KEY la aplicacion funciona igual y las
+    # direcciones se cargan a mano. La clave nunca va al frontend ni a los logs.
+    api-key: ${GEOAPIFY_API_KEY:}
+    base-url: https://api.geoapify.com
+    connect-timeout: 3s
+    read-timeout: 5s
+    cache-ttl: 10m
+    cache-max-entries: 500
+    requests-per-minute-per-user: 30
+    requests-per-second: 5
+    requests-per-day: 2500
+    # Se priorizan los resultados cercanos a Mar del Plata.
+    bias-latitude: -38.0023
+    bias-longitude: -57.5575
+    bias-city: Mar del Plata
   password-recovery:
     # Recuperacion de contrasena por correo. Apagada por defecto: activarla con PASSWORD_RECOVERY_ENABLED=true
     # (requiere el correo funcionando: MAIL_ENABLED=true).

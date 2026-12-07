@@ -81,6 +81,7 @@ Las variables se leen del `.env` de la raíz (ignorado por Git) o del entorno. T
 | `FORWARD_HEADERS_STRATEGY` | `framework` si hay un proxy inverso de confianza | `none` |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Almacenamiento de imágenes (único) | **requeridas** |
 | `CLOUDINARY_FOLDER` | Carpeta raíz en Cloudinary; una distinta por cada base | `vinoteca` |
+| `GEOAPIFY_API_KEY` | Búsqueda de direcciones (opcional): [`docs/geocodificacion.md`](docs/geocodificacion.md) | vacía |
 
 Imágenes, respaldo y recuperación: [`docs/imagenes-cloudinary.md`](docs/imagenes-cloudinary.md).
 
@@ -132,6 +133,7 @@ Detalle con esquemas en Swagger UI (solo desarrollo).
 | Pedidos | `GET /api/orders/user`, `GET /api/orders/user/pending`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel`, `GET /api/orders/admin/**` |
 | Pagos | `POST /api/payments/pay`, `GET /api/payments/order/{orderId}` |
 | Direcciones | `/api/addresses/**` (cada cliente solo ve y modifica las suyas) |
+| Geocodificación | `GET /api/geocoding/search`, `GET /api/geocoding/reverse` (con sesión) |
 
 ---
 
