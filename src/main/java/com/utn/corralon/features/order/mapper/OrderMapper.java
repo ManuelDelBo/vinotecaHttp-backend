@@ -75,6 +75,10 @@ public class OrderMapper {
         dto.setDeliveryApartmentNumber(orderEntity.getDeliveryApartmentNumber());
         dto.setDeliveryCity(orderEntity.getDeliveryCity());
         dto.setDeliveryZipCode(orderEntity.getDeliveryZipCode());
+        dto.setDeliveryProvince(orderEntity.getDeliveryProvince());
+        dto.setDeliveryCountryCode(orderEntity.getDeliveryCountryCode());
+        dto.setDeliveryLatitude(orderEntity.getDeliveryLatitude());
+        dto.setDeliveryLongitude(orderEntity.getDeliveryLongitude());
         dto.setItems(mapItems(orderEntity));
 
         return dto;
@@ -103,6 +107,10 @@ public class OrderMapper {
         dto.setDeliveryApartmentNumber(order.getDeliveryApartmentNumber());
         dto.setDeliveryCity(order.getDeliveryCity());
         dto.setDeliveryZipCode(order.getDeliveryZipCode());
+        dto.setDeliveryProvince(order.getDeliveryProvince());
+        dto.setDeliveryCountryCode(order.getDeliveryCountryCode());
+        dto.setDeliveryLatitude(order.getDeliveryLatitude());
+        dto.setDeliveryLongitude(order.getDeliveryLongitude());
         dto.setItems(mapItems(order));
 
         return dto;

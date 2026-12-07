@@ -6,6 +6,8 @@ import lombok.*;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.annotations.SQLRestriction;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Getter
@@ -38,6 +40,23 @@ public class AddressEntity {
     private String city;
     @Column(name = "zip_code", nullable = false)
     private String zipCode;
+
+    // Etapa 10: datos geograficos opcionales (nulos en las direcciones anteriores).
+    @Column(name = "province", length = 100)
+    private String province;
+
+    @Column(name = "countryCode", length = 2)
+    private String countryCode;
+
+    @Column(name = "latitude", precision = 9, scale = 6)
+    private BigDecimal latitude;
+
+    @Column(name = "longitude", precision = 9, scale = 6)
+    private BigDecimal longitude;
+
+    /** Cuando el cliente confirmo el punto (hora de Argentina). Nulo si no hay punto. */
+    @Column(name = "locationConfirmedAt")
+    private LocalDateTime locationConfirmedAt;
     @Column(nullable = false)
     private Boolean active = true;
 

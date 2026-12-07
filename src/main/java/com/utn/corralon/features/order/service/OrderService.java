@@ -8,6 +8,7 @@ import com.utn.corralon.features.auth.CredentialsRepository;
 import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.address.entity.AddressEntity;
 import com.utn.corralon.features.address.repository.AddressRepository;
+import com.utn.corralon.features.address.service.AddressLocationRules;
 import com.utn.corralon.features.cart.entity.CartEntity;
 import com.utn.corralon.features.cart_item.entity.CartItemEntity;
 import com.utn.corralon.features.pricing.engine.PriceQuote;
@@ -125,6 +126,10 @@ public class OrderService implements IOrderService {
                     .equals(cart.getUser().getExternalId())) {
                 throw new BusinessRuleException("Address does not belong to user");
             }
+
+            if (!AddressLocationRules.isDeliverable(address)) {
+                throw new BusinessRuleException(AddressLocationRules.NOT_DELIVERABLE);
+            }
         }
 
         // =========================
@@ -146,6 +151,10 @@ public class OrderService implements IOrderService {
             order.setDeliveryApartmentNumber(address.getApartmentNumber());
             order.setDeliveryCity(address.getCity());
             order.setDeliveryZipCode(address.getZipCode());
+            order.setDeliveryProvince(address.getProvince());
+            order.setDeliveryCountryCode(address.getCountryCode());
+            order.setDeliveryLatitude(address.getLatitude());
+            order.setDeliveryLongitude(address.getLongitude());
         }
 
         // =========================

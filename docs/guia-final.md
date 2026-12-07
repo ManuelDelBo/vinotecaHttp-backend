@@ -61,6 +61,7 @@ npm install
 | `APP_FRONTEND_URL` | URL base del frontend (botones de los correos) | `http://localhost:4200` |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Almacenamiento de imágenes (ver `docs/imagenes-cloudinary.md`) | **requeridas** |
 | `CLOUDINARY_FOLDER` | Carpeta raíz en Cloudinary | `vinoteca` |
+| `GEOAPIFY_API_KEY` | Búsqueda de direcciones, opcional (ver `docs/geocodificacion.md`) | vacía |
 | `APP_BASE_URL` | URL pública de la API | `http://localhost:8080` |
 | `ORDER_EXPIRATION_ENABLED` | Activa el proceso que vence pedidos | `true` |
 | `FORWARD_HEADERS_STRATEGY` | `framework` solo detrás de un proxy de confianza | `none` |

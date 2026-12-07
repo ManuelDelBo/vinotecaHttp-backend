@@ -26,6 +26,9 @@
         casilla queda desmarcada por defecto. V8_90 se prueba en el paso 6.
     4h. Aplica etapa9 (V9_00, V9_01 y V9_01_99: columnas de Cloudinary; V9_02 y V9_02_99: pendientes de eliminar).
         Antes comprueba que SIN etapa9 validate falla.
+    4i. Aplica etapa10 (V10_00, V10_01, V10_02 y V10_99: ubicacion de direcciones y de la entrega de los pedidos). Antes
+        comprueba que SIN etapa10 validate falla; despues, que los datos previos no cambian y que los CHECK rechazan lo
+        incoherente.
     5. Comprueba que, CON los scripts, ddl-auto=validate PASA con las entidades actuales.
     6. Prueba V6_90, V5_90, V4_90, V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
 
@@ -48,6 +51,7 @@ $sql6Dir = Join-Path $PSScriptRoot '..\db\manual\etapa6' | Resolve-Path
 $sql7Dir = Join-Path $PSScriptRoot '..\db\manual\etapa7' | Resolve-Path
 $sql8Dir = Join-Path $PSScriptRoot '..\db\manual\etapa8' | Resolve-Path
 $sql9Dir = Join-Path $PSScriptRoot '..\db\manual\etapa9' | Resolve-Path
+$sql10Dir = Join-Path $PSScriptRoot '..\db\manual\etapa10' | Resolve-Path
 $mvn    = if ($env:MAVEN_CMD) { $env:MAVEN_CMD } else { 'mvn' }
 
 if ($schema -notlike '*_test') { throw "El esquema '$schema' no termina en _test." }
@@ -381,6 +385,51 @@ function Apply-V9 {
 Apply-V9
 Write-Host '   OK: V9_01 y V9_02 aplicadas con sus postvalidaciones'
 
+Write-Host '   Control negativo: SIN etapa10 validate debe fallar (faltan las columnas de ubicacion)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa10.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Sin etapa10 validate paso: las entidades no estan exigiendo las columnas de ubicacion.' }
+Write-Host '   OK: validate falla sin etapa10'
+
+Write-Host '4i) Scripts V10 (ubicacion de direcciones)'
+function Invoke-V10([string]$file) { Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql10Dir $file) $null | Out-String }
+# Conteos de todas las tablas y huellas de addresses y orders sin las columnas de la V10.
+function Get-V10Fingerprint {
+    $text = Invoke-V10 'V10_00__prevalidacion.sql'
+    return ($text.Substring($text.IndexOf('3. conteo exacto')) -split "`r?`n" | Where-Object { $_.Trim() }) -join "`n"
+}
+function Apply-V10 {
+    $pre10 = Invoke-V10 'V10_00__prevalidacion.sql'
+    if ($pre10 -match 'BLOQUEO') { Write-Host $pre10; throw 'V10_00 informa BLOQUEO.' }
+    $before = Get-V10Fingerprint
+    Invoke-V10 'V10_01__address_location.sql' | Out-Null
+    Invoke-V10 'V10_02__order_delivery_location.sql' | Out-Null
+    $post10 = Invoke-V10 'V10_99__postvalidacion.sql'
+    if ($post10 -match 'FALTANTE|\|\s+ERROR') { Write-Host $post10; throw 'V10_99 informa problemas.' }
+    if ((Get-V10Fingerprint) -ne $before) { throw 'La V10 modifico datos existentes (conteos o huellas distintos).' }
+}
+Apply-V10
+Write-Host '   OK: V10_01 y V10_02 aplicadas, postvalidadas y sin cambios en los datos previos'
+
+function Test-V10([string]$name, [string]$update, [bool]$mustBeRejected) {
+    $rejected = $false
+    try { Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; START TRANSACTION; $update ORDER BY id LIMIT 1; ROLLBACK;" | Out-Null }
+    catch { if ("$_" -notmatch 'Check constraint|Data too long') { throw }; $rejected = $true }
+    if ($rejected -ne $mustBeRejected) { throw "V10: resultado inesperado para '$name' (rechazado=$rejected)." }
+    Write-Host ("   OK: {0}  {1}" -f $(if ($mustBeRejected) { 'rechazado' } else { 'aceptado ' }), $name)
+}
+$rows = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT (SELECT COUNT(*) > 0 FROM $schema.addresses) AS d, (SELECT COUNT(*) > 0 FROM $schema.orders) AS p;" | Out-String
+if ($rows -notmatch '\|\s+1\s+\|\s+1\s+\|') { Write-Host $rows; throw 'V10: el esquema de prueba no tiene direcciones y pedidos para probar los CHECK.' }
+Test-V10 'punto completo' "UPDATE addresses SET latitude = -38.0055, longitude = -57.5426, location_confirmed_at = NOW(6)" $false
+Test-V10 'solo provincia y pais' "UPDATE addresses SET province = 'Buenos Aires', country_code = 'AR'" $false
+Test-V10 'latitud sin longitud' "UPDATE addresses SET latitude = -38, location_confirmed_at = NOW(6)" $true
+Test-V10 'punto sin fecha' "UPDATE addresses SET latitude = -38, longitude = -57" $true
+Test-V10 'latitud fuera de rango' "UPDATE addresses SET latitude = 91, longitude = 0, location_confirmed_at = NOW(6)" $true
+Test-V10 'longitud fuera de rango' "UPDATE addresses SET latitude = 0, longitude = -181, location_confirmed_at = NOW(6)" $true
+Test-V10 'pais en minusculas' "UPDATE addresses SET country_code = 'ar'" $true
+Test-V10 'pais de tres letras' "UPDATE addresses SET country_code = 'ARG'" $true
+Test-V10 'punto en un pedido' "UPDATE orders SET delivery_latitude = -38, delivery_longitude = -57" $false
+Test-V10 'pedido con latitud sola' "UPDATE orders SET delivery_latitude = -38" $true
+
 Write-Host '5) ddl-auto=validate con las entidades actuales'
 $script:lastLog = Join-Path $env:TEMP 'verify-schema-migrated.log'
 if ((Invoke-SchemaTest) -ne 0) { throw "validate FALLA con el esquema migrado. Ver $script:lastLog" }
@@ -390,6 +439,18 @@ if (-not $SkipRollback) {
     Write-Host '6) Rollback V8_90, V7_90, V6_90, V5_90, V4_90, V3_90 y V2_90, y reaplicacion'
     # El paso 5 arranca la aplicacion (el inicializador de seguridad carga roles y permisos): se compara contra el estado
     # justo antes de revertir, y el efecto de V8_01 ya se comparo en el paso 4g.
+    # La V10 se revierte primero (las huellas de las etapas anteriores incluyen todas las columnas de orders).
+    $before10 = Get-V10Fingerprint
+    Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; UPDATE addresses SET province = 'Prueba' ORDER BY id LIMIT 1;" | Out-Null
+    $guard10 = $false
+    try { Invoke-V10 'V10_90__rollback.sql' | Out-Null } catch { if ("$_" -notmatch 'v10_detenido') { throw }; $guard10 = $true }
+    if (-not $guard10) { throw 'V10_90 elimino las columnas aunque habia datos nuevos.' }
+    Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; UPDATE addresses SET province = NULL;" | Out-Null
+    Invoke-V10 'V10_90__rollback.sql' | Out-Null
+    if ((Get-V10Fingerprint) -ne $before10) { throw 'Tras V10_90 los datos previos no coinciden.' }
+    $left10 = Invoke-Mysql $itPw 'corralon_it' $schema $null "SELECT COUNT(*) AS columnas FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$schema' AND COLUMN_NAME IN ('latitude','longitude','location_confirmed_at','country_code','province','delivery_latitude','delivery_longitude','delivery_country_code','delivery_province');" | Out-String
+    if ($left10 -notmatch '\|\s+0\s+\|') { Write-Host $left10; throw 'V10_90 dejo columnas de la V10.' }
+    Write-Host '   OK: V10_90 se detiene si hay ubicaciones; sin ellas quita las columnas sin tocar los datos previos'
     # Las reversas V9_*_90 vienen comentadas a proposito; en este esquema descartable se revierte la V9 aca.
     Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; DROP TABLE cloudinary_pending_deletions; ALTER TABLE product_images DROP INDEX uk_product_images_public_id, DROP COLUMN secure_url, DROP COLUMN public_id; ALTER TABLE campaigns DROP INDEX uk_campaigns_cover_public_id, DROP COLUMN cover_secure_url, DROP COLUMN cover_public_id;" | Out-Null
     $fingerprintBeforeRollback8 = Get-V8Fingerprint
@@ -434,6 +495,7 @@ if (-not $SkipRollback) {
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql7Dir 'V7_01__campaigns_promotions.sql') $null | Out-Null
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_01__campaign_email_on_publish.sql') $null | Out-Null
     Apply-V9
+    Apply-V10
     $script:lastLog = Join-Path $env:TEMP 'verify-schema-reapplied.log'
     if ((Invoke-SchemaTest) -ne 0) { throw "validate falla tras reaplicar. Ver $script:lastLog" }
     Write-Host '   OK: reaplicados, validate pasa'

@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import com.utn.corralon.features.geocoding.provider.GeocodingUnavailableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -137,6 +138,20 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.TOO_MANY_REQUESTS)
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
                 .body(ex.getMessage());
+    }
+
+    // El proveedor de mapas no respondio. El codigo permite al frontend ofrecer la carga manual; sin datos del pedido.
+    @ExceptionHandler(GeocodingUnavailableException.class)
+    public ResponseEntity<Map<String, String>> handleGeocodingUnavailable(GeocodingUnavailableException ex) {
+        HttpStatus status = switch (ex.getReason()) {
+            case NOT_CONFIGURED, REJECTED_KEY -> HttpStatus.SERVICE_UNAVAILABLE;
+            case QUOTA_EXCEEDED -> HttpStatus.TOO_MANY_REQUESTS;
+            case TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
+            case CONNECTION, BAD_RESPONSE -> HttpStatus.BAD_GATEWAY;
+        };
+        return ResponseEntity
+                .status(status)
+                .body(Map.of("code", "GEOCODING_" + ex.getReason().name(), "message", ex.getMessage()));
     }
 
     // Dos operaciones compitieron por las mismas filas y la base corto una

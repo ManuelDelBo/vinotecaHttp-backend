@@ -38,7 +38,8 @@ public interface AddressRepository extends JpaRepository<AddressEntity, Long> {
     /** Vacia los datos de contacto de las direcciones que quedan (las de pedidos) y las da de baja. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = "UPDATE addresses SET street = 'Eliminada', street_number = '-', floor = NULL, "
-            + "apartment_number = NULL, city = '-', zip_code = '-', active = 0 WHERE user_id = :userId",
+            + "apartment_number = NULL, city = '-', zip_code = '-', province = NULL, country_code = NULL, "
+            + "latitude = NULL, longitude = NULL, location_confirmed_at = NULL, active = 0 WHERE user_id = :userId",
             nativeQuery = true)
     int scrubAllOfUser(@Param("userId") Long userId);
 }

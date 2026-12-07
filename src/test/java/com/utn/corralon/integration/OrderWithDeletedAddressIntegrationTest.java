@@ -102,6 +102,8 @@ class OrderWithDeletedAddressIntegrationTest extends AbstractMySqlIntegrationTes
 
         AddressEntity address = transaction().execute(status ->
                 addressRepository.save(AddressEntity.builder()
+                        .countryCode("AR").latitude(new java.math.BigDecimal("-38.005500"))
+                        .longitude(new java.math.BigDecimal("-57.542600")).locationConfirmedAt(java.time.LocalDateTime.now())
                         .street("Av. Siempre Viva")
                         .streetNumber("742")
                         .city("Mar del Plata")
