@@ -10,13 +10,14 @@ El backend es el único que habla con el proveedor (**Geoapify**). El frontend l
 
 Para obtenerla: crear una cuenta en <https://myprojects.geoapify.com>, crear un proyecto y copiar su API key al `.env`; luego reiniciar el backend. Sin clave la aplicación arranca, avisa en el log y los endpoints responden 503.
 
-Los demás valores están en `app.geocoding` (`application.yaml`): tiempos máximos (3 s para conectar, 5 s de respuesta), memoria (10 minutos, 500 respuestas), límites y punto de prioridad.
+Los demás valores están en `app.geocoding` (`application.yaml`): tiempos máximos (3 s para conectar, 10 s de respuesta), memoria (10 minutos, 500 respuestas), límites y punto de prioridad.
 
 ## Endpoints
 
 Requieren sesión y permiso de crear o editar direcciones (`ADDRESS_CREATE` o `ADDRESS_UPDATE`): clientes y administradores.
 
 ```
+GET /api/geocoding/autocomplete?q=colo&limit=5                   mismos parámetros que search
 GET /api/geocoding/search?q=Av.%20Col%C3%B3n%201000&limit=5     q: 3 a 200 caracteres; limit: 1 a 8 (5)
 GET /api/geocoding/reverse?lat=-38.0055&lon=-57.5426
 Authorization: Bearer <token>
@@ -38,7 +39,7 @@ Authorization: Bearer <token>
 ```
 
 - Cualquier dato puede venir en `null` salvo las coordenadas. Sin resultados: `200` con `results` vacío.
-- Primero se ordenan los de Mar del Plata, después el resto de Argentina y por último los demás.
+- En `search`, primero se ordenan los de Mar del Plata, después el resto de Argentina y por último los demás.
 - `precision` indica qué tan fino es el resultado (`building`, `street`, `city`…). Con `building` o `amenity` (un edificio o lugar concreto) el punto suele ser preciso; con `street`, `postcode` o `city` conviene que el usuario lo ajuste.
 - **`attribution` debe mostrarse** junto a los resultados (lo exige el plan gratuito).
 
@@ -56,11 +57,27 @@ Authorization: Bearer <token>
 
 En todos los casos la carga y edición manual de direcciones sigue funcionando.
 
+## Sugerencias (`/autocomplete`)
+
+Es el que usa el buscador del formulario. Solo devuelve resultados de Argentina.
+
+| Texto | Qué se consulta |
+|---|---|
+| Sin localidad | 25 km alrededor de Mar del Plata. Si no hay nada, todo el país |
+| `calle, localidad` | Se ubica la localidad y se busca la calle a 15 km. No se agregan resultados de otras zonas |
+| `calle, Mar del Plata` | Como sin localidad, pero sin ampliar al país |
+
+Dentro de un radio, si el texto no tiene altura y lo devuelto no incluye calles ni edificios, se piden además las calles (que van primero). Para eso se usa `/v1/geocode/search` con `type=street`: el autocompletado solo compara el comienzo del nombre y con «Güemes» no encuentra «Martín Miguel de Güemes». No se filtra por calles desde el principio porque con nombres a medias («Colo») ocultaría la avenida Colón.
+
+Cada consulta al proveedor se cuenta en los límites y se guarda en memoria. Por búsqueda son entre 1 y 3: una normalmente; dos si faltan calles, si no hay nada cerca o si hay localidad; tres con localidad sin calles.
+
+Limitaciones: la ampliación al país ocurre solo si no hay **nada** cerca (para otra ciudad hay que escribirla después de una coma), y una localidad mal escrita puede ubicarse en otro lugar.
+
 ## Uso desde el frontend
 
-El servidor no autocompleta por su cuenta: **cada llamada la decide el frontend** y puede costar un crédito. Para sugerencias mientras se escribe: esperar al menos 400 ms sin teclas, pedir desde 4 caracteres, cancelar el pedido anterior y no repetir el mismo texto.
+El servidor no autocompleta por su cuenta: **cada llamada la decide el frontend** y puede costar créditos. Angular espera 450 ms sin teclas, pide desde 3 caracteres, cancela el pedido anterior y no repite el mismo texto.
 
-La búsqueda usa el endpoint `/v1/geocode/search` de Geoapify. Geoapify ofrece además uno específico de autocompletado (`/v1/geocode/autocomplete`) que puede dar mejores sugerencias con texto incompleto; cambiarlo es una decisión de la etapa del frontend.
+`/search` se conserva (`/v1/geocode/search` con prioridad en Mar del Plata), aunque el formulario ya no lo usa.
 
 ## Límites y privacidad
 

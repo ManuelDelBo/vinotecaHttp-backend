@@ -93,6 +93,38 @@ class GeocodingEndpointIntegrationTest extends AbstractHttpIntegrationTest {
         }
     }
 
+    private ResultActions autocomplete(String token, String query) throws Exception {
+        var request = get("/api/geocoding/autocomplete").param("q", query);
+        return mockMvc.perform(token == null ? request : request.header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    }
+
+    @Test
+    void autocompleteHasTheSamePermissionsFormatAndErrors() throws Exception {
+        autocomplete(null, "colon").andExpect(status().isUnauthorized());
+        verify(provider, never()).autocomplete(any());
+
+        String customer = registerCustomer();
+        autocomplete(customer, "ab").andExpect(status().isBadRequest());
+
+        when(provider.autocomplete(any())).thenReturn(List.of(new GeocodedPlace("Avenida Colón, Mar del Plata",
+                "Avenida Colón", null, "Mar del Plata", "Buenos Aires", null, "AR",
+                new BigDecimal("-38.011045"), new BigDecimal("-57.535133"), "street")));
+        autocomplete(customer, "colo " + shortId())
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(jsonPath("$.attribution").value("Powered by prueba"))
+                .andExpect(jsonPath("$.results[0].street").value("Avenida Colón"))
+                .andExpect(jsonPath("$.results[0].precision").value("street"));
+
+        when(provider.autocomplete(any())).thenReturn(List.of());
+        autocomplete(customer, "nada " + shortId()).andExpect(status().isOk()).andExpect(jsonPath("$.results").isEmpty());
+
+        doThrow(new GeocodingUnavailableException(Reason.TIMEOUT)).when(provider).autocomplete(any());
+        autocomplete(customer, "lento " + shortId())
+                .andExpect(status().isGatewayTimeout())
+                .andExpect(jsonPath("$.code").value("GEOCODING_TIMEOUT"));
+    }
+
     @Test
     void invalidParametersAreBadRequests() throws Exception {
         String customer = registerCustomer();

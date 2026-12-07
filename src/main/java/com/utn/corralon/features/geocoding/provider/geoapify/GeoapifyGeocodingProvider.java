@@ -1,6 +1,7 @@
 package com.utn.corralon.features.geocoding.provider.geoapify;
 
 import com.utn.corralon.features.geocoding.config.GeocodingProperties;
+import com.utn.corralon.features.geocoding.provider.AutocompleteQuery;
 import com.utn.corralon.features.geocoding.provider.GeocodedPlace;
 import com.utn.corralon.features.geocoding.provider.GeocodingProvider;
 import com.utn.corralon.features.geocoding.provider.GeocodingUnavailableException;
@@ -19,12 +20,14 @@ import java.net.SocketTimeoutException;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * Geoapify (https://apidocs.geoapify.com): /v1/geocode/search y /v1/geocode/reverse con format=json. La clave viaja en
+ * Geoapify (https://apidocs.geoapify.com): /v1/geocode/search, /v1/geocode/autocomplete y
+ * /v1/geocode/reverse con format=json. La clave viaja en
  * el parametro apiKey, asi que NUNCA se registran URLs ni excepciones de este cliente.
  */
 @Slf4j
@@ -58,6 +61,34 @@ public class GeoapifyGeocodingProvider implements GeocodingProvider {
 
         return call("/v1/geocode/search?text={text}&limit={limit}&bias={bias}&lang=es&format=json&apiKey={key}",
                 Map.of("text", text, "limit", limit, "bias", bias, "key", properties.apiKey()));
+    }
+
+    @Override
+    public List<GeocodedPlace> autocomplete(AutocompleteQuery query) {
+        // Para pedir calles se usa la busqueda comun: el autocompletado solo compara el comienzo del nombre y con
+        // "Guemes" no encuentra "Martin Miguel de Guemes".
+        String path = "street".equals(query.type()) ? "/v1/geocode/search" : "/v1/geocode/autocomplete";
+        StringBuilder template = new StringBuilder(path).append("?text={text}&limit={limit}&filter={filter}");
+        Map<String, Object> values = new HashMap<>();
+        values.put("text", query.text());
+        values.put("limit", query.limit());
+        values.put("filter", "countrycode:ar");
+        values.put("key", properties.apiKey());
+
+        if (query.latitude() != null && query.longitude() != null) {
+            String point = query.longitude() + "," + query.latitude();
+            template.append("&bias={bias}");
+            values.put("bias", "proximity:" + point);
+            if (query.radiusMeters() > 0) {
+                values.put("filter", "circle:" + point + "," + query.radiusMeters());
+            }
+        }
+        if (query.type() != null) {
+            template.append("&type={type}");
+            values.put("type", query.type());
+        }
+
+        return call(template.append("&lang=es&format=json&apiKey={key}").toString(), values);
     }
 
     @Override

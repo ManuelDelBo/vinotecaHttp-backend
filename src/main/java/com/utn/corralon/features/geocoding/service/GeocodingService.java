@@ -4,6 +4,7 @@ import com.utn.corralon.exception.BadRequestException;
 import com.utn.corralon.features.geocoding.config.GeocodingProperties;
 import com.utn.corralon.features.geocoding.dto.GeocodingResponseDTO;
 import com.utn.corralon.features.geocoding.dto.GeocodingResultDTO;
+import com.utn.corralon.features.geocoding.provider.AutocompleteQuery;
 import com.utn.corralon.features.geocoding.provider.GeocodedPlace;
 import com.utn.corralon.features.geocoding.provider.GeocodingProvider;
 import com.utn.corralon.features.geocoding.provider.GeocodingUnavailableException;
@@ -17,9 +18,13 @@ import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.function.Supplier;
 
 /**
@@ -36,6 +41,12 @@ public class GeocodingService {
     /** Tras un "limite alcanzado" del proveedor no se lo vuelve a llamar durante este tiempo. */
     static final Duration QUOTA_PAUSE = Duration.ofSeconds(60);
     private static final int MAX_COORDINATE_SCALE = 30;
+    static final int LOCAL_RADIUS_METERS = 25_000;
+    static final int LOCALITY_RADIUS_METERS = 15_000;
+    /** Se piden de mas porque el proveedor repite una calle por cada tramo. */
+    static final int PROVIDER_LIMIT = 10;
+    /** Un numero despues de la calle ("Colon 1000"); no cuenta el del nombre ("9 de Julio"). */
+    private static final Pattern HOUSE_NUMBER = Pattern.compile("\\S\\s+\\d{1,6}[a-zA-Z]?(?=\\s|$)");
 
     private final GeocodingProvider provider;
     private final GeocodingProperties properties;
@@ -58,17 +69,103 @@ public class GeocodingService {
                 properties.requestsPerDay(), clock);
     }
 
-    public GeocodingResponseDTO search(String user, String text, Integer limit) {
+    /**
+     * Sugerencias mientras se escribe, solo de Argentina. Sin localidad: primero alrededor de Mar del Plata y, si no hay
+     * nada, en todo el pais. Con localidad despues de una coma ("Colon, Balcarce"): solo en la zona de esa localidad.
+     */
+    public GeocodingResponseDTO autocomplete(String user, String text, Integer limit) {
+        String query = text(text);
+        int max = limit(limit);
+
+        limiter.checkUser(user);
+
+        int comma = query.indexOf(',');
+        String street = comma < 0 ? query : query.substring(0, comma).trim();
+        String locality = comma < 0 ? "" : query.substring(comma + 1).trim();
+        // "Colon, 1000" o una localidad a medio escribir no cambian la zona.
+        if (locality.length() < MIN_TEXT || locality.chars().noneMatch(Character::isLetter)) {
+            street = query.replace(",", " ").replaceAll("\\s+", " ").trim();
+            locality = "";
+        }
+
+        List<GeocodedPlace> places;
+        if (locality.isEmpty() || fold(locality).startsWith(fold(properties.biasCity()))) {
+            places = around(street, properties.biasLatitude(), properties.biasLongitude(), LOCAL_RADIUS_METERS)
+                    .stream().sorted(priority()).toList();
+            if (places.isEmpty() && locality.isEmpty()) {
+                places = suggest(new AutocompleteQuery(street, null, null, null, 0, PROVIDER_LIMIT));
+            }
+        } else {
+            List<GeocodedPlace> found = suggest(new AutocompleteQuery(locality, "city", properties.biasLatitude(),
+                    properties.biasLongitude(), 0, 1));
+            if (found.isEmpty()) {
+                places = suggest(new AutocompleteQuery(query, null, null, null, 0, PROVIDER_LIMIT));
+            } else {
+                places = around(street, found.get(0).latitude().doubleValue(), found.get(0).longitude().doubleValue(),
+                        LOCALITY_RADIUS_METERS);
+            }
+        }
+
+        return respond(distinct(places).stream().limit(max).toList());
+    }
+
+    /**
+     * Sugerencias dentro de un radio. El proveedor, ante un nombre completo sin altura ("Colon"), puede devolver solo
+     * lugares y ninguna calle: en ese caso se piden ademas las calles. Pedir siempre solo calles estropearia los nombres
+     * a medio escribir ("Colo").
+     */
+    private List<GeocodedPlace> around(String text, double latitude, double longitude, int radius) {
+        List<GeocodedPlace> any = suggest(
+                new AutocompleteQuery(text, null, latitude, longitude, radius, PROVIDER_LIMIT));
+
+        if (any.isEmpty() || HOUSE_NUMBER.matcher(text).find()
+                || any.stream().anyMatch(place -> "street".equals(place.precision()) || "building".equals(place.precision()))) {
+            return any;
+        }
+
+        List<GeocodedPlace> places = new ArrayList<>(suggest(
+                new AutocompleteQuery(text, "street", latitude, longitude, radius, PROVIDER_LIMIT)));
+        places.addAll(any);
+        return places;
+    }
+
+    private List<GeocodedPlace> suggest(AutocompleteQuery query) {
+        String key = String.join("|", "a", query.type(), String.valueOf(query.latitude()),
+                String.valueOf(query.longitude()), String.valueOf(query.radiusMeters()), String.valueOf(query.limit()),
+                query.text().toLowerCase(Locale.ROOT));
+
+        return resolve(key, () -> provider.autocomplete(query));
+    }
+
+    private static List<GeocodedPlace> distinct(List<GeocodedPlace> places) {
+        Map<String, GeocodedPlace> unique = new LinkedHashMap<>();
+        places.forEach(place -> unique.putIfAbsent(
+                place.formatted() != null ? place.formatted() : place.latitude() + "," + place.longitude(), place));
+        return List.copyOf(unique.values());
+    }
+
+    private static String text(String text) {
         String query = text == null ? "" : text.replaceAll("[\\p{Cntrl}\\s]+", " ").trim();
 
         if (query.length() < MIN_TEXT || query.length() > MAX_TEXT) {
             throw new BadRequestException("La búsqueda debe tener entre " + MIN_TEXT + " y " + MAX_TEXT + " caracteres.");
         }
 
+        return query;
+    }
+
+    private static int limit(Integer limit) {
         int max = limit == null ? DEFAULT_LIMIT : limit;
         if (max < 1 || max > MAX_LIMIT) {
             throw new BadRequestException("El límite debe estar entre 1 y " + MAX_LIMIT + ".");
         }
+
+        return max;
+    }
+
+    public GeocodingResponseDTO search(String user, String text, Integer limit) {
+        String query = text(text);
+        int max = limit(limit);
 
         limiter.checkUser(user);
 

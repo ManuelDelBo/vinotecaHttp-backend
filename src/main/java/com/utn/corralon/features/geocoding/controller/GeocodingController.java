@@ -37,6 +37,17 @@ public class GeocodingController {
         return privately(geocodingService.search(authentication.getName(), query, limit));
     }
 
+    @GetMapping("/autocomplete")
+    @PreAuthorize("hasAnyAuthority('ADDRESS_CREATE', 'ADDRESS_UPDATE')")
+    @Operation(summary = "Sugerencias de direcciones mientras se escribe",
+            description = "q: 3 a 200 caracteres; limit: 1 a 8 (por defecto 5). Solo Argentina, primero Mar del Plata; "
+                    + "con una localidad despues de una coma se busca en esa zona")
+    public ResponseEntity<GeocodingResponseDTO> autocomplete(@RequestParam("q") String query,
+                                                             @RequestParam(required = false) Integer limit,
+                                                             Authentication authentication) {
+        return privately(geocodingService.autocomplete(authentication.getName(), query, limit));
+    }
+
     @GetMapping("/reverse")
     @PreAuthorize("hasAnyAuthority('ADDRESS_CREATE', 'ADDRESS_UPDATE')")
     @Operation(summary = "Direccion de un punto")

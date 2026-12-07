@@ -32,7 +32,7 @@ public record GeocodingProperties(String apiKey, String baseUrl, Duration connec
         apiKey = apiKey == null ? "" : apiKey.trim();
         baseUrl = baseUrl == null || baseUrl.isBlank() ? "https://api.geoapify.com" : baseUrl.trim().replaceAll("/+$", "");
         connectTimeout = positive(connectTimeout, Duration.ofSeconds(3));
-        readTimeout = positive(readTimeout, Duration.ofSeconds(5));
+        readTimeout = positive(readTimeout, Duration.ofSeconds(10));
         cacheTtl = cacheTtl == null || cacheTtl.isNegative() ? Duration.ofMinutes(10) : cacheTtl;
         cacheMaxEntries = positive(cacheMaxEntries, 500);
         requestsPerMinutePerUser = positive(requestsPerMinutePerUser, 30);

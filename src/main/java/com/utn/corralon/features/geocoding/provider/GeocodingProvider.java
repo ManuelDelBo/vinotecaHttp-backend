@@ -12,6 +12,9 @@ public interface GeocodingProvider {
     /** Resultados para un texto, como los ordena el proveedor. Lista vacia si no hay. */
     List<GeocodedPlace> search(String text, int limit);
 
+    /** Sugerencias para un texto a medio escribir. Lista vacia si no hay. */
+    List<GeocodedPlace> autocomplete(AutocompleteQuery query);
+
     /** Direccion de un punto. Lista vacia si no hay. */
     List<GeocodedPlace> reverse(BigDecimal latitude, BigDecimal longitude);
 

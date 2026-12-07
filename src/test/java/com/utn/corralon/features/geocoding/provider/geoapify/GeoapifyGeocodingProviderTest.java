@@ -2,6 +2,7 @@ package com.utn.corralon.features.geocoding.provider.geoapify;
 
 import com.sun.net.httpserver.HttpServer;
 import com.utn.corralon.features.geocoding.config.GeocodingProperties;
+import com.utn.corralon.features.geocoding.provider.AutocompleteQuery;
 import com.utn.corralon.features.geocoding.provider.GeocodedPlace;
 import com.utn.corralon.features.geocoding.provider.GeocodingUnavailableException;
 import com.utn.corralon.features.geocoding.provider.GeocodingUnavailableException.Reason;
@@ -92,6 +93,43 @@ class GeoapifyGeocodingProviderTest {
                 .contains("text=Av. Colón & {x} #5", "limit=3", "format=json", "lang=es", "apiKey=" + KEY,
                         "bias=proximity:-57.5575,-38.0023|countrycode:ar");
         assertThat(requested.get()).doesNotContain(" ", "#", "{");
+    }
+
+    private String requestedFor(AutocompleteQuery query) {
+        provider().autocomplete(query);
+        return URLDecoder.decode(requested.get(), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void autocompleteIsLimitedToACircleOrToArgentina() {
+        assertThat(requestedFor(new AutocompleteQuery("Col", null, -38.0023, -57.5575, 25_000, 10)))
+                .startsWith("/v1/geocode/autocomplete?")
+                .contains("text=Col", "limit=10", "format=json", "lang=es", "apiKey=" + KEY,
+                        "filter=circle:-57.5575,-38.0023,25000", "bias=proximity:-57.5575,-38.0023")
+                .doesNotContain("type=");
+        assertThat(requestedFor(new AutocompleteQuery("Balcarce", "city", -38.0023, -57.5575, 0, 1)))
+                .contains("filter=countrycode:ar", "bias=proximity:", "type=city");
+        assertThat(requestedFor(new AutocompleteQuery("Col", null, null, null, 0, 10)))
+                .contains("filter=countrycode:ar").doesNotContain("bias=");
+        assertThat(requestedFor(new AutocompleteQuery("Güemes", "street", -38.0023, -57.5575, 25_000, 10)))
+                .startsWith("/v1/geocode/search?")
+                .contains("type=street", "filter=circle:-57.5575,-38.0023,25000");
+        assertThat(new AutocompleteQuery(ADDRESS, null, null, null, 0, 1).toString()).doesNotContain(ADDRESS);
+    }
+
+    @Test
+    void aSlowAutocompleteTimesOut_withoutLoggingTheText(CapturedOutput output) {
+        delayMillis = 2_000;
+
+        assertFails(Reason.TIMEOUT, () -> provider().autocomplete(new AutocompleteQuery(ADDRESS, null, null, null, 0, 5)));
+
+        assertThat(output.getAll()).doesNotContain(KEY, ADDRESS, "apiKey");
+    }
+
+    @Test
+    void theDefaultReadTimeoutIsTenSeconds() {
+        assertThat(new GeocodingProperties(KEY, null, null, null, null, null, null, null, null, null, null, null)
+                .readTimeout()).isEqualTo(Duration.ofSeconds(10));
     }
 
     @Test

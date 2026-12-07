@@ -5,6 +5,7 @@ import com.utn.corralon.exception.TooManyRequestsException;
 import com.utn.corralon.features.geocoding.config.GeocodingProperties;
 import com.utn.corralon.features.geocoding.dto.GeocodingResponseDTO;
 import com.utn.corralon.features.geocoding.dto.GeocodingResultDTO;
+import com.utn.corralon.features.geocoding.provider.AutocompleteQuery;
 import com.utn.corralon.features.geocoding.provider.GeocodedPlace;
 import com.utn.corralon.features.geocoding.provider.GeocodingProvider;
 import com.utn.corralon.features.geocoding.provider.GeocodingUnavailableException;
@@ -18,7 +19,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -109,6 +112,130 @@ class GeocodingServiceTest {
     void noResultsIsASuccessfulEmptyAnswer() {
         assertThat(service.search("ana", "no existe", null).results()).isEmpty();
         assertThat(service.reverse("ana", BigDecimal.ZERO, BigDecimal.ZERO).results()).isEmpty();
+    }
+
+    // ------------------------------------------------------------- sugerencias
+
+    private static GeocodedPlace suggestion(String formatted, String precision) {
+        return new GeocodedPlace(formatted, null, null, "Mar del Plata", null, null, "AR", BigDecimal.ONE,
+                BigDecimal.TEN, precision);
+    }
+
+    /** El proveedor simulado responde segun la consulta; se devuelven las que recibio. */
+    private List<AutocompleteQuery> answering(Function<AutocompleteQuery, List<GeocodedPlace>> answer) {
+        List<AutocompleteQuery> calls = new ArrayList<>();
+        when(provider.autocomplete(any())).thenAnswer(invocation -> {
+            AutocompleteQuery query = invocation.getArgument(0);
+            calls.add(query);
+            return answer.apply(query);
+        });
+        return calls;
+    }
+
+    private List<String> suggested(String text) {
+        return service.autocomplete("ana", text, null).results().stream().map(GeocodingResultDTO::formatted).toList();
+    }
+
+    @Test
+    void aPartialNameIsSearchedOnceAroundMarDelPlata_withoutTypeFilter() {
+        List<AutocompleteQuery> calls = answering(q -> List.of(suggestion("Avenida Colón", "street"),
+                suggestion("Avenida Colón", "street"), suggestion("Colombia", "street")));
+
+        assertThat(suggested("Colo")).containsExactly("Avenida Colón", "Colombia");
+
+        assertThat(calls).containsExactly(new AutocompleteQuery("Colo", null, -38.0023, -57.5575,
+                GeocodingService.LOCAL_RADIUS_METERS, GeocodingService.PROVIDER_LIMIT));
+    }
+
+    @Test
+    void whenAFullNameBringsNoStreet_theStreetsAreRequestedAndListedFirst() {
+        List<AutocompleteQuery> calls = answering(q -> "street".equals(q.type())
+                ? List.of(suggestion("Avenida Colón", "street")) : List.of(suggestion("Colonia Chapadmalal", "city")));
+
+        assertThat(suggested("Colón")).containsExactly("Avenida Colón", "Colonia Chapadmalal");
+        assertThat(calls).extracting(AutocompleteQuery::type).containsExactly(null, "street");
+        assertThat(calls).allMatch(q -> q.radiusMeters() == GeocodingService.LOCAL_RADIUS_METERS);
+    }
+
+    @Test
+    void withAHouseNumberThereIsNoStreetFilter_butANumberInTheNameDoesNotCount() {
+        List<AutocompleteQuery> calls = answering(q -> List.of(suggestion("Plaza", "amenity")));
+
+        suggested("Uruguay 159");
+        assertThat(calls).hasSize(1);
+
+        suggested("9 de Julio");
+        assertThat(calls).hasSize(3);
+    }
+
+    @Test
+    void onlyWhenThereIsNothingNearbyTheSearchCoversArgentina_andIsNotRepeated() {
+        List<AutocompleteQuery> calls = answering(q -> List.of());
+
+        assertThat(suggested("zzzz")).isEmpty();
+        assertThat(suggested("  ZZZZ ")).isEmpty();
+
+        assertThat(calls).extracting(AutocompleteQuery::radiusMeters)
+                .containsExactly(GeocodingService.LOCAL_RADIUS_METERS, 0);
+        assertThat(calls.get(1).latitude()).isNull();
+    }
+
+    @Test
+    void aLocalityAfterACommaSetsTheArea_andMarDelPlataIsNotSearched() {
+        List<AutocompleteQuery> calls = answering(q -> "city".equals(q.type())
+                ? List.of(suggestion("Balcarce", "city")) : List.of(suggestion("Colón, Balcarce", "street")));
+
+        assertThat(suggested("Colón, Balcarce")).containsExactly("Colón, Balcarce");
+
+        assertThat(calls).extracting(AutocompleteQuery::text).containsExactly("Balcarce", "Colón");
+        assertThat(calls.get(1).latitude()).isEqualTo(1.0);
+        assertThat(calls.get(1).longitude()).isEqualTo(10.0);
+        assertThat(calls.get(1).radiusMeters()).isEqualTo(GeocodingService.LOCALITY_RADIUS_METERS);
+    }
+
+    @Test
+    void nothingInThatLocalityIsAnEmptyAnswer_notResultsFromElsewhere() {
+        List<AutocompleteQuery> calls = answering(q -> "city".equals(q.type())
+                ? List.of(suggestion("Balcarce", "city")) : List.of());
+
+        assertThat(suggested("Colón, Balcarce")).isEmpty();
+        assertThat(calls).hasSize(2);
+    }
+
+    @Test
+    void anUnknownLocalityFallsBackToTheWholeTextInArgentina() {
+        List<AutocompleteQuery> calls = answering(q -> List.of());
+
+        suggested("Colón, Xyzw");
+
+        assertThat(calls).extracting(AutocompleteQuery::text).containsExactly("Xyzw", "Colón, Xyzw");
+        assertThat(calls.get(1).radiusMeters()).isZero();
+    }
+
+    @Test
+    void marDelPlataAfterTheCommaOrACommaBeforeTheNumberStayLocal() {
+        List<AutocompleteQuery> calls = answering(q -> List.of(suggestion("x", "building")));
+
+        suggested("Colón 1000, Mar del Plata");
+        suggested("Uruguay, 159");
+        suggested("Salta, Ma");
+
+        assertThat(calls).extracting(AutocompleteQuery::text)
+                .containsExactly("Colón 1000", "Uruguay 159", "Salta Ma");
+        assertThat(calls).allMatch(q -> q.radiusMeters() == GeocodingService.LOCAL_RADIUS_METERS);
+    }
+
+    @Test
+    void autocompleteValidatesLimitsAndPropagatesFailures() {
+        assertThatThrownBy(() -> service.autocomplete("ana", "ab", null)).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.autocomplete("ana", "colon", 9)).isInstanceOf(BadRequestException.class);
+        verify(provider, never()).autocomplete(any());
+
+        when(provider.autocomplete(any())).thenThrow(new GeocodingUnavailableException(Reason.TIMEOUT));
+
+        assertThatThrownBy(() -> service.autocomplete("ana", "colon", null))
+                .isInstanceOfSatisfying(GeocodingUnavailableException.class,
+                        ex -> assertThat(ex.getReason()).isEqualTo(Reason.TIMEOUT));
     }
 
     // ------------------------------------------------------------- validacion
