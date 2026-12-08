@@ -32,6 +32,16 @@ public final class OperationalStats {
                           CommonStats.DateQuality dateQuality, CommonStats.DateQuality comparisonDateQuality) {
     }
 
+    public enum Granularity { DAY, WEEK, MONTH }
+
+    /** Tramo [from, to] recortado al periodo. Cero significa que no hubo ventas aprobadas en esas fechas. */
+    public record SalesPoint(LocalDate from, LocalDate to, long sales, long units, long approximateSales) {
+    }
+
+    public record SalesHistory(CommonStats.Period period, Granularity granularity, List<SalesPoint> points,
+                               CommonStats.DateQuality dateQuality) {
+    }
+
     public record RankingRow(UUID id, String name, long units, long sales) {
     }
 

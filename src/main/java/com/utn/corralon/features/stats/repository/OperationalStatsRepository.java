@@ -42,6 +42,20 @@ public class OperationalStatsRepository {
         return new OperationalStats.Totals(sales[0], units, sales[1], orders);
     }
 
+    public record DaySales(LocalDate date, long sales, long units, long approximateSales) {
+    }
+
+    /** Solo los dias con ventas. */
+    public List<DaySales> salesByDay(LocalDateTime start, LocalDateTime end) {
+        String sql = "SELECT DATE(pm.approved_at) AS day, COUNT(*) AS sales, COALESCE(SUM(l.units), 0) AS units, "
+                + "SUM(" + SalesSql.APPROXIMATE + ") AS approximate "
+                + "FROM payments pm JOIN orders o ON o.id = pm.order_id "
+                + "LEFT JOIN (SELECT order_id, SUM(quantity) AS units FROM order_items GROUP BY order_id) l "
+                + "ON l.order_id = o.id " + SalesSql.LINES_FILTER + "GROUP BY day ORDER BY day";
+        return jdbc.query(sql, range(start, end), (rs, n) -> new DaySales(rs.getObject("day", LocalDate.class),
+                rs.getLong("sales"), rs.getLong("units"), rs.getLong("approximate")));
+    }
+
     /** Fila con id y nombre null y unclassified = true: unidades sin el dato historico. */
     public record Ranked(boolean unclassified, OperationalStats.RankingRow row) {
     }

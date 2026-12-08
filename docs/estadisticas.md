@@ -80,6 +80,7 @@ futuras y menos de 2 anios. Un parametro invalido responde 400.
 | Ruta | Parametros | Contenido |
 |---|---|---|
 | `/summary` | periodo | ventas, unidades, compradores y pedidos por estado, actual y anterior, con variacion % |
+| `/sales-history` | periodo | ventas y unidades por dia (hasta 31 dias), semana (hasta 6 meses) o mes |
 | `/top` | `by`=`PRODUCT`,`CATEGORY`,`BRAND`; `limit` (10, max 100); periodo | mas vendidos por unidades |
 | `/customers` | `limit` (10, max 100); periodo | compradores, recurrentes y mas frecuentes (nombre y apellido, sin email) |
 | `/promotions` | periodo | promociones usadas, ventas y unidades |

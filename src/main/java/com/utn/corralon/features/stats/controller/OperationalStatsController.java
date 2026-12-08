@@ -39,6 +39,15 @@ public class OperationalStatsController {
         return ResponseEntity.ok(service.summary(periods.resolve(period, from, to)));
     }
 
+    @GetMapping("/sales-history")
+    @Operation(summary = "Evolucion de ventas y unidades por dia, semana o mes")
+    public ResponseEntity<OperationalStats.SalesHistory> salesHistory(
+            @RequestParam(required = false) StatsPeriodType period,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ResponseEntity.ok(service.salesHistory(periods.resolve(period, from, to)));
+    }
+
     @GetMapping("/top")
     @Operation(summary = "Mas vendidos por unidades")
     public ResponseEntity<OperationalStats.Ranking> top(

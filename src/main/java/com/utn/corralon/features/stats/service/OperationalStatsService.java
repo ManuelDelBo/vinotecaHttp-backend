@@ -14,8 +14,11 @@ import org.springframework.data.web.PagedModel;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -46,6 +49,36 @@ public class OperationalStatsService {
                         StatsMath.change(current.buyers(), previous.buyers()),
                         StatsMath.change(current.orders().total(), previous.orders().total())),
                 quality(period), common.dateQuality(period.comparisonStart(), period.comparisonEnd()));
+    }
+
+    /** Por dia hasta 31 dias, por semana (lunes a domingo) hasta 6 meses y por mes en periodos mayores. */
+    public OperationalStats.SalesHistory salesHistory(StatsPeriod period) {
+        OperationalStats.Granularity granularity = period.days() <= 31 ? OperationalStats.Granularity.DAY
+                : period.days() <= 184 ? OperationalStats.Granularity.WEEK : OperationalStats.Granularity.MONTH;
+        List<OperationalStatsRepository.DaySales> days = repository.salesByDay(period.start(), period.end());
+
+        List<OperationalStats.SalesPoint> points = new ArrayList<>();
+        for (LocalDate from = period.from(); !from.isAfter(period.to()); ) {
+            LocalDate next = switch (granularity) {
+                case DAY -> from.plusDays(1);
+                case WEEK -> from.with(TemporalAdjusters.next(DayOfWeek.MONDAY));
+                case MONTH -> from.with(TemporalAdjusters.firstDayOfNextMonth());
+            };
+            LocalDate to = next.minusDays(1).isAfter(period.to()) ? period.to() : next.minusDays(1);
+            long sales = 0;
+            long units = 0;
+            long approximate = 0;
+            for (OperationalStatsRepository.DaySales day : days) {
+                if (!day.date().isBefore(from) && !day.date().isAfter(to)) {
+                    sales += day.sales();
+                    units += day.units();
+                    approximate += day.approximateSales();
+                }
+            }
+            points.add(new OperationalStats.SalesPoint(from, to, sales, units, approximate));
+            from = next;
+        }
+        return new OperationalStats.SalesHistory(CommonStats.Period.of(period), granularity, points, quality(period));
     }
 
     public OperationalStats.Ranking ranking(StatsPeriod period, RankingBy by, int limit) {

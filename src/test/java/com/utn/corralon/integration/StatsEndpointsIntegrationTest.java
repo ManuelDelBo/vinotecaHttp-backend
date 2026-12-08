@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class StatsEndpointsIntegrationTest extends AbstractPromotionIntegrationTest {
 
-    private static final List<String> OPERATIONAL = List.of("summary", "top", "customers", "promotions", "low-stock",
+    private static final List<String> OPERATIONAL = List.of("summary", "sales-history", "top", "customers", "promotions", "low-stock",
             "idle-stock", "stock-history");
     private static final List<String> FINANCIAL = List.of("summary", "profitability", "promotions", "inventory-value",
             "inventory-history");
@@ -144,6 +144,40 @@ class StatsEndpointsIntegrationTest extends AbstractPromotionIntegrationTest {
         assertThat(decimal(empty, "$.current.revenue")).isZero();
         assertThat(JsonPath.<Object>read(empty, "$.revenueChangePercent")).isNull();
         assertThat(JsonPath.<Object>read(empty, "$.current.averageTicket")).isNull();
+    }
+
+    @Test
+    void salesHistoryGroupsByDayWeekOrMonth_withRealZeros() throws Exception {
+        String admin = adminToken();
+        String customer = registerCustomer();
+        ProductVariantEntity variant = wine("100");
+        moveSale(sale(customer, variant, 2), at(2006, 3, 2), "RECOVERED_FROM_CREATED_AT");
+        moveSale(sale(customer, variant, 3), at(2006, 3, 2), "RECORDED");
+        moveSale(sale(customer, variant, 1), at(2006, 5, 31), "RECORDED");
+        String url = "/api/stats/operations/sales-history?period=CUSTOM&";
+
+        String days = fetch(admin, url + "from=2006-03-01&to=2006-03-31", 200);
+        assertThat(JsonPath.<String>read(days, "$.granularity")).isEqualTo("DAY");
+        assertThat(JsonPath.<List<Object>>read(days, "$.points")).hasSize(31);
+        assertThat(number(days, "$.points[0].sales")).isZero();
+        assertThat(number(days, "$.points[1].sales")).isEqualTo(2);
+        assertThat(number(days, "$.points[1].units")).isEqualTo(5);
+        assertThat(number(days, "$.points[1].approximateSales")).isEqualTo(1);
+        assertThat(number(days, "$.dateQuality.approximateSales")).isEqualTo(1);
+
+        // 1/3/2006 fue miercoles: la primera semana termina el domingo 5 y la ultima se recorta al periodo.
+        String weeks = fetch(admin, url + "from=2006-03-01&to=2006-05-31", 200);
+        assertThat(JsonPath.<String>read(weeks, "$.granularity")).isEqualTo("WEEK");
+        assertThat(JsonPath.<String>read(weeks, "$.points[0].to")).isEqualTo("2006-03-05");
+        assertThat(JsonPath.<String>read(weeks, "$.points[1].from")).isEqualTo("2006-03-06");
+        assertThat(JsonPath.<List<String>>read(weeks, "$.points[-1:].to")).containsExactly("2006-05-31");
+
+        String months = fetch(admin, url + "from=2006-01-15&to=2006-12-31", 200);
+        assertThat(JsonPath.<String>read(months, "$.granularity")).isEqualTo("MONTH");
+        assertThat(JsonPath.<List<Object>>read(months, "$.points")).hasSize(12);
+        assertThat(JsonPath.<String>read(months, "$.points[0].from")).isEqualTo("2006-01-15");
+        assertThat(number(months, "$.points[2].units")).isEqualTo(5);
+        assertThat(number(months, "$.points[4].units")).isEqualTo(1);
     }
 
     @Test
