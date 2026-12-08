@@ -1,5 +1,6 @@
 package com.utn.corralon.features.productVariant.service;
 
+import com.utn.corralon.features.stockSettings.StockSettingsService;
 import org.springframework.data.web.PagedModel;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.Pageable;
@@ -54,6 +55,7 @@ public class ProductVariantService implements IProductVariantService {
     private final IStockService stockService;
 
     private final ProductVariantMapper productVariantMapper;
+    private final StockSettingsService stockSettingsService;
 
     //CREATE
     @Transactional
@@ -212,8 +214,10 @@ public class ProductVariantService implements IProductVariantService {
     @Override
     public StockPageDTO getStock(String search, String idPart, UUID categoryId, UUID brandId, UUID supplierId,
                                  String sort, Pageable pageable) {
+        int lowStockThreshold = stockSettingsService.lowStockThreshold();
         Page<StockRowDTO> rows = productVariantRepository
-                .findAll(StockListingSpecification.of(search, idPart, categoryId, brandId, supplierId, sort),
+                .findAll(StockListingSpecification.of(search, idPart, categoryId, brandId, supplierId, sort,
+                                lowStockThreshold),
                         PageRequests.of(pageable, Sort.unsorted()))
                 .map(variant -> {
                     ProductEntity product = variant.getProduct();
@@ -227,8 +231,8 @@ public class ProductVariantService implements IProductVariantService {
                 new PagedModel.PageMetadata(rows.getSize(), rows.getNumber(), rows.getTotalElements(),
                         rows.getTotalPages()),
                 productVariantRepository.countByActiveTrue(),
-                productVariantRepository.countByActiveTrueAndStockLessThan(
-                        StockListingSpecification.LOW_STOCK_THRESHOLD));
+                productVariantRepository.countByActiveTrueAndStockLessThanEqual(lowStockThreshold),
+                lowStockThreshold);
     }
 
     //GET ALL INACTIVES

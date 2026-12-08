@@ -1,5 +1,6 @@
 package com.utn.corralon.features.productVariant.entity;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.cost.CostSource;
 import com.utn.corralon.features.product.entity.ProductEntity;
 import com.utn.corralon.features.stockMovement.entity.StockMovementEntity;
@@ -87,4 +88,14 @@ public class ProductVariantEntity {
     @OneToMany(mappedBy = "variant")
     private List<StockMovementEntity> stockMovements;
 
+    /** Alta (hora de Argentina). NULL en registros anteriores a la V12 sin una fuente confiable: no se inventa. */
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
+
+    @PrePersist
+    void stampCreation() {
+        if (createdAt == null) {
+            createdAt = AppTime.now();
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package com.utn.corralon.features.user.scheduler;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.user.service.AbandonedRegistrationCleanupService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,7 +36,7 @@ public class AbandonedRegistrationCleanupScheduler {
     )
     public void run() {
         try {
-            cleanupService.cleanup(LocalDateTime.now());
+            cleanupService.cleanup(AppTime.now());
         } catch (RuntimeException e) {
             // Un fallo no debe detener las proximas corridas.
             log.error("Fallo la limpieza de registros abandonados", e);

@@ -14,7 +14,7 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariantEn
 
     long countByActiveTrue();
 
-    long countByActiveTrueAndStockLessThan(Integer stock);
+    long countByActiveTrueAndStockLessThanEqual(Integer stock);
 
     Optional<ProductVariantEntity> findByExternalId(UUID externalId);
     Optional<ProductVariantEntity> findByExternalIdAndActiveTrue(UUID externalId);

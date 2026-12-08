@@ -1,5 +1,6 @@
 package com.utn.corralon.features.order.mapper;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.address.entity.AddressEntity;
 import com.utn.corralon.features.order.dto.OrderAdminResponseDTO;
 import com.utn.corralon.features.order.dto.OrderSummaryDTO;
@@ -32,7 +33,7 @@ public class OrderMapper {
     public OrderEntity toEntity(UserEntity user, AddressEntity address, DeliveryType deliveryType)
     {
 
-        LocalDateTime createdAt = LocalDateTime.now();
+        LocalDateTime createdAt = AppTime.now();
 
         OrderEntity order =
                 OrderEntity.builder()

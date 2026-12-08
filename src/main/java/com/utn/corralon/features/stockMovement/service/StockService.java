@@ -1,5 +1,6 @@
 package com.utn.corralon.features.stockMovement.service;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.features.cost.CostCalculator;
@@ -186,7 +187,7 @@ public class StockService implements IStockService {
     private StockMovementEntity.StockMovementEntityBuilder movement(StockMovementType type, int quantity,
                                                                     String reason, Long createdByUserId) {
         return StockMovementEntity.builder()
-                .movementDate(LocalDateTime.now())
+                .movementDate(AppTime.now())
                 .type(type)
                 .quantity(quantity)
                 .reason(reason)

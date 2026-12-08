@@ -1,5 +1,6 @@
 package com.utn.corralon.features.offer.service;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.features.auth.Roles;
@@ -55,7 +56,7 @@ public class OfferService implements IOfferService {
         }
 
         OfferEntity entity = offerMapper.toEntity(dto);
-        entity.setCreatedAt(LocalDateTime.now());
+        entity.setCreatedAt(AppTime.now());
         entity.setActive(true);
 
         OfferEntity saved = offerRepository.save(entity);
@@ -139,7 +140,7 @@ public class OfferService implements IOfferService {
             throw new BusinessRuleException("Offer is already active");
         }
 
-        if (offer.getEndDate().isBefore(LocalDateTime.now())) {
+        if (offer.getEndDate().isBefore(AppTime.now())) {
             throw new BusinessRuleException("Cannot activate an offer whose end date has already passed");
         }
 

@@ -1,5 +1,7 @@
 package com.utn.corralon.features.order.service;
 
+import com.utn.corralon.features.promotion.repository.PromotionRepository;
+import com.utn.corralon.config.AppTime;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Page;
@@ -63,6 +65,7 @@ public class OrderService implements IOrderService {
     private final IEmailService emailService;
     private final PricingService pricingService;
     private final IOrderLifecycleService orderLifecycleService;
+    private final PromotionRepository promotionRepository;
 
     @Override
     @Transactional
@@ -193,9 +196,7 @@ public class OrderService implements IOrderService {
             OrderItemEntity orderItem = orderItemMapper.toEntity(
                     order, variant, cartItem.getQuantity(), quote.effectiveUnitPrice(), quote.finalTotal());
 
-            if (variant.getProduct() != null) {
-                orderItem.setProductNameSnapshot(variant.getProduct().getName());
-            }
+            orderItem.captureCatalog(variant.getProduct(), order.getCreatedAt());
             orderItem.setVariantAttributeSnapshot(variant.getAttribute());
 
             // Desglose congelado: precio de lista, descuento, origen y promocion (nombre y detalle como texto).
@@ -207,6 +208,8 @@ public class OrderService implements IOrderService {
                 orderItem.setPromotionId(quote.promotion().id());
                 orderItem.setPromotionNameSnapshot(quote.promotion().name());
                 orderItem.setPromotionDetailSnapshot(quote.promotion().detail());
+                promotionRepository.findById(quote.promotion().id())
+                        .ifPresent(promotion -> orderItem.captureCampaign(promotion.getCampaign()));
             }
 
             // promotion_id solo con origen PROMOTION y los importes cierran (la base no puede exigir lo primero).
@@ -318,7 +321,7 @@ public class OrderService implements IOrderService {
                         new ResourceNotFoundException("User not found", username));
 
         return orderRepository
-                .findPayableByUser(user, OrderStatus.PENDING_PAYMENT, LocalDateTime.now())
+                .findPayableByUser(user, OrderStatus.PENDING_PAYMENT, AppTime.now())
                 .stream()
                 .map(orderMapper::toResponseDTO)
                 .toList();

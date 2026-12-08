@@ -1,5 +1,6 @@
 package com.utn.corralon.features.emailVerification.scheduler;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.emailVerification.repository.EmailVerificationTokenRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,7 +31,7 @@ public class EmailVerificationCleanupScheduler {
     )
     @Transactional
     public void purgeOldTokens() {
-        int removed = tokens.purgeBefore(LocalDateTime.now().minusDays(7));
+        int removed = tokens.purgeBefore(AppTime.now().minusDays(7));
 
         if (removed > 0) {
             log.info("Tokens de verificacion antiguos eliminados: {}", removed);

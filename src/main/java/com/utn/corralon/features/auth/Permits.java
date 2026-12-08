@@ -38,6 +38,8 @@ public enum Permits {
     COST_READ,
     //RENTABILIDAD: ganancias y margenes (solo ADMIN; lo usara el modulo de estadisticas)
     PROFITABILITY_READ,
+    //ESTADISTICAS operativas: cantidades, pedidos, stock y clientes (ADMIN y EMPLOYEE). Lo monetario: PROFITABILITY_READ
+    STATS_READ,
     //STOCK MOVEMENTS
     STOCK_MOVEMENT_READ,
     STOCK_MOVEMENT_LIST_BY_VARIANT,

@@ -1,6 +1,7 @@
 package com.utn.corralon.features.cart.entity;
 
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.cart_item.entity.CartItemEntity;
 import com.utn.corralon.features.user.entity.UserEntity;
 import jakarta.persistence.*;
@@ -52,12 +53,12 @@ public class CartEntity {
         if (externalId == null) {
             externalId = UUID.randomUUID(); // Genera el UUID si no se ha establecido
         }
-        lastUpdated = LocalDateTime.now(); // Establece la fecha de creación
+        lastUpdated = AppTime.now(); // Establece la fecha de creación
     }
 
 
     @PreUpdate // Se ejecuta antes de que la entidad sea actualizada
     protected void onUpdate() {
-        lastUpdated = LocalDateTime.now(); // Actualiza la fecha de última modificación
+        lastUpdated = AppTime.now(); // Actualiza la fecha de última modificación
     }
 }

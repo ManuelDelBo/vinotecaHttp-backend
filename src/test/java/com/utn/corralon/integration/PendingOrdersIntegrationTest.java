@@ -1,5 +1,6 @@
 package com.utn.corralon.integration;
 
+import com.utn.corralon.config.AppTime;
 import com.jayway.jsonpath.JsonPath;
 import com.utn.corralon.features.order.enums.OrderStatus;
 import com.utn.corralon.features.order.repository.OrderRepository;
@@ -258,7 +259,7 @@ class PendingOrdersIntegrationTest extends AbstractHttpIntegrationTest {
         transaction().executeWithoutResult(status -> {
             var order = orderRepository.findByExternalId(UUID.fromString(orderId)).orElseThrow();
             assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
-            order.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+            order.setExpiresAt(AppTime.now().minusMinutes(1));
         });
     }
 
