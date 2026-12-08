@@ -1,7 +1,6 @@
-# Base de datos para estadisticas (etapa V12)
+# Estadisticas
 
-Esta etapa guarda los datos que las estadisticas van a necesitar. **Todavia no hay endpoints ni pantallas de
-estadisticas.**
+Datos (etapa V12) y endpoints del backend (V13.1). **Todavia no hay pantallas, graficos ni exportaciones.**
 
 ## Ventas
 
@@ -45,15 +44,15 @@ el vencimiento de los tokens JWT. La base de desarrollo corre en UTC: no usar `N
 estas columnas; pasar la fecha desde la aplicacion. Los datos anteriores no se modificaron (se grabaron desde un equipo
 en hora argentina).
 
-## Permisos para las estadisticas futuras
+## Permisos
 
 | Grupo | Permiso | Contenido |
 |---|---|---|
 | Operativas | `STATS_READ` (ADMIN, EMPLOYEE) | cantidades vendidas, pedidos, productos mas vendidos, categorias por volumen, stock y alertas, clientes y recurrencia, actividad comercial |
 | Financieras | `PROFITABILITY_READ` (ADMIN) | facturacion, ticket promedio en dinero, costos, ganancias, margenes, rentabilidad por producto/categoria/proveedor, inventario a costo, compras y evolucion de costos |
 
-Conviene dos controladores separados, uno por permiso, para que un dato monetario no se filtre en una respuesta
-operativa. `COST_READ` sigue igual (consulta operativa de costos de compra).
+Cada grupo tiene su controlador, servicio, consultas y DTOs: las consultas operativas no leen columnas de dinero.
+`COST_READ` sigue igual (consulta operativa de costos de compra).
 
 ## Reglas economicas
 
@@ -61,3 +60,61 @@ Precios y costos incluyen IVA. Ganancia **bruta** = venta neta de descuentos (`o
 (`unit_cost x quantity`). Margen = ganancia bruta / venta neta. No es ganancia neta. Un costo desconocido no es cero:
 esas lineas se excluyen del margen y se informan aparte. `ESTIMATED_INITIAL_COST` es una estimacion, distinta de un
 costo declarado o de una compra.
+
+## Endpoints (todos GET)
+
+### Periodo
+
+`period` = `LAST_7_DAYS`, `LAST_30_DAYS`, `LAST_90_DAYS`, `CURRENT_MONTH` (por defecto), `CURRENT_YEAR`,
+`PREVIOUS_YEAR`, `CUSTOM`. Solo con `CUSTOM` se envian `from` y `to` (`AAAA-MM-DD`, incluidos): `from <= to`, sin fechas
+futuras y menos de 2 anios. Un parametro invalido responde 400.
+
+| `period` | Se compara con |
+|---|---|
+| `CURRENT_MONTH`, `CURRENT_YEAR` | los mismos dias del mes o anio anterior (si ese mes es mas corto, hasta su ultimo dia) |
+| `PREVIOUS_YEAR` | el anio completo anterior a ese |
+| `LAST_*`, `CUSTOM` | el periodo inmediatamente anterior de igual duracion |
+
+### Operativos: `/api/stats/operations` (`STATS_READ`)
+
+| Ruta | Parametros | Contenido |
+|---|---|---|
+| `/summary` | periodo | ventas, unidades, compradores y pedidos por estado, actual y anterior, con variacion % |
+| `/top` | `by`=`PRODUCT`,`CATEGORY`,`BRAND`; `limit` (10, max 100); periodo | mas vendidos por unidades |
+| `/customers` | `limit` (10, max 100); periodo | compradores, recurrentes y mas frecuentes (nombre y apellido, sin email) |
+| `/promotions` | periodo | promociones usadas, ventas y unidades |
+| `/low-stock` | `page`, `size` (20, max 100) | variantes activas con stock <= minimo |
+| `/idle-stock` | `page`, `size` | stock sin ventas en los ultimos 90 dias |
+| `/stock-history` | `variantId` opcional; periodo | unidades segun las capturas diarias |
+
+### Financieros: `/api/stats/finance` (`PROFITABILITY_READ`)
+
+| Ruta | Parametros | Contenido |
+|---|---|---|
+| `/summary` | periodo | facturacion, ticket, descuentos y ganancia bruta por origen de costo |
+| `/profitability` | `by`=`PRODUCT`,`CATEGORY`,`SUPPLIER`; `limit` (20, max 100); periodo | venta y ganancia bruta por grupo |
+| `/promotions` | periodo | venta, descuento y ganancia bruta por promocion |
+| `/inventory-value` | - | valorizacion actual a costo y a precio de lista |
+| `/inventory-history` | periodo | valorizacion segun las capturas diarias (variantes activas) |
+| `/cost-evolution` | `variantId` obligatorio; periodo | costo promedio, movimientos con costo y compras |
+
+## Criterios de calculo
+
+- **Venta**: pedido `PAID` con pago `APPROVED`, ubicada por `approved_at`. **Pedidos**: por `created_at`, con su estado
+  actual; por eso `current.sales` y `current.orders.paid` pueden diferir.
+- **Fechas aproximadas**: toda respuesta que depende de `approved_at` trae `dateQuality` (y `comparisonDateQuality`).
+  Con `containsApproximateDates = true`, esas fechas se recuperaron de `created_at` y no son aprobaciones verificadas.
+- **Origen del costo** (`byCostBasis`, siempre los cuatro, sin total que los sume):
+  `INFORMED` = `DECLARED`, `PURCHASE` o `MIXED` de una variante cuyo costo inicial fue declarado;
+  `ESTIMATED` = `ESTIMATED_INITIAL_COST` o `MIXED` de una variante cuyo costo inicial fue estimado;
+  `UNVERIFIABLE` = `MIXED` sin origen inicial conocido; `MISSING` = sin costo (costo, ganancia y margen `null`).
+  `salesSharePercent` es la cobertura sobre la venta del periodo.
+- **Dimensiones**: lo guardado en la linea al vender. Sin dato: `unclassified` / `unclassifiedUnits` ("Sin datos
+  historicos"). El ranking de productos si identifica las lineas anteriores por la variante vendida.
+- **Promociones**: lineas con `price_source = PROMOTION`. `price_source` NULL = no se sabe si hubo promocion.
+- **Descuentos**: solo de lineas con desglose (`linesWithoutDiscountData` cuenta las demas).
+- **Variacion %**: `null` si el periodo anterior fue cero.
+- **Stock inmovilizado**: variante y producto activos, stock > 0, sin ventas desde hoy - 90 dias; se excluyen las
+  creadas dentro de ese plazo. `ageKnown = false`: no se conoce su fecha de alta.
+- **Capturas**: `coverage` informa dias capturados y faltantes; no se reconstruye ningun dia.
+- **Clientes anonimizados**: figuran como "Cliente anonimizado".
