@@ -41,7 +41,7 @@ public class GuestCartController {
     }
 
     @PostMapping("/merge")
-    @PreAuthorize("hasAuthority('CART_CREATE_OR_UPDATE')")
+    @PreAuthorize("hasAuthority('CART_CREATE_OR_UPDATE') and !hasAnyAuthority('ROLE_ADMIN', 'ROLE_EMPLOYEE')")
     @Operation(summary = "Transferir el carrito de invitado a la cuenta",
             description = "Idempotente por transferId: el mismo transferId con el mismo contenido no vuelve a sumar; "
                     + "con otro contenido responde 409. Atomico salvo que se autorice onUnavailable=SKIP.")

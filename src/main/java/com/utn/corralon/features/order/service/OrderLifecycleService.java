@@ -143,7 +143,9 @@ public class OrderLifecycleService implements IOrderLifecycleService {
                     order.getId(),
                     item.getId(),
                     actorUserId,
-                    "Stock restored by order cancellation: " + reason.name()
+                    "Stock restored by order cancellation: " + reason.name(),
+                    item.getUnitCost(),
+                    item.getUnitCostSource()
             );
         }
     }

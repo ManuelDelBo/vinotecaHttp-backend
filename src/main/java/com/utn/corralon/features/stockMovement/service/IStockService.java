@@ -1,7 +1,9 @@
 package com.utn.corralon.features.stockMovement.service;
 
+import com.utn.corralon.features.cost.CostSource;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.UUID;
 
@@ -11,10 +13,14 @@ import java.util.UUID;
  */
 public interface IStockService {
 
-    ProductVariantEntity registerEntry(UUID variantExternalId,
-                                       Integer quantity,
-                                       String reason,
-                                       Long createdByUserId);
+    /** Stock inicial de una variante recien creada. No es una compra: queda valorizado con su costo inicial. */
+    ProductVariantEntity registerInitialStock(UUID variantExternalId,
+                                              Integer quantity,
+                                              String reason,
+                                              Long createdByUserId);
+
+    /** Recepcion de una compra: suma stock y recalcula el costo promedio ponderado. */
+    PurchaseResult registerPurchase(Purchase purchase, Long createdByUserId);
 
     ProductVariantEntity registerSale(UUID variantExternalId,
                                       Integer quantity,
@@ -23,12 +29,20 @@ public interface IStockService {
                                       Long createdByUserId,
                                       String reason);
 
+    /**
+     * Repone las unidades de un pedido cancelado con el costo que tenian al salir.
+     *
+     * @param unitCost   costo guardado en la linea del pedido, o null si no se conocia
+     * @param costSource origen de ese costo
+     */
     ProductVariantEntity restoreStock(UUID variantExternalId,
                                       Integer quantity,
                                       Long orderId,
                                       Long orderItemId,
                                       Long createdByUserId,
-                                      String reason);
+                                      String reason,
+                                      BigDecimal unitCost,
+                                      CostSource costSource);
 
     ProductVariantEntity registerAdjustment(UUID variantExternalId,
                                             Integer quantityDelta,

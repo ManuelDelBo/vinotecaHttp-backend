@@ -242,7 +242,7 @@ public class OrderService implements IOrderService {
         // El pedido y sus items ya tienen ID: el descuento de stock queda
         // trazado con orderId y orderItemId en la misma transaccion.
         for (OrderItemEntity item : savedOrder.getItems()) {
-            stockService.registerSale(
+            ProductVariantEntity sold = stockService.registerSale(
                     item.getProductVariant().getExternalId(),
                     item.getQuantity(),
                     savedOrder.getId(),
@@ -250,6 +250,9 @@ public class OrderService implements IOrderService {
                     savedOrder.getUser().getId(),
                     "Stock discounted by order creation"
             );
+            // Costo historico de la linea: el promedio con el que salio la mercaderia (null si no se conocia).
+            item.setUnitCost(sold.getAverageCost());
+            item.setUnitCostSource(sold.getCostSource());
         }
 
         OrderResponseDTO responseDTO = orderMapper.toResponseDTO(savedOrder);

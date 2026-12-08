@@ -5,6 +5,8 @@ import com.utn.corralon.features.productVariant.dto.StockPageDTO;
 import com.utn.corralon.features.productVariant.dto.ProductVariantRequestDTO;
 import com.utn.corralon.features.productVariant.dto.ProductVariantResponseDTO;
 import com.utn.corralon.features.stockMovement.dto.StockMovementRequestDTO;
+import com.utn.corralon.features.stockMovement.dto.StockReceiptRequestDTO;
+import com.utn.corralon.features.stockMovement.dto.StockReceiptResultDTO;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -19,7 +21,7 @@ public interface IProductVariantService {
                                      ProductVariantRequestDTO productVariantRequestDTO);
     void delete(UUID externalId);
     void activate(UUID externalId);
-    ProductVariantResponseDTO registerEntry(StockMovementRequestDTO dto, String username);
+    StockReceiptResultDTO registerReceipt(StockReceiptRequestDTO dto, String username);
     ProductVariantResponseDTO adjustStock(StockMovementRequestDTO dto, String username);
     Integer getAvailableStock(UUID variantId);
 

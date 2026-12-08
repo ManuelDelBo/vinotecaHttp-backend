@@ -1,5 +1,6 @@
 package com.utn.corralon.features.orderItem.entity;
 
+import com.utn.corralon.features.cost.CostSource;
 import com.utn.corralon.features.order.entity.OrderEntity;
 import com.utn.corralon.features.pricing.engine.PriceSource;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
@@ -77,6 +78,16 @@ public class OrderItemEntity {
 
     @Column(name = "promotion_detail_snapshot", length = 100)
     private String promotionDetailSnapshot;
+
+    // ------------------------------------------------------------------ costo historico (V11): solo administrativo
+    // Costo promedio con el que salieron las unidades al crear el pedido. NULL: pedido anterior o costo desconocido.
+
+    @Column(name = "unit_cost", precision = 19, scale = 4)
+    private BigDecimal unitCost;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "unit_cost_source", length = 32)
+    private CostSource unitCostSource;
 
     public boolean hasPriceBreakdown() {
         return originalUnitPrice != null;

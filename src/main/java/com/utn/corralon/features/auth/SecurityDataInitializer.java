@@ -126,6 +126,8 @@ public class SecurityDataInitializer {
                             Permits.STOCK_READ,
                             Permits.STOCK_ENTRY,
                             Permits.STOCK_ADJUSTMENT,
+                            // Costos de compra para operar el inventario. PROFITABILITY_READ no: solo ADMIN
+                            Permits.COST_READ,
 
                             Permits.STOCK_MOVEMENT_READ,
                             Permits.STOCK_MOVEMENT_LIST_BY_VARIANT,

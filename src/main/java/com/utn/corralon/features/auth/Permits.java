@@ -34,6 +34,10 @@ public enum Permits {
     STOCK_READ,
     STOCK_ENTRY,
     STOCK_ADJUSTMENT,
+    //COSTS: consulta operativa de costos de compra (ADMIN y EMPLOYEE)
+    COST_READ,
+    //RENTABILIDAD: ganancias y margenes (solo ADMIN; lo usara el modulo de estadisticas)
+    PROFITABILITY_READ,
     //STOCK MOVEMENTS
     STOCK_MOVEMENT_READ,
     STOCK_MOVEMENT_LIST_BY_VARIANT,

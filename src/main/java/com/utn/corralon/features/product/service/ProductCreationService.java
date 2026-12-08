@@ -31,6 +31,7 @@ public class ProductCreationService {
                     .attribute(variant.getAttribute())
                     .price(variant.getPrice())
                     .stock(variant.getStock())
+                    .initialCost(variant.getInitialCost())
                     .wholesalePrice(variant.getWholesalePrice())
                     .wholesaleMinQty(variant.getWholesaleMinQty())
                     .productId(product.getExternalId())

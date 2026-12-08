@@ -117,6 +117,7 @@ class ProductVariantServiceTest {
                 .attribute("750ml")
                 .price(BigDecimal.valueOf(1000))
                 .stock(0)
+                .initialCost(new BigDecimal("650"))
                 .build();
 
         ProductVariantEntity variant = ProductVariantEntity.builder()
@@ -165,6 +166,7 @@ class ProductVariantServiceTest {
                 .attribute("750ml")
                 .price(BigDecimal.valueOf(1000))
                 .stock(15)
+                .initialCost(new BigDecimal("650"))
                 .build();
 
         ProductVariantEntity initialVariant = ProductVariantEntity.builder()
@@ -190,7 +192,7 @@ class ProductVariantServiceTest {
         when(productVariantMapper.toEntity(request, product)).thenReturn(initialVariant);
         when(productVariantRepository.save(any(ProductVariantEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(userRepository.findByEmail(username)).thenReturn(Optional.of(UserEntity.builder().id(userId).build()));
-        when(stockService.registerEntry(eq(variantId), eq(15), eq("Stock inicial"), eq(userId)))
+        when(stockService.registerInitialStock(eq(variantId), eq(15), eq("Stock inicial"), eq(userId)))
                 .thenReturn(variantAfterEntry);
         when(productVariantMapper.toResponse(variantAfterEntry)).thenReturn(
                 ProductVariantResponseDTO.builder()
@@ -204,7 +206,7 @@ class ProductVariantServiceTest {
         assertThat(response).isNotNull();
         assertThat(response.getStock()).isEqualTo(15);
         verify(productVariantRepository).save(initialVariant);
-        verify(stockService).registerEntry(eq(variantId), eq(15), eq("Stock inicial"), eq(userId));
+        verify(stockService).registerInitialStock(eq(variantId), eq(15), eq("Stock inicial"), eq(userId));
     }
 
     @Test
@@ -224,6 +226,7 @@ class ProductVariantServiceTest {
                 .attribute("750ml")
                 .price(BigDecimal.valueOf(1000))
                 .stock(10)
+                .initialCost(new BigDecimal("650"))
                 .build();
 
         ProductVariantEntity initialVariant = ProductVariantEntity.builder()
@@ -240,7 +243,7 @@ class ProductVariantServiceTest {
         when(productVariantMapper.toEntity(request, product)).thenReturn(initialVariant);
         when(productVariantRepository.save(any(ProductVariantEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(userRepository.findByEmail(username)).thenReturn(Optional.of(UserEntity.builder().id(userId).build()));
-        when(stockService.registerEntry(eq(variantId), eq(10), eq("Stock inicial"), eq(userId)))
+        when(stockService.registerInitialStock(eq(variantId), eq(10), eq("Stock inicial"), eq(userId)))
                 .thenThrow(new RuntimeException("Simulated stock service failure"));
 
         assertThatThrownBy(() -> productVariantService.create(request, username))

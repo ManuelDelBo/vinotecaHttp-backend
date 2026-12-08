@@ -7,7 +7,15 @@ import org.springframework.data.domain.Page;
 import com.utn.corralon.features.productVariant.specification.StockListingSpecification;
 import com.utn.corralon.features.productVariant.dto.StockRowDTO;
 import com.utn.corralon.features.productVariant.dto.StockPageDTO;
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.config.PageRequests;
+import com.utn.corralon.features.cost.CostCalculator;
+import com.utn.corralon.features.cost.CostSource;
+import com.utn.corralon.features.stockMovement.dto.StockReceiptRequestDTO;
+import com.utn.corralon.features.stockMovement.dto.StockReceiptResultDTO;
+import com.utn.corralon.features.stockMovement.service.Purchase;
+import com.utn.corralon.features.stockMovement.service.PurchaseResult;
+import com.utn.corralon.features.supplier.repository.SupplierRepository;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.features.product.entity.ProductEntity;
@@ -29,7 +37,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -40,6 +50,7 @@ public class ProductVariantService implements IProductVariantService {
     private final ProductVariantRepository productVariantRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final SupplierRepository supplierRepository;
     private final IStockService stockService;
 
     private final ProductVariantMapper productVariantMapper;
@@ -76,14 +87,26 @@ public class ProductVariantService implements IProductVariantService {
             throw new BusinessRuleException("Stock cannot be negative");
         }
 
+        BigDecimal initialCost = productVariantRequestDTO.getInitialCost();
+        // El costo es obligatorio para toda variante nueva, la cree un administrador o un empleado.
+        if (initialCost == null) {
+            throw new BusinessRuleException("El costo unitario inicial es obligatorio.");
+        }
+
         ProductVariantEntity variant = productVariantMapper.toEntity(productVariantRequestDTO, product);
+        variant.setAverageCost(initialCost.setScale(CostCalculator.SCALE));
+        variant.setCostSource(CostSource.DECLARED);
+        variant.setInitialCost(variant.getAverageCost());
+        variant.setInitialCostSource(CostSource.DECLARED);
+        variant.setCostInitializedAt(LocalDateTime.now(AppTime.ARGENTINA));
+        variant.setCostInitializedByUserId(resolveUserId(username));
         // El stock inicial se inicializa en 0 para que sea StockService el unico
         // responsable de aplicar el incremento de stock y registrar el resultingStock en su movimiento ENTRY.
         variant.setStock(0);
         variant = productVariantRepository.save(variant);
 
         if (initialStock > 0) {
-            variant = stockService.registerEntry(
+            variant = stockService.registerInitialStock(
                     variant.getExternalId(),
                     initialStock,
                     "Stock inicial",
@@ -231,20 +254,36 @@ public class ProductVariantService implements IProductVariantService {
                 .toList();
     }
 
-    //solo para entrada de mercaderia
+    //recepcion de una compra (solo administracion)
     @Transactional
     @Override
-    public ProductVariantResponseDTO registerEntry(StockMovementRequestDTO dto, String username) {
-        ProductVariantEntity variant = stockService.registerEntry(
-                dto.getVariantId(),
-                dto.getQuantity(),
-                dto.getReason(),
-                resolveUserId(username)
-        );
+    public StockReceiptResultDTO registerReceipt(StockReceiptRequestDTO dto, String username) {
+        if (dto.receivedOn().isAfter(LocalDate.now(AppTime.ARGENTINA))) {
+            throw new BusinessRuleException("La fecha de ingreso no puede ser futura.");
+        }
 
-        return productVariantMapper.toResponse(variant);
+        Long supplierId = null;
+        if (dto.supplierId() != null) {
+            supplierId = supplierRepository.findByExternalIdAndActiveTrue(dto.supplierId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Supplier not found with ID: ", dto.supplierId()))
+                    .getId();
+        }
+
+        String note = dto.note() == null || dto.note().isBlank() ? "Ingreso de mercadería" : dto.note().strip();
+
+        PurchaseResult result = stockService.registerPurchase(
+                new Purchase(dto.variantId(), dto.quantity(), dto.unitCost(), supplierId, dto.receivedOn(), note),
+                resolveUserId(username));
+        ProductVariantEntity variant = result.variant();
+
+        return new StockReceiptResultDTO(variant.getExternalId(), variant.getStock(), dto.quantity(), dto.unitCost(),
+                result.previousAverageCost(), variant.getAverageCost(), variant.getCostSource());
     }
 
+    /**
+     * Quien administra costos tiene que informar el de la variante nueva. El resto puede crearla, pero sin costo y sin
+     * stock: cargar mercaderia es una operacion administrativa.
+     */
     //Adjust positive or negative - es para correcciones de stock por si hay un error humano
     @Transactional
     @Override
