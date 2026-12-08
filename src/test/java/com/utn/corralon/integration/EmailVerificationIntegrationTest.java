@@ -1,5 +1,6 @@
 package com.utn.corralon.integration;
 
+import com.utn.corralon.config.AppTime;
 import com.jayway.jsonpath.JsonPath;
 import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.emailVerification.entity.EmailVerificationTokenEntity;
@@ -140,8 +141,8 @@ class EmailVerificationIntegrationTest extends AbstractHttpIntegrationTest {
         assertThat(stored).hasSize(1);
         assertThat(stored.get(0).getTokenHash()).hasSize(64).isNotEqualTo(raw).doesNotContain(raw);
         assertThat(stored.get(0).getEmail()).isEqualTo(email);
-        assertThat(stored.get(0).getExpiresAt()).isAfter(LocalDateTime.now().plusHours(23));
-        assertThat(stored.get(0).getExpiresAt()).isBefore(LocalDateTime.now().plusHours(25));
+        assertThat(stored.get(0).getExpiresAt()).isAfter(AppTime.now().plusHours(23));
+        assertThat(stored.get(0).getExpiresAt()).isBefore(AppTime.now().plusHours(25));
     }
 
     @Test
@@ -171,7 +172,7 @@ class EmailVerificationIntegrationTest extends AbstractHttpIntegrationTest {
         String token = lastVerificationToken(email);
 
         transaction().executeWithoutResult(status -> tokensOf(email).forEach(t -> {
-            t.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+            t.setExpiresAt(AppTime.now().minusMinutes(1));
             tokenRepository.save(t);
         }));
 
@@ -239,7 +240,7 @@ class EmailVerificationIntegrationTest extends AbstractHttpIntegrationTest {
         verifyToken(token, ip()).andExpect(status().isOk());
 
         transaction().executeWithoutResult(status -> tokensOf(email).forEach(t -> {
-            t.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+            t.setExpiresAt(AppTime.now().minusMinutes(1));
             tokenRepository.save(t);
         }));
 

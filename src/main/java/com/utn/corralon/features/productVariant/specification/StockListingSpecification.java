@@ -12,9 +12,6 @@ import java.util.UUID;
 /** Filtros y orden de la pantalla de stock (solo variantes activas), resueltos en la base antes de paginar. */
 public final class StockListingSpecification {
 
-    /** Con menos unidades que estas, el stock es bajo. */
-    public static final int LOW_STOCK_THRESHOLD = 10;
-
     private StockListingSpecification() {
     }
 
@@ -22,9 +19,11 @@ public final class StockListingSpecification {
      * @param search texto contenido en el nombre del producto o en el atributo
      * @param idPart parte del identificador de la variante
      * @param sort   "desc" ordena el stock de mayor a menor; cualquier otro valor, de menor a mayor
+     * @param lowStockThreshold con estas unidades o menos, el stock es bajo (configuracion general)
      */
     public static Specification<ProductVariantEntity> of(String search, String idPart, UUID categoryId, UUID brandId,
-                                                         UUID supplierId, String sort) {
+                                                         UUID supplierId, String sort,
+                                                         int lowStockThreshold) {
         return (root, query, cb) -> {
             boolean counting = Long.class.equals(query.getResultType());
             // Al leer las filas se traen juntos el producto y sus datos (una sola consulta).
@@ -64,7 +63,7 @@ public final class StockListingSpecification {
                 Expression<Integer> stock = root.get("stock");
                 query.orderBy(
                         // El stock bajo va siempre primero, sea cual sea el orden elegido.
-                        cb.asc(cb.selectCase().when(cb.lessThan(stock, LOW_STOCK_THRESHOLD), 0).otherwise(1)),
+                        cb.asc(cb.selectCase().when(cb.lessThanOrEqualTo(stock, lowStockThreshold), 0).otherwise(1)),
                         "desc".equals(sort) ? cb.desc(stock) : cb.asc(stock),
                         cb.asc(product.get("name")),
                         cb.asc(root.get("attribute")),

@@ -39,8 +39,8 @@ class IntegrationRulesIntegrationTest extends AbstractHttpIntegrationTest {
         String name = "Atomico " + shortId();
 
         String body = createWithVariants(admin, name, """
-                {"attribute": "750 ml", "price": 100.00, "stock": 5, "wholesalePrice": null, "wholesaleMinQty": null},
-                {"attribute": "1500 ml", "price": 180.00, "stock": 0, "wholesalePrice": 150.00, "wholesaleMinQty": 6}
+                {"attribute": "750 ml", "price": 100.00, "stock": 5, "initialCost": 60.00, "wholesalePrice": null, "wholesaleMinQty": null},
+                {"attribute": "1500 ml", "price": 180.00, "stock": 0, "initialCost": 60.00, "wholesalePrice": 150.00, "wholesaleMinQty": 6}
                 """)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value(name))
@@ -61,8 +61,8 @@ class IntegrationRulesIntegrationTest extends AbstractHttpIntegrationTest {
         // La segunda variante repite el atributo: falla despues de crear el
         // producto y la primera variante.
         createWithVariants(admin, name, """
-                {"attribute": "750 ml", "price": 100.00, "stock": 5, "wholesalePrice": null, "wholesaleMinQty": null},
-                {"attribute": "750 ml", "price": 120.00, "stock": 3, "wholesalePrice": null, "wholesaleMinQty": null}
+                {"attribute": "750 ml", "price": 100.00, "stock": 5, "initialCost": 60.00, "wholesalePrice": null, "wholesaleMinQty": null},
+                {"attribute": "750 ml", "price": 120.00, "stock": 3, "initialCost": 60.00, "wholesalePrice": null, "wholesaleMinQty": null}
                 """)
                 .andExpect(status().isConflict());
 
@@ -70,8 +70,8 @@ class IntegrationRulesIntegrationTest extends AbstractHttpIntegrationTest {
 
         // Datos invalidos en una variante: tampoco queda nada.
         createWithVariants(admin, name, """
-                {"attribute": "750 ml", "price": 100.00, "stock": 5, "wholesalePrice": null, "wholesaleMinQty": null},
-                {"attribute": "1500 ml", "price": -1, "stock": 3, "wholesalePrice": null, "wholesaleMinQty": null}
+                {"attribute": "750 ml", "price": 100.00, "stock": 5, "initialCost": 60.00, "wholesalePrice": null, "wholesaleMinQty": null},
+                {"attribute": "1500 ml", "price": -1, "stock": 3, "initialCost": 60.00, "wholesalePrice": null, "wholesaleMinQty": null}
                 """)
                 .andExpect(status().isBadRequest());
 
@@ -81,8 +81,8 @@ class IntegrationRulesIntegrationTest extends AbstractHttpIntegrationTest {
 
         // Corregido el problema, el mismo alta se puede reintentar tal cual.
         createWithVariants(admin, name, """
-                {"attribute": "750 ml", "price": 100.00, "stock": 5, "wholesalePrice": null, "wholesaleMinQty": null},
-                {"attribute": "1500 ml", "price": 120.00, "stock": 3, "wholesalePrice": null, "wholesaleMinQty": null}
+                {"attribute": "750 ml", "price": 100.00, "stock": 5, "initialCost": 60.00, "wholesalePrice": null, "wholesaleMinQty": null},
+                {"attribute": "1500 ml", "price": 120.00, "stock": 3, "initialCost": 60.00, "wholesalePrice": null, "wholesaleMinQty": null}
                 """)
                 .andExpect(status().isCreated());
 
@@ -94,7 +94,7 @@ class IntegrationRulesIntegrationTest extends AbstractHttpIntegrationTest {
         String customer = registerCustomer();
 
         createWithVariants(customer, "Sin permiso", """
-                {"attribute": "750 ml", "price": 100.00, "stock": 5, "wholesalePrice": null, "wholesaleMinQty": null}
+                {"attribute": "750 ml", "price": 100.00, "stock": 5, "initialCost": 60.00, "wholesalePrice": null, "wholesaleMinQty": null}
                 """)
                 .andExpect(status().isForbidden());
     }

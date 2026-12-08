@@ -29,6 +29,8 @@
     4i. Aplica etapa10 (V10_00, V10_01, V10_02 y V10_99: ubicacion de direcciones y de la entrega de los pedidos). Antes
         comprueba que SIN etapa10 validate falla; despues, que los datos previos no cambian y que los CHECK rechazan lo
         incoherente.
+    4j. Aplica etapa11 (V11_00 a V11_04 y V11_99: costos). Antes comprueba que SIN etapa11 validate falla; despues, que los
+        datos y el stock no cambian y que las restricciones rechazan lo incoherente. V11_90 se prueba primero en el paso 6.
     5. Comprueba que, CON los scripts, ddl-auto=validate PASA con las entidades actuales.
     6. Prueba V6_90, V5_90, V4_90, V3_90 y V2_90 (rollbacks) en el mismo esquema y vuelve a aplicar todo.
 
@@ -52,6 +54,8 @@ $sql7Dir = Join-Path $PSScriptRoot '..\db\manual\etapa7' | Resolve-Path
 $sql8Dir = Join-Path $PSScriptRoot '..\db\manual\etapa8' | Resolve-Path
 $sql9Dir = Join-Path $PSScriptRoot '..\db\manual\etapa9' | Resolve-Path
 $sql10Dir = Join-Path $PSScriptRoot '..\db\manual\etapa10' | Resolve-Path
+$sql11Dir = Join-Path $PSScriptRoot '..\db\manual\etapa11' | Resolve-Path
+$sql12Dir = Join-Path $PSScriptRoot '..\db\manual\etapa12' | Resolve-Path
 $mvn    = if ($env:MAVEN_CMD) { $env:MAVEN_CMD } else { 'mvn' }
 
 if ($schema -notlike '*_test') { throw "El esquema '$schema' no termina en _test." }
@@ -430,6 +434,110 @@ Test-V10 'pais de tres letras' "UPDATE addresses SET country_code = 'ARG'" $true
 Test-V10 'punto en un pedido' "UPDATE orders SET delivery_latitude = -38, delivery_longitude = -57" $false
 Test-V10 'pedido con latitud sola' "UPDATE orders SET delivery_latitude = -38" $true
 
+Write-Host '   Control negativo: SIN etapa11 validate debe fallar (faltan las columnas de costos)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa11.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Sin etapa11 validate paso: las entidades no estan exigiendo los costos.' }
+Write-Host '   OK: validate falla sin etapa11'
+
+Write-Host '4j) Scripts V11 (costos)'
+function Invoke-V11([string]$file) { Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql11Dir $file) $null | Out-String }
+# Conteos de todas las tablas y huellas de variantes, movimientos y lineas sin las columnas de la V11.
+function Get-V11Fingerprint {
+    $text = Invoke-V11 'V11_00__prevalidacion.sql'
+    return $text.Substring($text.IndexOf('3. conteo exacto'))
+}
+function Apply-V11 {
+    $pre11 = Invoke-V11 'V11_00__prevalidacion.sql'
+    if ($pre11 -match 'BLOQUEO') { Write-Host $pre11; throw 'V11_00 informa BLOQUEO.' }
+    $before = Get-V11Fingerprint
+    foreach ($f in 'V11_01__variant_costs.sql', 'V11_02__movement_costs.sql', 'V11_03__order_item_costs.sql', 'V11_04__cost_permit.sql', 'V11_05__estimated_initial_costs.sql') {
+        Invoke-V11 $f | Out-Null
+    }
+    $post11 = Invoke-V11 'V11_99__postvalidacion.sql'
+    if ($post11 -match 'FALTANTE|\|\s+ERROR') { Write-Host $post11; throw 'V11_99 informa problemas.' }
+    if ((Get-V11Fingerprint) -ne $before) { throw 'La V11 modifico datos existentes (conteos o huellas distintos).' }
+}
+Apply-V11
+Write-Host '   OK: V11 aplicada, postvalidada y sin cambios en los datos previos (incluido el stock)'
+
+function Test-V11([string]$name, [string]$update, [bool]$mustBeRejected) {
+    $rejected = $false
+    try { Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; START TRANSACTION; $update; ROLLBACK;" | Out-Null }
+    catch { $rejected = $true }
+    if ($rejected -ne $mustBeRejected) { throw "V11: resultado inesperado para '$name' (rechazado=$rejected)." }
+}
+# 65 % automatico: todas las variantes previas, con ese valor y origen; repetirlo no sobrescribe ni aunque cambie el precio.
+function Get-V11Costs { Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; SELECT COUNT(*) AS total, SUM(average_cost = ROUND(price * 0.65, 2) AND initial_cost = average_cost AND cost_source = 'ESTIMATED_INITIAL_COST') AS estimadas, SUM(average_cost) AS suma FROM product_variants" | Out-String }
+$estimated = Get-V11Costs
+if ($estimated -notmatch '\|\s+([1-9]\d*)\s+\|\s+\1\s+\|') { Write-Host $estimated; throw 'V11_05 no dejo todas las variantes previas con el 65 %.' }
+Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; UPDATE product_variants SET price = price * 2" | Out-Null
+$sum = ((Get-V11Costs) -split '\|')[-2]
+Invoke-V11 'V11_05__estimated_initial_costs.sql' | Out-Null
+if (((Get-V11Costs) -split '\|')[-2] -ne $sum) { throw 'V11_05 sobrescribio costos al repetirse.' }
+Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; UPDATE product_variants SET price = price / 2" | Out-Null
+Write-Host '   OK: V11_05 estima el 65 % solo una vez'
+Test-V11 'inicial estimado' "UPDATE product_variants SET initial_cost = 5, initial_cost_source = 'ESTIMATED_INITIAL_COST'" $false
+Test-V11 'inicial sin origen' "UPDATE product_variants SET initial_cost = 5, initial_cost_source = NULL" $true
+Test-V11 'inicial de compra' "UPDATE product_variants SET initial_cost = 5, initial_cost_source = 'PURCHASE'" $true
+Test-V11 'costo con origen' "UPDATE product_variants SET average_cost = 100, cost_source = 'ESTIMATED_INITIAL_COST'" $false
+Test-V11 'costo cero' "UPDATE product_variants SET average_cost = 0, cost_source = 'PURCHASE'" $false
+Test-V11 'costo negativo' "UPDATE product_variants SET average_cost = -1, cost_source = 'PURCHASE'" $true
+Test-V11 'costo sin origen' "UPDATE product_variants SET average_cost = 1, cost_source = NULL" $true
+Test-V11 'origen desconocido' "UPDATE product_variants SET average_cost = 1, cost_source = 'OTRO'" $true
+Test-V11 'recepcion sin costo' "UPDATE stock_movements SET received_on = CURDATE()" $true
+Test-V11 'proveedor inexistente' "UPDATE stock_movements SET supplier_id = 999999" $true
+Test-V11 'linea con costo y origen' "UPDATE order_items SET unit_cost = 5, unit_cost_source = 'MIXED'" $false
+Test-V11 'linea con costo sin origen' "UPDATE order_items SET unit_cost = 5" $true
+Write-Host '   OK: los CHECK y la clave foranea de la V11 se hacen cumplir'
+
+Write-Host '   Control negativo: SIN etapa12 validate debe fallar (faltan snapshots, aprobacion y tablas nuevas)'
+$script:lastLog = Join-Path $env:TEMP 'verify-schema-sin-etapa12.log'
+if ((Invoke-SchemaTest) -eq 0) { throw 'Sin etapa12 validate paso: las entidades no estan exigiendo la V12.' }
+Write-Host '   OK: validate falla sin etapa12'
+
+Write-Host '4k) Scripts V12 (datos historicos, inventario y permisos)'
+function Invoke-V12([string]$file) { Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql12Dir $file) $null | Out-String }
+function Get-V12Fingerprint {
+    $text = Invoke-V12 'V12_00__prevalidacion.sql'
+    return $text.Substring($text.IndexOf('3. conteo exacto'))
+}
+function Apply-V12 {
+    $pre12 = Invoke-V12 'V12_00__prevalidacion.sql'
+    if ($pre12 -match 'BLOQUEO') { Write-Host $pre12; throw 'V12_00 informa BLOQUEO.' }
+    $before = Get-V12Fingerprint
+    foreach ($f in 'V12_01__payment_approval.sql', 'V12_02__sales_snapshots.sql', 'V12_03__creation_dates.sql', 'V12_04__stock_settings.sql', 'V12_05__inventory_snapshots.sql', 'V12_06__stats_permit.sql', 'V12_07__historical_data.sql', 'V12_07__historical_data.sql') {
+        Invoke-V12 $f | Out-Null
+    }
+    $post12 = Invoke-V12 'V12_99__postvalidacion.sql'
+    if ($post12 -match 'FALTANTE|\|\s+ERROR') { Write-Host $post12; throw 'V12_99 informa problemas.' }
+    if ((Get-V12Fingerprint) -ne $before) { throw 'La V12 modifico datos existentes (conteos o huellas distintos).' }
+}
+Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; INSERT IGNORE INTO payments (amount, created_at, external_id, payment_method, status, order_id) SELECT 10, '2020-01-02 03:04:05', UUID_TO_BIN(UUID()), 'CASH', 'APPROVED', id FROM orders ORDER BY id LIMIT 1;" | Out-Null
+Apply-V12
+$recovered = Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; SELECT COUNT(*) AS aprobados, SUM(approved_at = created_at AND approved_at_source = 'RECOVERED_FROM_CREATED_AT') AS recuperados FROM payments WHERE status = 'APPROVED';" | Out-String
+if ($recovered -notmatch '\|\s+([1-9]\d*)\s+\|\s+\1\s+\|') { Write-Host $recovered; throw 'V12_07 no recupero la fecha de los pagos aprobados.' }
+Write-Host '   OK: V12 aplicada, postvalidada, repetible la carga y sin cambios en los datos previos'
+
+function Test-V12([string]$name, [string]$sql, [bool]$mustBeRejected) {
+    $rejected = $false
+    try { Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; START TRANSACTION; $sql; ROLLBACK;" | Out-Null }
+    catch { $rejected = $true }
+    if ($rejected -ne $mustBeRejected) { throw "V12: resultado inesperado para '$name' (rechazado=$rejected)." }
+}
+$run = "INSERT INTO inventory_snapshot_runs (snapshot_date, status, started_at, finished_at, variants_captured) VALUES ('2030-01-01', "
+$snap = "INSERT INTO inventory_snapshots (snapshot_date, variant_id, captured_at, stock, sale_price, sale_value, variant_active) SELECT '2030-01-01', id, NOW(6), 1, 1, 1, 1 FROM product_variants ORDER BY id LIMIT 1"
+Test-V12 'fecha sin origen' "UPDATE payments SET approved_at_source = NULL WHERE approved_at IS NOT NULL" $true
+Test-V12 'origen desconocido' "UPDATE payments SET approved_at = NOW(6), approved_at_source = 'OTRO'" $true
+Test-V12 'segunda configuracion' "INSERT INTO stock_settings (id, low_stock_threshold) VALUES (2, 5)" $true
+Test-V12 'minimo negativo' "UPDATE stock_settings SET low_stock_threshold = -1" $true
+Test-V12 'una captura' $snap $false
+Test-V12 'captura duplicada' "$snap; $snap" $true
+Test-V12 'dos fallos el mismo dia' "$run 'FAILED', NOW(6), NOW(6), 0); $run 'FAILED', NOW(6), NOW(6), 0)" $false
+Test-V12 'dos exitos el mismo dia' "$run 'SUCCESS', NOW(6), NOW(6), 0); $run 'SUCCESS', NOW(6), NOW(6), 0)" $true
+Test-V12 'estado desconocido' "$run 'OTRO', NOW(6), NOW(6), 0)" $true
+Test-V12 'categoria inexistente' "UPDATE order_items SET category_id_snapshot = 999999" $true
+Write-Host '   OK: las restricciones de la V12 se hacen cumplir'
+
 Write-Host '5) ddl-auto=validate con las entidades actuales'
 $script:lastLog = Join-Path $env:TEMP 'verify-schema-migrated.log'
 if ((Invoke-SchemaTest) -ne 0) { throw "validate FALLA con el esquema migrado. Ver $script:lastLog" }
@@ -440,6 +548,29 @@ if (-not $SkipRollback) {
     # El paso 5 arranca la aplicacion (el inicializador de seguridad carga roles y permisos): se compara contra el estado
     # justo antes de revertir, y el efecto de V8_01 ya se comparo en el paso 4g.
     # La V10 se revierte primero (las huellas de las etapas anteriores incluyen todas las columnas de orders).
+    # La V12 se revierte primero: las huellas de la V11 incluyen todas las columnas de las tablas.
+    $before12 = Get-V12Fingerprint
+    Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; UPDATE stock_settings SET low_stock_threshold = 3;" | Out-Null
+    $guard12 = $false
+    try { Invoke-V12 'V12_90__rollback.sql' | Out-Null } catch { if ("$_" -notmatch 'v12_detenido') { throw }; $guard12 = $true }
+    if (-not $guard12) { throw 'V12_90 elimino la V12 aunque habia datos nuevos.' }
+    # El paso 5 arranca la aplicacion: no deja capturas (desactivadas) y el stock minimo vuelve al inicial.
+    Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; UPDATE stock_settings SET low_stock_threshold = 10, updated_at = NULL;" | Out-Null
+    Invoke-V12 'V12_90__rollback.sql' | Out-Null
+    $sinPermisos12 = { param($text) ($text -split "`n" | Where-Object { $_ -notmatch '\|\s+(permit_entity|role_permits)\s+\|' }) -join "`n" }
+    if ((& $sinPermisos12 (Get-V12Fingerprint)) -ne (& $sinPermisos12 $before12)) { throw 'Tras V12_90 los datos previos no coinciden.' }
+    Write-Host '   OK: V12_90 se detiene si hay datos nuevos; sin ellos revierte sin tocar los datos previos'
+    $before11 = Get-V11Fingerprint
+    Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; UPDATE product_variants SET average_cost = 1, cost_source = 'PURCHASE' LIMIT 1;" | Out-Null
+    $guard11 = $false
+    try { Invoke-V11 'V11_90__rollback.sql' | Out-Null } catch { if ("$_" -notmatch 'v11_detenido') { throw }; $guard11 = $true }
+    if (-not $guard11) { throw 'V11_90 elimino las columnas aunque habia costos.' }
+    Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; UPDATE product_variants SET average_cost = ROUND(price * 0.65, 2), cost_source = 'ESTIMATED_INITIAL_COST';" | Out-Null
+    Invoke-V11 'V11_90__rollback.sql' | Out-Null
+    # La aplicacion inserta los permisos nuevos al arrancar y la reversa los borra: esas dos tablas se comparan sin conteo.
+    $sinPermisos = { param($text) ($text -split "`n" | Where-Object { $_ -notmatch '\|\s+(permit_entity|role_permits)\s+\|' }) -join "`n" }
+    if ((& $sinPermisos (Get-V11Fingerprint)) -ne (& $sinPermisos $before11)) { throw 'Tras V11_90 los datos previos no coinciden.' }
+    Write-Host '   OK: V11_90 se detiene si hay costos reales; con solo la estimacion quita las columnas sin tocar los datos previos'
     $before10 = Get-V10Fingerprint
     Invoke-Mysql $itPw 'corralon_it' $schema $null "USE $schema; UPDATE addresses SET province = 'Prueba' ORDER BY id LIMIT 1;" | Out-Null
     $guard10 = $false
@@ -496,6 +627,8 @@ if (-not $SkipRollback) {
     Invoke-Mysql $itPw 'corralon_it' $schema (Join-Path $sql8Dir 'V8_01__campaign_email_on_publish.sql') $null | Out-Null
     Apply-V9
     Apply-V10
+    Apply-V11
+    Apply-V12
     $script:lastLog = Join-Path $env:TEMP 'verify-schema-reapplied.log'
     if ((Invoke-SchemaTest) -ne 0) { throw "validate falla tras reaplicar. Ver $script:lastLog" }
     Write-Host '   OK: reaplicados, validate pasa'

@@ -2,6 +2,7 @@ package com.utn.corralon.features.stockMovement.service;
 
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
+import com.utn.corralon.features.cost.CostSource;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import com.utn.corralon.features.productVariant.repository.ProductVariantRepository;
 import com.utn.corralon.features.stockMovement.entity.StockMovementEntity;
@@ -19,6 +20,8 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -54,12 +57,12 @@ class StockServiceTest {
     }
 
     @Test
-    void registerEntry_shouldIncreaseStockAndRecordMovement() {
+    void registerInitialStock_shouldIncreaseStockAndRecordMovement() {
         ProductVariantEntity variant = variant(10, true);
         when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.of(variant));
 
-        ProductVariantEntity result = stockService.registerEntry(
+        ProductVariantEntity result = stockService.registerInitialStock(
                 variantId, 5, "Compra de mercaderia", 7L);
 
         assertThat(result).isSameAs(variant);
@@ -197,7 +200,7 @@ class StockServiceTest {
                 .thenReturn(Optional.of(variant));
 
         stockService.restoreStock(variantId, 2, 300L, 400L, 11L,
-                "Stock restored by order cancellation");
+                "Stock restored by order cancellation", null, null);
 
         assertThat(variant.getStock()).isEqualTo(7);
 
@@ -211,8 +214,8 @@ class StockServiceTest {
     }
 
     @Test
-    void registerEntry_shouldRejectNonPositiveQuantity() {
-        assertThatThrownBy(() -> stockService.registerEntry(
+    void registerInitialStock_shouldRejectNonPositiveQuantity() {
+        assertThatThrownBy(() -> stockService.registerInitialStock(
                 variantId, 0, "Compra de mercaderia", 7L))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessage("Entry quantity must be greater than zero");
@@ -222,11 +225,78 @@ class StockServiceTest {
     }
 
     @Test
+    void registerPurchase_shouldAverageTheCostAndRecordTheReception() {
+        ProductVariantEntity variant = variant(10, true);
+        variant.setAverageCost(new BigDecimal("6500.0000"));
+        variant.setCostSource(CostSource.ESTIMATED_INITIAL_COST);
+        when(productVariantRepository.findByExternalId(variantId)).thenReturn(Optional.of(variant));
+
+        PurchaseResult result = stockService.registerPurchase(purchase(10, "8000"), 7L);
+
+        assertThat(result.previousAverageCost()).isEqualByComparingTo("6500");
+        assertThat(variant.getStock()).isEqualTo(20);
+        assertThat(variant.getAverageCost()).isEqualByComparingTo("7250");
+        assertThat(variant.getCostSource()).isEqualTo(CostSource.MIXED);
+
+        StockMovementEntity movement = captureMovement();
+        assertThat(movement.getType()).isEqualTo(StockMovementType.ENTRY);
+        assertThat(movement.getUnitCost()).isEqualByComparingTo("8000");
+        assertThat(movement.getAverageCostAfter()).isEqualByComparingTo("7250");
+        assertThat(movement.getSupplierId()).isEqualTo(3L);
+        assertThat(movement.getReceivedOn()).isEqualTo(LocalDate.of(2026, 12, 1));
+    }
+
+    @Test
+    void registerPurchase_withoutStockTakesTheNewCost_evenIfThePreviousOneWasUnknown() {
+        ProductVariantEntity variant = variant(0, true);
+        when(productVariantRepository.findByExternalId(variantId)).thenReturn(Optional.of(variant));
+
+        stockService.registerPurchase(purchase(4, "1234.56"), 7L);
+
+        assertThat(variant.getAverageCost()).isEqualByComparingTo("1234.56");
+        assertThat(variant.getCostSource()).isEqualTo(CostSource.PURCHASE);
+    }
+
+    @Test
+    void registerPurchase_shouldRejectStockOfUnknownCostAndInvalidCosts() {
+        ProductVariantEntity variant = variant(3, true);
+        when(productVariantRepository.findByExternalId(variantId)).thenReturn(Optional.of(variant));
+
+        assertThatThrownBy(() -> stockService.registerPurchase(purchase(1, "10"), 7L))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("costo inicial");
+        for (String cost : new String[]{"0", "-1", null}) {
+            assertThatThrownBy(() -> stockService.registerPurchase(purchase(1, cost), 7L))
+                    .isInstanceOf(BusinessRuleException.class);
+        }
+
+        assertThat(variant.getStock()).isEqualTo(3);
+        verifyNoInteractions(stockMovementRepository);
+    }
+
+    @Test
+    void restoreStock_shouldReturnTheUnitsAtTheCostTheyLeftWith() {
+        ProductVariantEntity variant = variant(10, true);
+        variant.setAverageCost(new BigDecimal("8000.0000"));
+        variant.setCostSource(CostSource.PURCHASE);
+        when(productVariantRepository.findByExternalId(variantId)).thenReturn(Optional.of(variant));
+
+        stockService.restoreStock(variantId, 10, 1L, 2L, 3L, "Cancelacion", new BigDecimal("6000"), CostSource.PURCHASE);
+
+        assertThat(variant.getAverageCost()).isEqualByComparingTo("7000");
+        assertThat(captureMovement().getUnitCost()).isEqualByComparingTo("6000");
+    }
+
+    private Purchase purchase(int quantity, String cost) {
+        return new Purchase(variantId, quantity, cost == null ? null : new BigDecimal(cost), 3L,
+                LocalDate.of(2026, 12, 1), "Compra");
+    }
+
+    @Test
     void shouldRejectUnknownVariant() {
         when(productVariantRepository.findByExternalId(variantId))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> stockService.registerEntry(
+        assertThatThrownBy(() -> stockService.registerInitialStock(
                 variantId, 1, "Compra de mercaderia", 7L))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining(variantId.toString());

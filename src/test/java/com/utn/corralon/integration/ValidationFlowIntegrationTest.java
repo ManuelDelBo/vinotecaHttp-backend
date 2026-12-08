@@ -223,6 +223,7 @@ class ValidationFlowIntegrationTest extends AbstractMySqlIntegrationTest {
                                   "attribute": "1500 ml",
                                   "price": 250.50,
                                   "stock": 12,
+                                  "initialCost": 160,
                                   "wholesalePrice": 200.00,
                                   "wholesaleMinQty": 6,
                                   "productId": "%s"

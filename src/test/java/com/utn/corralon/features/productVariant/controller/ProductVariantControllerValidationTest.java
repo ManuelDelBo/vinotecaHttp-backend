@@ -159,7 +159,7 @@ class ProductVariantControllerValidationTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("invalidMovements")
+    @MethodSource("invalidReceipts")
     void registerEntry_whenBodyIsInvalid_shouldReturn400WithoutCallingService(
             String description, String body, String invalidField) throws Exception {
 
@@ -171,6 +171,27 @@ class ProductVariantControllerValidationTest {
                 .andExpect(jsonPath("$." + invalidField).exists());
 
         verifyNoInteractions(productVariantService);
+    }
+
+    static Stream<Arguments> invalidReceipts() {
+        String variant = quoted(VARIANT_ID.toString());
+        String date = "\"2026-12-01\"";
+        return Stream.of(
+                Arguments.of("sin costo", receiptJson(variant, "5", "null", date), "unitCost"),
+                Arguments.of("costo cero", receiptJson(variant, "5", "0", date), "unitCost"),
+                Arguments.of("costo negativo", receiptJson(variant, "5", "-10", date), "unitCost"),
+                Arguments.of("costo con tres decimales", receiptJson(variant, "5", "1.005", date), "unitCost"),
+                Arguments.of("cantidad cero", receiptJson(variant, "0", "10", date), "quantity"),
+                Arguments.of("cantidad nula", receiptJson(variant, "null", "10", date), "quantity"),
+                Arguments.of("sin fecha", receiptJson(variant, "5", "10", "null"), "receivedOn"),
+                Arguments.of("variante nula", receiptJson("null", "5", "10", date), "variantId")
+        );
+    }
+
+    private static String receiptJson(String variantId, String quantity, String unitCost, String receivedOn) {
+        return """
+                {"variantId": %s, "quantity": %s, "unitCost": %s, "receivedOn": %s}
+                """.formatted(variantId, quantity, unitCost, receivedOn);
     }
 
     static Stream<Arguments> invalidMovements() {

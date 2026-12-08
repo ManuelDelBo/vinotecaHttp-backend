@@ -1,5 +1,6 @@
 package com.utn.corralon.integration;
 
+import com.utn.corralon.config.AppTime;
 import com.jayway.jsonpath.JsonPath;
 import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.user.dto.UserRequestDTO;
@@ -207,7 +208,7 @@ class UserVerificationStatusIntegrationTest extends AbstractHttpIntegrationTest 
     /** Simula que pasaron las 24 horas: el enlace deja de ser valido pero la cuenta sigue. */
     private void expireLinks(String email) {
         jdbc.update("UPDATE email_verification_tokens SET expires_at = ? WHERE user_id = "
-                + "(SELECT id FROM users WHERE email = ?)", LocalDateTime.now().minusMinutes(1), email);
+                + "(SELECT id FROM users WHERE email = ?)", AppTime.now().minusMinutes(1), email);
     }
 
     private static String newEmail() {

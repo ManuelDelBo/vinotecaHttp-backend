@@ -1,5 +1,6 @@
 package com.utn.corralon.features.cart.entity;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.cart.dto.CartTransferStrategy;
 import com.utn.corralon.features.user.entity.UserEntity;
 import jakarta.persistence.*;
@@ -49,7 +50,7 @@ public class CartTransferEntity {
     @PrePersist
     protected void onCreate() {
         if (createdAt == null) {
-            createdAt = LocalDateTime.now();
+            createdAt = AppTime.now();
         }
     }
 }

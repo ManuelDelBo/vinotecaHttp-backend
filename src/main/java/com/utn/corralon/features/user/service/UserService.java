@@ -1,5 +1,6 @@
 package com.utn.corralon.features.user.service;
 
+import com.utn.corralon.config.AppTime;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Page;
@@ -55,9 +56,9 @@ public class UserService implements IUserService {
                 passwordEncoder.encode(dto.getPassword())
         );
 
-        entity.setCreatedAt(LocalDateTime.now());
+        entity.setCreatedAt(AppTime.now());
         // El administrador responde por la cuenta: queda verificada y puede ingresar de inmediato.
-        entity.setEmailVerifiedAt(LocalDateTime.now());
+        entity.setEmailVerifiedAt(AppTime.now());
 
         UserEntity saved = userRepository.save(entity);
 
@@ -389,7 +390,7 @@ public class UserService implements IUserService {
                 passwordEncoder.encode(dto.getPassword())
         );
 
-        entity.setCreatedAt(LocalDateTime.now());
+        entity.setCreatedAt(AppTime.now());
         entity.setEmailVerifiedAt(null);
 
         UserEntity saved = userRepository.save(entity);
@@ -445,7 +446,7 @@ public class UserService implements IUserService {
         existing.setBirthDate(dto.getBirthDate());
         existing.setPassword(encoded);
         // Es un registro nuevo: el plazo de 7 dias para confirmar el correo empieza de nuevo.
-        existing.setCreatedAt(LocalDateTime.now());
+        existing.setCreatedAt(AppTime.now());
         credentials.setPassword(encoded);
 
         UserEntity saved = userRepository.save(existing);

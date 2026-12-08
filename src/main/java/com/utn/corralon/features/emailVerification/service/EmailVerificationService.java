@@ -1,5 +1,6 @@
 package com.utn.corralon.features.emailVerification.service;
 
+import com.utn.corralon.config.AppTime;
 import java.util.Set;
 import java.util.HashSet;
 import com.utn.corralon.features.user.dto.VerificationStatus;
@@ -99,7 +100,7 @@ public class EmailVerificationService {
     /** Direccion nueva pendiente de confirmar, si el usuario pidio un cambio vigente. */
     @Transactional(readOnly = true)
     public Optional<String> pendingEmailOf(UserEntity user) {
-        return tokens.findActiveByUser(user, LocalDateTime.now()).stream()
+        return tokens.findActiveByUser(user, AppTime.now()).stream()
                 .map(EmailVerificationTokenEntity::getEmail)
                 .filter(email -> !email.equalsIgnoreCase(user.getEmail()))
                 .findFirst();
@@ -190,7 +191,7 @@ public class EmailVerificationService {
         EmailVerificationTokenEntity token = tokens.findByTokenHash(hash(rawToken.trim()))
                 .orElseThrow(() -> new BadRequestException(INVALID_LINK));
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = AppTime.now();
 
         UserEntity user = token.getUser();
         CredentialsEntity credentials = credentialsRepository.findByUsername(user.getEmail())
@@ -257,7 +258,7 @@ public class EmailVerificationService {
     /** Ids de los usuarios con un enlace de registro vigente (una consulta para todo un listado). */
     @Transactional(readOnly = true)
     public Set<Long> usersWithValidLink() {
-        return new HashSet<>(tokens.findUserIdsWithValidRegistrationLink(LocalDateTime.now()));
+        return new HashSet<>(tokens.findUserIdsWithValidRegistrationLink(AppTime.now()));
     }
 
     /** Estado de verificacion de la cuenta a partir de los usuarios con enlace vigente. */
@@ -290,14 +291,14 @@ public class EmailVerificationService {
     /** Invalida los enlaces pendientes de un usuario (por ejemplo, al reemplazar su registro). */
     @Transactional
     public void invalidatePending(UserEntity user) {
-        tokens.invalidatePending(user, LocalDateTime.now());
+        tokens.invalidatePending(user, AppTime.now());
     }
 
     // ------------------------------------------------------------------ interno
 
     /** Invalida los tokens anteriores y crea uno nuevo para la direccion; devuelve el valor real. */
     private String issue(UserEntity user, String email) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = AppTime.now();
         tokens.invalidatePending(user, now);
 
         String raw = newToken();
@@ -314,7 +315,7 @@ public class EmailVerificationService {
     }
 
     private boolean hourlyCapReached(UserEntity user) {
-        return tokens.countByUserAndCreatedAtAfter(user, LocalDateTime.now().minusHours(1))
+        return tokens.countByUserAndCreatedAtAfter(user, AppTime.now().minusHours(1))
                 >= properties.maxResendsPerHour();
     }
 
@@ -343,6 +344,6 @@ public class EmailVerificationService {
 
     /** Usado por las pruebas: tokens vigentes de un usuario. */
     List<EmailVerificationTokenEntity> activeTokens(UserEntity user) {
-        return tokens.findActiveByUser(user, LocalDateTime.now());
+        return tokens.findActiveByUser(user, AppTime.now());
     }
 }

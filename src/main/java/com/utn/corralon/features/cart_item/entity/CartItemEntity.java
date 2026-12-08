@@ -1,5 +1,6 @@
 package com.utn.corralon.features.cart_item.entity;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.cart.entity.CartEntity;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import jakarta.persistence.*;
@@ -48,7 +49,7 @@ public class CartItemEntity {
         if (externalId == null) {
             externalId = UUID.randomUUID(); // Genera el UUID si no se ha establecido
         }
-        createdAt = LocalDateTime.now(); // Establece la fecha de creación
+        createdAt = AppTime.now(); // Establece la fecha de creación
     }
 
 }
