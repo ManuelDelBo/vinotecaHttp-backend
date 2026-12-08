@@ -6,6 +6,8 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.UuidGenerator;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 @Getter
@@ -57,5 +59,23 @@ public class StockMovementEntity {
 
     @Column(name = "createdByUserId")
     private Long createdByUserId;
+
+    // ------------------------------------------------------------------ costo (V11). NULL en movimientos anteriores.
+
+    /** Costo unitario de las unidades de este movimiento (compra: el pagado; salida: el promedio con el que salieron). */
+    @Column(name = "unit_cost", precision = 19, scale = 4)
+    private BigDecimal unitCost;
+
+    /** Costo promedio de la variante despues del movimiento. */
+    @Column(name = "average_cost_after", precision = 19, scale = 4)
+    private BigDecimal averageCostAfter;
+
+    /** Proveedor de una compra, si se informo. */
+    @Column(name = "supplier_id")
+    private Long supplierId;
+
+    /** Fecha de ingreso de la mercaderia. Solo la tienen las recepciones de compra: es lo que las distingue. */
+    @Column(name = "received_on")
+    private LocalDate receivedOn;
 
 }

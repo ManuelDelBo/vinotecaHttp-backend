@@ -39,7 +39,12 @@ public class ProductVariantMapper {
     public void updateEntity(ProductVariantEntity variant,
                         ProductVariantRequestDTO dto,
                         ProductEntity product) {
+        // El pedido trae initialCost (solo sirve al crear) y ModelMapper lo copiaria sobre el costo inicial guardado.
+        var initialCost = variant.getInitialCost();
+        var initialCostSource = variant.getInitialCostSource();
         modelMapper.map(dto, variant);
+        variant.setInitialCost(initialCost);
+        variant.setInitialCostSource(initialCostSource);
         variant.setProduct(product);
 
     }

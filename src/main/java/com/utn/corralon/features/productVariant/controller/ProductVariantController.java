@@ -1,9 +1,14 @@
 package com.utn.corralon.features.productVariant.controller;
 
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.domain.Pageable;
+import com.utn.corralon.features.productVariant.dto.StockPageDTO;
 import com.utn.corralon.features.productVariant.dto.ProductVariantRequestDTO;
 import com.utn.corralon.features.productVariant.dto.ProductVariantResponseDTO;
 import com.utn.corralon.features.productVariant.service.IProductVariantService;
 import com.utn.corralon.features.stockMovement.dto.StockMovementRequestDTO;
+import com.utn.corralon.features.stockMovement.dto.StockReceiptRequestDTO;
+import com.utn.corralon.features.stockMovement.dto.StockReceiptResultDTO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -112,6 +117,21 @@ public class ProductVariantController {
                 .build();
     }
 
+    @GetMapping("/stock")
+    @PreAuthorize("hasAuthority('STOCK_READ')")
+    @Operation(summary = "Stock por variante",
+            description = "Variantes activas paginadas: primero las de stock bajo y luego por cantidad")
+    public ResponseEntity<StockPageDTO> stock(
+            @Parameter(description = "Nombre del producto o atributo") @RequestParam(required = false) String search,
+            @Parameter(description = "Parte del ID de la variante") @RequestParam(required = false) String id,
+            @Parameter(description = "ID de la categoria") @RequestParam(required = false) UUID categoryId,
+            @Parameter(description = "ID de la marca") @RequestParam(required = false) UUID brandId,
+            @Parameter(description = "ID del proveedor") @RequestParam(required = false) UUID supplierId,
+            @Parameter(description = "asc o desc") @RequestParam(required = false) String sort,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(productVariantService.getStock(search, id, categoryId, brandId, supplierId, sort, pageable));
+    }
+
     @GetMapping("/search")
     @PreAuthorize("hasAuthority('PRODUCT_VARIANT_LIST')")
     @Operation(summary = "Buscar variantes activas", description = "Busca variantes activas con filtros opcionales")
@@ -168,16 +188,17 @@ public class ProductVariantController {
 
     @PostMapping("/stock/entry")
     @PreAuthorize("hasAuthority('STOCK_ENTRY')")
-    @Operation(summary = "Registrar entrada de stock", description = "Registra una entrada de stock para una variante")
-    @ApiResponse(responseCode = "200", description = "Entrada de stock registrada")
-    public ResponseEntity<ProductVariantResponseDTO> registerEntry(
+    @Operation(summary = "Registrar ingreso de mercaderia",
+            description = "Recepcion de una compra: exige costo unitario y actualiza el costo promedio")
+    @ApiResponse(responseCode = "200", description = "Ingreso registrado")
+    public ResponseEntity<StockReceiptResultDTO> registerEntry(
             @Valid
-            @RequestBody StockMovementRequestDTO dto,
+            @RequestBody StockReceiptRequestDTO dto,
             Authentication authentication)
     {
         return ResponseEntity
                 .status(HttpStatus.OK)
-                .body(productVariantService.registerEntry(dto, authentication.getName()));
+                .body(productVariantService.registerReceipt(dto, authentication.getName()));
     }
 
     @PostMapping("/stock/adjustment")

@@ -97,6 +97,10 @@ app:
     # (requiere el correo funcionando: MAIL_ENABLED=true).
     enabled: ${PASSWORD_RECOVERY_ENABLED:false}
     max-requests-per-hour-per-account: ${PASSWORD_RECOVERY_MAX_PER_HOUR:3}
+  inventory-snapshots:
+    # Captura diaria del inventario (00:00 de Argentina, al arrancar y reintento periodico).
+    enabled: ${INVENTORY_SNAPSHOTS_ENABLED:true}
+    retry-ms: ${INVENTORY_SNAPSHOTS_RETRY_MS:900000}
   orders:
     expiration:
       enabled: ${ORDER_EXPIRATION_ENABLED:true}

@@ -47,4 +47,9 @@ public class ProductVariantRequestDTO {
     @NotNull(message = "Product is required")
     private UUID productId;
 
+    /** Costo unitario inicial con IVA. Obligatorio para quien administra costos; nadie mas puede enviarlo. */
+    @Positive(message = "El costo debe ser mayor que cero.")
+    @Digits(integer = 8, fraction = 2, message = "El costo admite hasta 8 enteros y 2 decimales.")
+    private BigDecimal initialCost;
+
 }

@@ -44,8 +44,25 @@ public class PaymentEntity {
     @Column(name="created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    /**
+     * Cuando el pago quedo APROBADO (hora de Argentina). Es la fecha de referencia de las ventas. NULL: nunca aprobado.
+     * No cambia despues: ni una segunda aprobacion ni un cambio posterior de estado la reemplazan.
+     */
+    @Column(name = "approved_at")
+    private LocalDateTime approvedAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approved_at_source", length = 32)
+    private ApprovalDateSource approvedAtSource;
 
+    /** Unico camino para aprobar un pago. */
+    public void approve(LocalDateTime at) {
+        paymentStatus = PaymentStatus.APPROVED;
+        if (approvedAt == null) {
+            approvedAt = at;
+            approvedAtSource = ApprovalDateSource.RECORDED;
+        }
+    }
 
 }
 

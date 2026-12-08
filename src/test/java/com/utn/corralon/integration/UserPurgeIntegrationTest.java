@@ -220,12 +220,10 @@ class UserPurgeIntegrationTest extends AbstractHttpIntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM email_verification_tokens WHERE user_id = ?", userId)).isZero();
 
         // La cuenta anonimizada no aparece en los listados, no se puede reactivar y no inicia sesion.
-        mockMvc.perform(get("/api/users").header(HttpHeaders.AUTHORIZATION, bearer(admin)))
-                .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("@deleted.invalid"))));
-        mockMvc.perform(get("/api/users/inactive").header(HttpHeaders.AUTHORIZATION, bearer(admin)))
-                .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("@deleted.invalid"))));
+        for (String listing : new String[]{"/api/users", "/api/users/inactive"}) {
+            assertThat(allUsers(admin, listing)).extracting(row -> String.valueOf(row.get("email")))
+                    .noneMatch(value -> value.endsWith("@deleted.invalid"));
+        }
         mockMvc.perform(patch("/api/users/{id}/activate", externalId).header(HttpHeaders.AUTHORIZATION, bearer(admin)))
                 .andExpect(status().isNotFound());
         mockMvc.perform(post("/api/auth/login")

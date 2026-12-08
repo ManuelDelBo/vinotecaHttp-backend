@@ -1,5 +1,7 @@
 package com.utn.corralon.features.order.service;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
 import com.utn.corralon.features.cart.entity.CartEntity;
 import com.utn.corralon.features.order.dto.OrderAdminResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
@@ -37,11 +39,11 @@ public interface IOrderService {
             List<com.utn.corralon.features.pricing.engine.PriceQuote> quotes
     );
 
-    List<OrderAdminResponseDTO> getAll();
+    Page<OrderAdminResponseDTO> getAll(Pageable pageable);
 
     OrderResponseDTO getByExternalId(UUID externalId, String username);
 
-    List<OrderSummaryDTO> getOrdersByUser(String username);
+    Page<OrderSummaryDTO> getOrdersByUser(String username, Pageable pageable);
 
     /**
      * Pedidos del cliente que estan pendientes de pago y todavia se pueden
@@ -53,5 +55,5 @@ public interface IOrderService {
 
     void cancelOrder(UUID externalId, String username);
 
-    List<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId);
+    Page<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId, Pageable pageable);
 }

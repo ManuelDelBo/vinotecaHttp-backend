@@ -1,5 +1,9 @@
 package com.utn.corralon.features.stockMovement.service;
 
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.config.PageRequests;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.features.stockMovement.dto.StockMovementResponseDTO;
 import com.utn.corralon.features.stockMovement.entity.StockMovementEntity;
@@ -21,10 +25,11 @@ public class StockMovementService implements IStockMovementService {
     // Los movimientos se crean desde StockService.
     // Este servicio es solo para consulta.
     @Override
-    public List<StockMovementResponseDTO> getMovementsByVariant(UUID variantId) {
-        return stockMovementRepository.findByVariantExternalId(variantId).stream()
-                .map(stockMovementMapper::toResponse)
-                .toList();
+    public Page<StockMovementResponseDTO> getMovementsByVariant(UUID variantId, Pageable pageable) {
+        Sort newestFirst = Sort.by(Sort.Order.desc("movementDate"), Sort.Order.desc("id"));
+
+        return stockMovementRepository.findByVariantExternalId(variantId, PageRequests.of(pageable, newestFirst))
+                .map(stockMovementMapper::toResponse);
     }
 
     @Override

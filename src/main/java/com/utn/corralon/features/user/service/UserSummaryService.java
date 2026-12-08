@@ -1,5 +1,6 @@
 package com.utn.corralon.features.user.service;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.auth.CredentialsRepository;
 import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.user.dto.UserSummaryDTO;
@@ -21,7 +22,7 @@ public class UserSummaryService {
 
     @Transactional(readOnly = true)
     public UserSummaryDTO summary() {
-        return summary(LocalDateTime.now());
+        return summary(AppTime.now());
     }
 
     UserSummaryDTO summary(LocalDateTime now) {

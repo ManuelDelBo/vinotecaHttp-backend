@@ -101,7 +101,9 @@ class OrderLifecycleServiceTest {
                 eq(ORDER_ID),
                 eq(ORDER_ITEM_ID),
                 isNull(),
-                contains(CancellationReason.EXPIRED.name())
+                contains(CancellationReason.EXPIRED.name()),
+                isNull(),
+                isNull()
         );
         verify(orderRepository).save(order);
         verify(emailService).sendOrderCancelledEmail(
@@ -185,7 +187,9 @@ class OrderLifecycleServiceTest {
                 eq(ORDER_ID),
                 eq(ORDER_ITEM_ID),
                 isNull(),
-                contains(CancellationReason.EXPIRED.name())
+                contains(CancellationReason.EXPIRED.name()),
+                isNull(),
+                isNull()
         );
         verify(orderRepository, times(1)).save(order);
     }
@@ -214,7 +218,9 @@ class OrderLifecycleServiceTest {
                 eq(ORDER_ID),
                 eq(ORDER_ITEM_ID),
                 eq(ACTOR_USER_ID),
-                contains(CancellationReason.USER_CANCELLED.name())
+                contains(CancellationReason.USER_CANCELLED.name()),
+                isNull(),
+                isNull()
         );
         verify(orderRepository).save(order);
     }
@@ -277,7 +283,9 @@ class OrderLifecycleServiceTest {
                 eq(ORDER_ID),
                 eq(ORDER_ITEM_ID),
                 eq(ACTOR_USER_ID),
-                contains(CancellationReason.PAYMENT_REJECTED.name())
+                contains(CancellationReason.PAYMENT_REJECTED.name()),
+                isNull(),
+                isNull()
         );
         verify(orderRepository).save(order);
         verify(emailService).sendOrderCancelledEmail(
@@ -312,7 +320,7 @@ class OrderLifecycleServiceTest {
                 .thenReturn(Optional.of(order));
         doThrow(new IllegalStateException("stock failure"))
                 .when(stockService)
-                .restoreStock(any(), any(), any(), any(), any(), any());
+                .restoreStock(any(), any(), any(), any(), any(), any(), any(), any());
 
         assertThatThrownBy(() -> lifecycleService.expireIfDue(orderExternalId, referenceTime))
                 .isInstanceOf(IllegalStateException.class)

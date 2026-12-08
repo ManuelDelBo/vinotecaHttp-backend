@@ -1,5 +1,8 @@
 package com.utn.corralon.features.order.controller;
 
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
 import com.utn.corralon.features.order.dto.OrderAdminResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.order.dto.OrderSummaryDTO;
@@ -30,11 +33,11 @@ public class OrderController {
     @GetMapping("/admin")
     @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
     @Operation(summary = "Listar todas las ordenes (Admin)", description = "Retorna todas las ordenes del sistema. Solo admin y empleado.")
-    public ResponseEntity<List<OrderAdminResponseDTO>> getAll() {
+    public ResponseEntity<Page<OrderAdminResponseDTO>> getAll(@PageableDefault(size = 20) Pageable pageable) {
 
         return ResponseEntity
                 .status(HttpStatus.OK)
-                .body(orderService.getAll());
+                .body(orderService.getAll(pageable));
     }
 
     @GetMapping("/{externalId}")
@@ -72,11 +75,12 @@ public class OrderController {
     @GetMapping("/user")
     @PreAuthorize("hasAuthority('ORDER_READ_BY_USER')")
     @Operation(summary = "Obtener ordenes de un usuario", description = "Retorna las órdenes del usuario que inició sesión")
-    public ResponseEntity<List<OrderSummaryDTO>> getOrdersByUser(
-            Authentication authentication
+    public ResponseEntity<Page<OrderSummaryDTO>> getOrdersByUser(
+            Authentication authentication,
+            @PageableDefault(size = 20) Pageable pageable
     ) {
         return ResponseEntity.ok(
-                orderService.getOrdersByUser(authentication.getName())
+                orderService.getOrdersByUser(authentication.getName(), pageable)
         );
     }
 
@@ -106,9 +110,10 @@ public class OrderController {
     }
     @GetMapping("/admin/user/{userExternalId}")
     @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
-    public ResponseEntity<List<OrderSummaryDTO>> getOrdersByUser(
-            @PathVariable UUID userExternalId) {
+    public ResponseEntity<Page<OrderSummaryDTO>> getOrdersByUser(
+            @PathVariable UUID userExternalId,
+            @PageableDefault(size = 20) Pageable pageable) {
 
-        return ResponseEntity.ok(orderService.getOrdersByUserId(userExternalId));
+        return ResponseEntity.ok(orderService.getOrdersByUserId(userExternalId, pageable));
     }
 }

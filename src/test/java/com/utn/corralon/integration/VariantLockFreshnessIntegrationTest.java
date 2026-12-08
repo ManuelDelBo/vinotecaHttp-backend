@@ -71,7 +71,7 @@ class VariantLockFreshnessIntegrationTest extends AbstractMySqlIntegrationTest {
             commitStockFromAnotherTransaction(variant, 3);
 
             stockService.restoreStock(
-                    variant.getExternalId(), 2, null, null, null, "Devolucion de prueba");
+                    variant.getExternalId(), 2, null, null, null, "Devolucion de prueba", null, null);
         });
 
         assertThat(currentStock(variant)).isEqualTo(5);

@@ -1,5 +1,6 @@
 package com.utn.corralon.features.notifications.service;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.features.notifications.dto.NotificationRequestDTO;
 import com.utn.corralon.features.notifications.dto.NotificationResponseDTO;
@@ -32,7 +33,7 @@ public class NotificationService implements INotificationService {
 
         NotificationEntity notification = notificationMapper.toEntity(dto);
         notification.setUser(user);
-        notification.setCreatedAt(LocalDateTime.now());
+        notification.setCreatedAt(AppTime.now());
         notification.setRead(false); // Por defecto, una notificacion se crea como no leida
 
         NotificationEntity savedNotification = notificationRepository.save(notification);

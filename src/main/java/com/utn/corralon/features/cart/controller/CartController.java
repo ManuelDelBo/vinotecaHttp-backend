@@ -34,7 +34,7 @@ public class CartController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('CART_CREATE_OR_UPDATE')")
+    @PreAuthorize("hasAuthority('CART_CREATE_OR_UPDATE') and !hasAnyAuthority('ROLE_ADMIN', 'ROLE_EMPLOYEE')")
     @Operation(summary = "Crear o actualizar carrito", description = "Crea un nuevo carrito o actualiza uno existente")
     @ApiResponse(responseCode = "200", description = "Carrito creado o actualizado")
     public ResponseEntity<CartResponseDTO> createOrUpdateCart(
@@ -61,7 +61,7 @@ public class CartController {
     }
 
     @PostMapping("/items")
-    @PreAuthorize("hasAuthority('CART_CREATE_OR_UPDATE')")
+    @PreAuthorize("hasAuthority('CART_CREATE_OR_UPDATE') and !hasAnyAuthority('ROLE_ADMIN', 'ROLE_EMPLOYEE')")
     @Operation(summary = "Agregar item al carrito",
             description = "Agrega una variante al carrito del usuario autenticado o suma unidades si ya estaba. "
                     + "Valida solo esa variante.")
@@ -130,7 +130,7 @@ public class CartController {
     }
 
     @PostMapping("/checkout")
-    @PreAuthorize("hasAuthority('CART_CHECKOUT')")
+    @PreAuthorize("hasAuthority('CART_CHECKOUT') and !hasAnyAuthority('ROLE_ADMIN', 'ROLE_EMPLOYEE')")
     @Operation(summary = "Finalizar compra", description = "Convierte el carrito del usuario autenticado en una orden con soporte de idempotencia")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Orden creada exitosamente"),

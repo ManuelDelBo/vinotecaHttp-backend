@@ -1,5 +1,9 @@
 package com.utn.corralon.features.orderItem.entity;
 
+import com.utn.corralon.features.campaign.entity.CampaignEntity;
+import com.utn.corralon.features.product.entity.ProductEntity;
+import java.time.LocalDateTime;
+import com.utn.corralon.features.cost.CostSource;
 import com.utn.corralon.features.order.entity.OrderEntity;
 import com.utn.corralon.features.pricing.engine.PriceSource;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
@@ -77,6 +81,82 @@ public class OrderItemEntity {
 
     @Column(name = "promotion_detail_snapshot", length = 100)
     private String promotionDetailSnapshot;
+
+    // ------------------------------------------------------------------ costo historico (V11): solo administrativo
+    // Costo promedio con el que salieron las unidades al crear el pedido. NULL: pedido anterior o costo desconocido.
+
+    @Column(name = "unit_cost", precision = 19, scale = 4)
+    private BigDecimal unitCost;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "unit_cost_source", length = 32)
+    private CostSource unitCostSource;
+
+    // ------------------------------------------------------------------ snapshot comercial (V12)
+    // Como estaban el producto y la promocion al crear el pedido: referencia (id) mas el texto de ese momento.
+    // snapshot_recorded_at NULL = linea anterior a la V12: se desconoce y no se reconstruye.
+    // Con fecha y campaign_id/nombre NULL = la venta no tuvo campania.
+
+    @Column(name = "snapshot_recorded_at")
+    private LocalDateTime snapshotRecordedAt;
+
+    @Column(name = "product_id_snapshot")
+    private Long productIdSnapshot;
+
+    @Column(name = "category_id_snapshot")
+    private Long categoryIdSnapshot;
+
+    @Column(name = "category_name_snapshot", length = 255)
+    private String categoryNameSnapshot;
+
+    @Column(name = "brand_id_snapshot")
+    private Long brandIdSnapshot;
+
+    @Column(name = "brand_name_snapshot", length = 255)
+    private String brandNameSnapshot;
+
+    /** Proveedor principal del producto al vender (criterio CURRENT: no hay trazabilidad por lote). */
+    @Column(name = "supplier_id_snapshot")
+    private Long supplierIdSnapshot;
+
+    @Column(name = "supplier_name_snapshot", length = 255)
+    private String supplierNameSnapshot;
+
+    @Column(name = "campaign_id_snapshot")
+    private Long campaignIdSnapshot;
+
+    @Column(name = "campaign_name_snapshot", length = 255)
+    private String campaignNameSnapshot;
+
+    /** Congela nombre, categoria, marca y proveedor principal. Un dato que no exista queda NULL. */
+    public void captureCatalog(ProductEntity product, LocalDateTime recordedAt) {
+        snapshotRecordedAt = recordedAt;
+        if (product == null) {
+            return;
+        }
+        productIdSnapshot = product.getId();
+        productNameSnapshot = product.getName();
+        if (product.getCategory() != null) {
+            categoryIdSnapshot = product.getCategory().getId();
+            categoryNameSnapshot = product.getCategory().getName();
+        }
+        if (product.getBrand() != null) {
+            brandIdSnapshot = product.getBrand().getId();
+            brandNameSnapshot = product.getBrand().getName();
+        }
+        if (product.getSupplier() != null) {
+            supplierIdSnapshot = product.getSupplier().getId();
+            supplierNameSnapshot = product.getSupplier().getName();
+        }
+    }
+
+    /** Campania de la promocion aplicada; sin campania no se informa nada. */
+    public void captureCampaign(CampaignEntity campaign) {
+        if (campaign != null) {
+            campaignIdSnapshot = campaign.getId();
+            campaignNameSnapshot = campaign.getName();
+        }
+    }
 
     public boolean hasPriceBreakdown() {
         return originalUnitPrice != null;

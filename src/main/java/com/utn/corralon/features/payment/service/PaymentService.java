@@ -1,5 +1,6 @@
 package com.utn.corralon.features.payment.service;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.exception.UnauthorizedException;
@@ -72,7 +73,7 @@ public class PaymentService implements IPaymentService {
 
         // Un pedido vencido no debe aceptar pagos. Se deja que el scheduler
         // lo cancele para no cancelar dentro de una transaccion que falla.
-        if (isExpired(order, LocalDateTime.now())) {
+        if (isExpired(order, AppTime.now())) {
             throw new BusinessRuleException("Order has expired");
         }
 
@@ -82,7 +83,7 @@ public class PaymentService implements IPaymentService {
                 .amount(order.getTotal())
                 .paymentMethod(request.getPaymentMethod())
                 .paymentStatus(PaymentStatus.PENDING)
-                .createdAt(LocalDateTime.now())
+                .createdAt(AppTime.now())
                 .build();
 
         payment = paymentRepository.save(payment);
@@ -93,7 +94,7 @@ public class PaymentService implements IPaymentService {
         // CASO APPROVED
         if (result == PaymentStatus.APPROVED) {
 
-            payment.setPaymentStatus(PaymentStatus.APPROVED);
+            payment.approve(AppTime.now());
             order.setStatus(OrderStatus.PAID);
 
             orderRepository.save(order);

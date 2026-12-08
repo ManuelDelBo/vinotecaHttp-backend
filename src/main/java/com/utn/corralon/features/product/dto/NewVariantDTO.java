@@ -52,4 +52,9 @@ public class NewVariantDTO {
     @Min(value = 1, message = "Wholesale minimum quantity must be at least 1")
     @Max(value = ProductVariantRequestDTO.MAX_UNITS, message = "Wholesale minimum quantity cannot be greater than 1000000")
     private Integer wholesaleMinQty;
+
+    /** Costo unitario inicial con IVA. Obligatorio para quien administra costos; nadie mas puede enviarlo. */
+    @Positive(message = "El costo debe ser mayor que cero.")
+    @Digits(integer = 8, fraction = 2, message = "El costo admite hasta 8 enteros y 2 decimales.")
+    private BigDecimal initialCost;
 }

@@ -191,6 +191,19 @@ class CartFlowIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void staffCannotAddToACartNorCheckout() throws Exception {
+        String email = "empleado-" + shortId() + "@test.com";
+        userService.create(com.utn.corralon.features.user.dto.UserRequestDTO.builder()
+                .birthDate(java.time.LocalDate.now().minusYears(30)).email(email).name("Empleado").lastName("Test")
+                .password(PASSWORD).role(com.utn.corralon.features.auth.Roles.ROLE_EMPLOYEE).build());
+
+        for (String token : new String[]{adminToken(), login(email, PASSWORD)}) {
+            addItemRaw(token, UUID.randomUUID(), "1").andExpect(status().isForbidden());
+            checkout(token).andExpect(status().isForbidden());
+        }
+    }
+
     // ---------- helpers ----------
 
     private ResultActions addItem(String token, ProductVariantEntity variant, int quantity) throws Exception {

@@ -1,5 +1,11 @@
 package com.utn.corralon.features.order.service;
 
+import com.utn.corralon.features.promotion.repository.PromotionRepository;
+import com.utn.corralon.config.AppTime;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.config.PageRequests;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.exception.UnauthorizedException;
@@ -45,6 +51,9 @@ import java.util.UUID;
 @Transactional
 public class OrderService implements IOrderService {
 
+    /** Los mas recientes primero; el id desempata para que las paginas no se solapen. */
+    private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+
     private final OrderRepository orderRepository;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -56,6 +65,7 @@ public class OrderService implements IOrderService {
     private final IEmailService emailService;
     private final PricingService pricingService;
     private final IOrderLifecycleService orderLifecycleService;
+    private final PromotionRepository promotionRepository;
 
     @Override
     @Transactional
@@ -186,9 +196,7 @@ public class OrderService implements IOrderService {
             OrderItemEntity orderItem = orderItemMapper.toEntity(
                     order, variant, cartItem.getQuantity(), quote.effectiveUnitPrice(), quote.finalTotal());
 
-            if (variant.getProduct() != null) {
-                orderItem.setProductNameSnapshot(variant.getProduct().getName());
-            }
+            orderItem.captureCatalog(variant.getProduct(), order.getCreatedAt());
             orderItem.setVariantAttributeSnapshot(variant.getAttribute());
 
             // Desglose congelado: precio de lista, descuento, origen y promocion (nombre y detalle como texto).
@@ -200,6 +208,8 @@ public class OrderService implements IOrderService {
                 orderItem.setPromotionId(quote.promotion().id());
                 orderItem.setPromotionNameSnapshot(quote.promotion().name());
                 orderItem.setPromotionDetailSnapshot(quote.promotion().detail());
+                promotionRepository.findById(quote.promotion().id())
+                        .ifPresent(promotion -> orderItem.captureCampaign(promotion.getCampaign()));
             }
 
             // promotion_id solo con origen PROMOTION y los importes cierran (la base no puede exigir lo primero).
@@ -235,7 +245,7 @@ public class OrderService implements IOrderService {
         // El pedido y sus items ya tienen ID: el descuento de stock queda
         // trazado con orderId y orderItemId en la misma transaccion.
         for (OrderItemEntity item : savedOrder.getItems()) {
-            stockService.registerSale(
+            ProductVariantEntity sold = stockService.registerSale(
                     item.getProductVariant().getExternalId(),
                     item.getQuantity(),
                     savedOrder.getId(),
@@ -243,6 +253,9 @@ public class OrderService implements IOrderService {
                     savedOrder.getUser().getId(),
                     "Stock discounted by order creation"
             );
+            // Costo historico de la linea: el promedio con el que salio la mercaderia (null si no se conocia).
+            item.setUnitCost(sold.getAverageCost());
+            item.setUnitCostSource(sold.getCostSource());
         }
 
         OrderResponseDTO responseDTO = orderMapper.toResponseDTO(savedOrder);
@@ -257,12 +270,10 @@ public class OrderService implements IOrderService {
     }
 
     @Override
-    public List<OrderAdminResponseDTO> getAll() {
+    public Page<OrderAdminResponseDTO> getAll(Pageable pageable) {
 
-        return orderRepository.findAll()
-                .stream()
-                .map(orderMapper::toAdminResponse)
-                .toList();
+        return orderRepository.findAll(PageRequests.of(pageable, NEWEST_FIRST))
+                .map(orderMapper::toAdminResponse);
     }
 
     @Override
@@ -291,17 +302,15 @@ public class OrderService implements IOrderService {
     }
 
     @Override
-    public List<OrderSummaryDTO> getOrdersByUser(String username) {
+    public Page<OrderSummaryDTO> getOrdersByUser(String username, Pageable pageable) {
 
         UserEntity user = userRepository.findByEmail(username)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found", username));
 
         return orderRepository
-                .findByUser_ExternalId(user.getExternalId())
-                .stream()
-                .map(orderMapper::toSummary)
-                .toList();
+                .findByUser_ExternalId(user.getExternalId(), PageRequests.of(pageable, NEWEST_FIRST))
+                .map(orderMapper::toSummary);
     }
 
     @Override
@@ -312,7 +321,7 @@ public class OrderService implements IOrderService {
                         new ResourceNotFoundException("User not found", username));
 
         return orderRepository
-                .findPayableByUser(user, OrderStatus.PENDING_PAYMENT, LocalDateTime.now())
+                .findPayableByUser(user, OrderStatus.PENDING_PAYMENT, AppTime.now())
                 .stream()
                 .map(orderMapper::toResponseDTO)
                 .toList();
@@ -394,16 +403,15 @@ public class OrderService implements IOrderService {
                 .orElse(null);
     }
     @Override
-    public List<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId) {
+    public Page<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId, Pageable pageable) {
 
         UserEntity user = userRepository.findByExternalId(userExternalId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found with ID: ", userExternalId));
 
-        return orderRepository.findByUser_ExternalId(userExternalId)
-                .stream()
-                .map(orderMapper::toSummary)
-                .toList();
+        return orderRepository
+                .findByUser_ExternalId(userExternalId, PageRequests.of(pageable, NEWEST_FIRST))
+                .map(orderMapper::toSummary);
     }
 
 }

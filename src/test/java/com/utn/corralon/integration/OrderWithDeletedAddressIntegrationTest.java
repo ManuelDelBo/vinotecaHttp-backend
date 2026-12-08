@@ -1,5 +1,6 @@
 package com.utn.corralon.integration;
 
+import org.springframework.data.domain.PageRequest;
 import com.utn.corralon.features.address.entity.AddressEntity;
 import com.utn.corralon.features.address.repository.AddressRepository;
 import com.utn.corralon.features.cart.service.ICartService;
@@ -53,7 +54,7 @@ class OrderWithDeletedAddressIntegrationTest extends AbstractMySqlIntegrationTes
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
         assertThat(order.getItems()).hasSize(1);
-        assertThat(orderService.getAll())
+        assertThat(orderService.getAll(PageRequest.of(0, 100)).getContent())
                 .extracting(OrderAdminResponseDTO::getExternalId)
                 .contains(scenario.orderId);
     }

@@ -1,5 +1,9 @@
 package com.utn.corralon.features.user.controller;
 
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.user.service.UserSummaryService;
 import com.utn.corralon.features.user.dto.UserSummaryDTO;
 import com.utn.corralon.features.user.service.UserPurgeService;
@@ -50,9 +54,11 @@ public class UserController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('USER_LIST')")
-    @Operation(summary = "Listar usuarios", description = "Retorna todos los usuarios del sistema")
-    public ResponseEntity<List<UserResponseDTO>> getAll() {
-        return ResponseEntity.ok(userService.getAll());
+    @Operation(summary = "Listar usuarios", description = "Retorna, paginados, los usuarios activos; role filtra por ROLE_ADMIN, ROLE_EMPLOYEE o ROLE_CUSTOMER")
+    public ResponseEntity<Page<UserResponseDTO>> getAll(
+            @RequestParam(required = false) Roles role,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(userService.getAll(role, pageable));
     }
 
     @GetMapping("/summary")
@@ -182,8 +188,10 @@ public class UserController {
     @GetMapping("/inactive")
     @PreAuthorize("hasAuthority('USER_LIST')")
     @Operation(summary = "Listar usuarios inactivos")
-    public ResponseEntity<List<UserResponseDTO>> getInactiveUsers() {
-        return ResponseEntity.ok(userService.getInactiveUsers());
+    public ResponseEntity<Page<UserResponseDTO>> getInactiveUsers(
+            @RequestParam(required = false) Roles role,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(userService.getInactiveUsers(role, pageable));
     }
 
     @PatchMapping("/{externalId}/activate")

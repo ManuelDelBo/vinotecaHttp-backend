@@ -1,5 +1,7 @@
 package com.utn.corralon.features.productVariant.entity;
 
+import com.utn.corralon.config.AppTime;
+import com.utn.corralon.features.cost.CostSource;
 import com.utn.corralon.features.product.entity.ProductEntity;
 import com.utn.corralon.features.stockMovement.entity.StockMovementEntity;
 import jakarta.persistence.*;
@@ -8,6 +10,7 @@ import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UuidGenerator;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -52,6 +55,32 @@ public class ProductVariantEntity {
     @Column(name = "wholesaleMinQty")
     private Integer wholesaleMinQty;
 
+    // ------------------------------------------------------------------ costo (V11): informacion solo administrativa.
+    // Nunca va en los DTOs de variantes. NULL = costo desconocido (distinto de cero).
+
+    /** Primer costo de la variante (estimado o informado). Las compras posteriores no lo cambian. */
+    @Column(name = "initial_cost", precision = 19, scale = 4)
+    private BigDecimal initialCost;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "initial_cost_source", length = 32)
+    private CostSource initialCostSource;
+
+    /** Costo promedio ponderado de adquisicion, con IVA. */
+    @Column(name = "average_cost", precision = 19, scale = 4)
+    private BigDecimal averageCost;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cost_source", length = 32)
+    private CostSource costSource;
+
+    /** Carga del costo inicial estimado: cuando y quien. */
+    @Column(name = "cost_initialized_at")
+    private LocalDateTime costInitializedAt;
+
+    @Column(name = "cost_initialized_by_user_id")
+    private Long costInitializedByUserId;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "productId", nullable = false)
     private ProductEntity product;
@@ -59,4 +88,14 @@ public class ProductVariantEntity {
     @OneToMany(mappedBy = "variant")
     private List<StockMovementEntity> stockMovements;
 
+    /** Alta (hora de Argentina). NULL en registros anteriores a la V12 sin una fuente confiable: no se inventa. */
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
+
+    @PrePersist
+    void stampCreation() {
+        if (createdAt == null) {
+            createdAt = AppTime.now();
+        }
+    }
 }

@@ -1,5 +1,7 @@
 package com.utn.corralon.features.order.repository;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
 import com.utn.corralon.features.order.entity.OrderEntity;
 import com.utn.corralon.features.order.enums.OrderStatus;
 import com.utn.corralon.features.user.entity.UserEntity;
@@ -21,6 +23,7 @@ import java.util.UUID;
 public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
     Optional<OrderEntity> findByExternalId(UUID externalId);
     List<OrderEntity> findByUser_ExternalId(UUID externalId);
+    Page<OrderEntity> findByUser_ExternalId(UUID externalId, Pageable pageable);
 
     boolean existsByUser(UserEntity user);
 

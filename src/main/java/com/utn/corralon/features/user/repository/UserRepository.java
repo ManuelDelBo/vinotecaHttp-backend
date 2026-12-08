@@ -56,6 +56,18 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
     List<MailRecipient> findMailAudience(@Param("role") Roles role, @Param("afterId") Long afterId,
                                          org.springframework.data.domain.Pageable pageable);
 
+    /**
+     * Listado de gestion, paginado: activos o deshabilitados, opcionalmente de un rol. Las cuentas anonimizadas
+     * (eliminadas) no se listan: se excluyen en la consulta para que las paginas y los totales sean correctos.
+     */
+    @Query("SELECT u FROM UserEntity u WHERE u.active = :active AND u.email NOT LIKE :hiddenEmails "
+            + "AND (:role IS NULL OR EXISTS (SELECT c.id FROM CredentialsEntity c JOIN c.roles r "
+            + "WHERE c.usuario = u AND r.role = :role))")
+    org.springframework.data.domain.Page<UserEntity> findListing(@Param("active") boolean active,
+                                                                 @Param("role") Roles role,
+                                                                 @Param("hiddenEmails") String hiddenEmails,
+                                                                 org.springframework.data.domain.Pageable pageable);
+
     boolean existsByEmail(String email);
     boolean existsByExternalId(UUID externalId);
     List<UserEntity> findAllByActiveTrue();

@@ -1,5 +1,6 @@
 package com.utn.corralon.features.cart.service;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.BadRequestException;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.CheckoutPriceChangedException;
@@ -591,7 +592,7 @@ public class CartServiceImpl implements ICartService {
 
     private void ensurePendingOrderLimitNotReached(UserEntity user) {
         long pendingOrders = orderRepository.countPayableByUser(
-                user, OrderStatus.PENDING_PAYMENT, LocalDateTime.now());
+                user, OrderStatus.PENDING_PAYMENT, AppTime.now());
 
         if (pendingOrders >= OrderExpirationPolicy.MAX_PENDING_ORDERS) {
             throw new BusinessRuleException(

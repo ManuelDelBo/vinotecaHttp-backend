@@ -1,5 +1,6 @@
 package com.utn.corralon.features.notifications.service;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.notifications.config.MailProperties;
 import com.utn.corralon.features.notifications.dto.CampaignEmailContent;
 import com.utn.corralon.features.notifications.service.EmailTemplateRenderer.RenderedEmail;
@@ -44,7 +45,7 @@ public class EmailService {
 
     @Async("emailTaskExecutor")
     public void sendPasswordChangedEmail(String to, String name) {
-        deliver("contrasena-cambiada", to, () -> renderer.passwordChanged(name, LocalDateTime.now()));
+        deliver("contrasena-cambiada", to, () -> renderer.passwordChanged(name, AppTime.now()));
     }
 
     /** Enlace para restablecer la contrasena (vence a los 30 minutos). No se registra el enlace. */

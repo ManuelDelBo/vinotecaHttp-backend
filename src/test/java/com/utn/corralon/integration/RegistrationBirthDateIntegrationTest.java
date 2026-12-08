@@ -1,5 +1,6 @@
 package com.utn.corralon.integration;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.auth.Roles;
 import com.utn.corralon.features.user.dto.UserRequestDTO;
 import com.utn.corralon.features.user.entity.UserEntity;
@@ -178,11 +179,12 @@ class RegistrationBirthDateIntegrationTest extends AbstractHttpIntegrationTest {
         String email = newEmail();
         String admin = adminToken();
         registerCustomer(email);
-        jdbc.update("UPDATE users SET birth_date = DATE_SUB(CURDATE(), INTERVAL 18 YEAR) WHERE email = ?", email);
+        LocalDate eighteenYearsAgo = LocalDate.now(AppTime.ARGENTINA).minusYears(18);
+        jdbc.update("UPDATE users SET birth_date = ? WHERE email = ?", eighteenYearsAgo, email);
         String staffEmail = newEmail();
         userService.create(UserRequestDTO.builder().birthDate(LocalDate.now().minusYears(30))
                 .email(staffEmail).name("Staff").lastName("Test").password(PASSWORD).role(Roles.ROLE_EMPLOYEE).build());
-        jdbc.update("UPDATE users SET birth_date = DATE_SUB(CURDATE(), INTERVAL 18 YEAR) WHERE email = ?", staffEmail);
+        jdbc.update("UPDATE users SET birth_date = ? WHERE email = ?", eighteenYearsAgo, staffEmail);
 
         // Ingresa, usa su perfil, cambia datos y contrasena, y la administracion lo sigue listando.
         String session = login(email, PASSWORD);
@@ -190,7 +192,7 @@ class RegistrationBirthDateIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value(email))
                 .andExpect(jsonPath("$.emailVerified").value(true))
-                .andExpect(jsonPath("$.birthDate").value(LocalDate.now().minusYears(18).toString()));
+                .andExpect(jsonPath("$.birthDate").value(eighteenYearsAgo.toString()));
         mockMvc.perform(put("/api/users/me").header(HttpHeaders.AUTHORIZATION, bearer(session))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Ana María\", \"lastName\": \"Lopez\", \"email\": \"" + email + "\", \"birthDate\": \"1990-05-20\"}"))
@@ -201,9 +203,7 @@ class RegistrationBirthDateIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(status().isNoContent());
         login(email, "otra-clave-segura-2");
         login(staffEmail, PASSWORD);
-        mockMvc.perform(get("/api/users").header(HttpHeaders.AUTHORIZATION, bearer(admin)))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString(email)));
+        assertThat(allUsers(admin, "/api/users")).extracting(row -> row.get("email")).contains(email);
 
         // Al editar el perfil se guarda la fecha enviada (la ficticia de la migracion se puede corregir).
         UserEntity stored = userRepository.findByEmail(email).orElseThrow();

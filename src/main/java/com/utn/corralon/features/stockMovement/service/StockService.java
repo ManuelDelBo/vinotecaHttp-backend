@@ -1,7 +1,10 @@
 package com.utn.corralon.features.stockMovement.service;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
+import com.utn.corralon.features.cost.CostCalculator;
+import com.utn.corralon.features.cost.CostSource;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;
 import com.utn.corralon.features.productVariant.repository.ProductVariantRepository;
 import com.utn.corralon.features.stockMovement.entity.StockMovementEntity;
@@ -13,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.UUID;
@@ -27,15 +31,46 @@ public class StockService implements IStockService {
 
     @Override
     @Transactional
-    public ProductVariantEntity registerEntry(UUID variantExternalId,
-                                              Integer quantity,
-                                              String reason,
-                                              Long createdByUserId) {
+    public ProductVariantEntity registerInitialStock(UUID variantExternalId,
+                                                     Integer quantity,
+                                                     String reason,
+                                                     Long createdByUserId) {
         int entryQuantity = requirePositive(quantity, "Entry quantity");
         ProductVariantEntity variant = getActiveVariantForUpdate(variantExternalId);
 
-        return applyMovement(variant, entryQuantity, entryQuantity, StockMovementType.ENTRY,
-                reason, null, null, createdByUserId);
+        return applyMovement(variant, entryQuantity, movement(StockMovementType.ENTRY, entryQuantity, reason,
+                createdByUserId).unitCost(variant.getAverageCost()));
+    }
+
+    @Override
+    @Transactional
+    public PurchaseResult registerPurchase(Purchase purchase, Long createdByUserId) {
+        int quantity = requirePositive(purchase.quantity(), "Entry quantity");
+        BigDecimal unitCost = purchase.unitCost();
+        if (unitCost == null || unitCost.signum() <= 0) {
+            throw new BusinessRuleException("El costo unitario es obligatorio y debe ser mayor que cero.");
+        }
+
+        ProductVariantEntity variant = getActiveVariantForUpdate(purchase.variantId());
+        BigDecimal previous = variant.getAverageCost();
+
+        // Con unidades de costo desconocido no hay promedio posible: primero hay que cargar su costo.
+        if (variant.getStock() > 0 && previous == null) {
+            throw new BusinessRuleException("La variante tiene stock sin costo conocido: cargá primero su costo inicial.");
+        }
+
+        CostSource source = variant.getStock() == 0
+                ? CostSource.PURCHASE
+                : CostSource.combine(variant.getCostSource(), CostSource.PURCHASE);
+        variant.setAverageCost(CostCalculator.weightedAverage(variant.getStock(), previous, quantity, unitCost));
+        variant.setCostSource(source);
+
+        applyMovement(variant, quantity, movement(StockMovementType.ENTRY, quantity, purchase.note(), createdByUserId)
+                .unitCost(unitCost)
+                .supplierId(purchase.supplierId())
+                .receivedOn(purchase.receivedOn()));
+
+        return new PurchaseResult(variant, previous);
     }
 
     @Override
@@ -56,8 +91,11 @@ public class StockService implements IStockService {
             throw new BusinessRuleException("Insufficient stock");
         }
 
-        return applyMovement(variant, -saleQuantity, saleQuantity, StockMovementType.SALE,
-                reason, orderId, orderItemId, createdByUserId);
+        // La salida conserva el costo promedio vigente (null si no se conoce).
+        return applyMovement(variant, -saleQuantity, movement(StockMovementType.SALE, saleQuantity, reason, createdByUserId)
+                .orderId(orderId)
+                .orderItemId(orderItemId)
+                .unitCost(variant.getAverageCost()));
     }
 
     @Override
@@ -67,14 +105,21 @@ public class StockService implements IStockService {
                                              Long orderId,
                                              Long orderItemId,
                                              Long createdByUserId,
-                                             String reason) {
+                                             String reason,
+                                             BigDecimal unitCost,
+                                             CostSource costSource) {
         int restoreQuantity = requirePositive(quantity, "Restore quantity");
 
         // Una devolucion debe poder reponer stock aunque la variante este inactiva.
         ProductVariantEntity variant = getVariantForUpdate(variantExternalId);
 
-        return applyMovement(variant, restoreQuantity, restoreQuantity, StockMovementType.CANCELLATION,
-                reason, orderId, orderItemId, createdByUserId);
+        returnAtCost(variant, restoreQuantity, unitCost, costSource);
+
+        return applyMovement(variant, restoreQuantity, movement(StockMovementType.CANCELLATION, restoreQuantity, reason,
+                createdByUserId)
+                .orderId(orderId)
+                .orderItemId(orderItemId)
+                .unitCost(unitCost));
     }
 
     @Override
@@ -104,8 +149,9 @@ public class StockService implements IStockService {
                             + variant.getStock() + ". Revisá el valor y confirmá de nuevo.");
         }
 
-        return applyMovement(variant, delta, delta, StockMovementType.ADJUSTMENT,
-                reason, null, null, createdByUserId);
+        // Un ajuste no es una compra: las unidades entran o salen al promedio vigente, que no cambia.
+        return applyMovement(variant, delta, movement(StockMovementType.ADJUSTMENT, delta, reason, createdByUserId)
+                .unitCost(variant.getAverageCost()));
     }
 
     @Override
@@ -121,14 +167,36 @@ public class StockService implements IStockService {
                 .forEach(this::getVariantForUpdate);
     }
 
+    /**
+     * Reingreso de unidades que ya habian salido: se promedian con el costo que tenian entonces. Sin ese dato, o con
+     * stock actual de costo desconocido, el promedio no se toca (no se inventa).
+     */
+    private void returnAtCost(ProductVariantEntity variant, int quantity, BigDecimal unitCost, CostSource costSource) {
+        if (unitCost == null || (variant.getStock() > 0 && variant.getAverageCost() == null)) {
+            return;
+        }
+
+        CostSource source = variant.getStock() == 0
+                ? costSource
+                : CostSource.combine(variant.getCostSource(), costSource);
+        variant.setAverageCost(CostCalculator.weightedAverage(
+                variant.getStock(), variant.getAverageCost(), quantity, unitCost));
+        variant.setCostSource(source);
+    }
+
+    private StockMovementEntity.StockMovementEntityBuilder movement(StockMovementType type, int quantity,
+                                                                    String reason, Long createdByUserId) {
+        return StockMovementEntity.builder()
+                .movementDate(AppTime.now())
+                .type(type)
+                .quantity(quantity)
+                .reason(reason)
+                .createdByUserId(createdByUserId);
+    }
+
     private ProductVariantEntity applyMovement(ProductVariantEntity variant,
                                                int stockDelta,
-                                               int movementQuantity,
-                                               StockMovementType type,
-                                               String reason,
-                                               Long orderId,
-                                               Long orderItemId,
-                                               Long createdByUserId) {
+                                               StockMovementEntity.StockMovementEntityBuilder movement) {
         int resultingStock = variant.getStock() + stockDelta;
         if (resultingStock < 0) {
             throw new BusinessRuleException("Stock cannot be negative");
@@ -137,19 +205,11 @@ public class StockService implements IStockService {
         variant.setStock(resultingStock);
         productVariantRepository.save(variant);
 
-        StockMovementEntity movement = StockMovementEntity.builder()
-                .movementDate(LocalDateTime.now())
-                .quantity(movementQuantity)
-                .type(type)
-                .reason(reason)
+        stockMovementRepository.save(movement
                 .variant(variant)
                 .resultingStock(resultingStock)
-                .orderId(orderId)
-                .orderItemId(orderItemId)
-                .createdByUserId(createdByUserId)
-                .build();
-
-        stockMovementRepository.save(movement);
+                .averageCostAfter(variant.getAverageCost())
+                .build());
         return variant;
     }
 

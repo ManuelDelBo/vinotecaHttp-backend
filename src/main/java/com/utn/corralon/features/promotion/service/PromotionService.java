@@ -135,8 +135,9 @@ public class PromotionService implements IPromotionService {
             validateVariantPrice(promotion, row.getVariant(), row.getFixedPrice(), false);
         }
 
+        // Una promocion vencida se puede corregir: no se publica por su fecha, y cambiar las fechas ya exige un fin futuro.
         if (promotion.isActive()) {
-            assertActivatable(promotion, now);
+            assertComplete(promotion);
         }
 
         return mapper.toResponse(promotionRepository.save(promotion));
@@ -374,6 +375,11 @@ public class PromotionService implements IPromotionService {
         if (!promotion.getEndAt().isAfter(now)) {
             throw new BusinessRuleException("La promoción ya venció: cambiá sus fechas antes de activarla.");
         }
+        assertComplete(promotion);
+    }
+
+    /** Lo que una promocion activa necesita siempre, este vigente o no. */
+    private static void assertComplete(PromotionEntity promotion) {
         if (promotion.getVariants().isEmpty() && promotion.getScopes().isEmpty()) {
             throw new BusinessRuleException(
                     "Agregá al menos una variante, producto, categoría o marca antes de activar la promoción.");

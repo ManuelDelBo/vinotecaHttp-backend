@@ -125,7 +125,7 @@ public class ImageMigrationApplication {
                 + " | uploads: " + uploadRoot + " | carpeta Cloudinary: " + cloudinary.folder()
                 + (mode == Mode.EXECUTE ? " | imagenes a subir: " + (all ? "TODAS" : "hasta " + limit) : ""));
 
-        try (MigrationReportWriter writer = new MigrationReportWriter(reportDir, mode, LocalDateTime.now())) {
+        try (MigrationReportWriter writer = new MigrationReportWriter(reportDir, mode, AppTime.now())) {
             Report report = service.run(mode, limit, writer);
 
             for (Status status : Status.values()) {

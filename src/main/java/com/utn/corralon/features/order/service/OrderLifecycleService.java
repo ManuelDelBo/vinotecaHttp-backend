@@ -1,5 +1,6 @@
 package com.utn.corralon.features.order.service;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.BadRequestException;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
@@ -37,7 +38,7 @@ public class OrderLifecycleService implements IOrderLifecycleService {
 
         OrderEntity order = lockOrder(externalId);
         ensureCancellable(order);
-        applyCancellation(order, reason, actorUserId, LocalDateTime.now());
+        applyCancellation(order, reason, actorUserId, AppTime.now());
         return order;
     }
 
@@ -69,7 +70,7 @@ public class OrderLifecycleService implements IOrderLifecycleService {
                                   Long actorUserId) {
 
         ensureCancellable(order);
-        applyCancellation(order, reason, actorUserId, LocalDateTime.now());
+        applyCancellation(order, reason, actorUserId, AppTime.now());
     }
 
     private OrderEntity lockOrder(UUID externalId) {
@@ -143,7 +144,9 @@ public class OrderLifecycleService implements IOrderLifecycleService {
                     order.getId(),
                     item.getId(),
                     actorUserId,
-                    "Stock restored by order cancellation: " + reason.name()
+                    "Stock restored by order cancellation: " + reason.name(),
+                    item.getUnitCost(),
+                    item.getUnitCostSource()
             );
         }
     }

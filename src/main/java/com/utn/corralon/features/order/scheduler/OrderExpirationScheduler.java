@@ -1,5 +1,6 @@
 package com.utn.corralon.features.order.scheduler;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.order.enums.OrderStatus;
 import com.utn.corralon.features.order.repository.OrderRepository;
 import com.utn.corralon.features.order.service.IOrderLifecycleService;
@@ -33,7 +34,7 @@ public class OrderExpirationScheduler {
     )
     public void expirePendingOrders() {
 
-        LocalDateTime referenceTime = LocalDateTime.now();
+        LocalDateTime referenceTime = AppTime.now();
         List<UUID> expiredOrderIds = orderRepository
                 .findExpiredOrderExternalIds(OrderStatus.PENDING_PAYMENT, referenceTime);
 
