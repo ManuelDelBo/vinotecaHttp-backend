@@ -14,10 +14,15 @@ public enum NotificationType {
     /** Sin uso: la aprobacion avisa con PURCHASE_CONFIRMED. Se conserva porque V19 ya lo incluye. */
     PAYMENT_APPROVED,
     PAYMENT_REJECTED,
-    PURCHASE_CONFIRMED;
+    PURCHASE_CONFIRMED,
+    /** Alerta interna de pagos (Mercado Pago): aprobaciones tardias, contracargos, reembolsos. Solo para el personal. */
+    PAYMENT_ALERT;
 
     /** Aviso interno del personal (campanita de Gestion): nunca se le muestra a un cliente. */
     public static final NotificationType STAFF_ONLY = ORDER_CONFIRMED;
+
+    /** Todos los tipos internos: ninguno se le muestra a un cliente. */
+    public static final java.util.List<NotificationType> STAFF_TYPES = java.util.List.of(ORDER_CONFIRMED, PAYMENT_ALERT);
 
     /** Titulo que ve el cliente. */
     public String title() {
@@ -33,6 +38,7 @@ public enum NotificationType {
             case PAYMENT_REJECTED -> "No pudimos confirmar tu pago";
             case NEW_PROMOTION -> "Nueva promoción";
             case ORDER_CONFIRMED, ORDER_PREPARING, ORDER_COMPLETED -> "Novedades de tu pedido";
+            case PAYMENT_ALERT -> "Alerta de pago";
         };
     }
 }

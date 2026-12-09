@@ -70,6 +70,21 @@ public class MercadoPagoOrderEntity {
     @Column(name = "mp_status", length = 32)
     private String mpStatus;
 
+    @Column(name = "mp_status_detail", length = 64)
+    private String mpStatusDetail;
+
+    /** Ultima modificacion informada por Mercado Pago: una respuesta mas vieja que esta no cambia nada. */
+    @Column(name = "mp_updated_at")
+    private LocalDateTime mpUpdatedAt;
+
+    /** Desde cuando esta en "processing". NULL: no lo esta. */
+    @Column(name = "processing_since")
+    private LocalDateTime processingSince;
+
+    /** Cuando se aviso al personal que lleva demasiado procesandose (una sola vez). */
+    @Column(name = "staff_alerted_at")
+    private LocalDateTime staffAlertedAt;
+
     /** Duracion enviada: se repite tal cual junto con la clave de idempotencia. */
     @Column(name = "expiration_time", nullable = false, updatable = false, length = 32)
     private String expirationTime;

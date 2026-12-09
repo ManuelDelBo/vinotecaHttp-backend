@@ -53,7 +53,7 @@ public class NotificationService implements INotificationService {
         // Los avisos internos de compras solo salen por la campanita del personal, que exige PAYMENT_CONFIRM.
         return notificationRepository.findAllByUser_ExternalIdOrderByCreatedAtDesc(userId).stream()
                 .filter(notification -> notification.getOrder() == null
-                        || notification.getType() != NotificationType.STAFF_ONLY)
+                        || !NotificationType.STAFF_TYPES.contains(notification.getType()))
                 .map(notificationMapper::toResponse)
                 .toList();
     }
@@ -96,7 +96,7 @@ public class NotificationService implements INotificationService {
     @Override
     @Transactional(readOnly = true)
     public CustomerNotificationPageDTO getMine(String username, int page, int size) {
-        var found = notificationRepository.findOfCustomer(username, NotificationType.STAFF_ONLY,
+        var found = notificationRepository.findOfCustomer(username, NotificationType.STAFF_TYPES,
                 org.springframework.data.domain.PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 50)));
 
         return new CustomerNotificationPageDTO(
@@ -106,13 +106,13 @@ public class NotificationService implements INotificationService {
                                 n.getOrder() == null ? null : n.getOrder().getExternalId()))
                         .toList(),
                 found.getNumber(), found.getTotalPages(), found.getTotalElements(),
-                notificationRepository.countByUser_EmailAndTypeNotAndReadFalse(username, NotificationType.STAFF_ONLY));
+                notificationRepository.countByUser_EmailAndTypeNotInAndReadFalse(username, NotificationType.STAFF_TYPES));
     }
 
     @Override
     @Transactional
     public void markMineAsRead(String username) {
-        notificationRepository.markCustomerNotificationsRead(username, NotificationType.STAFF_ONLY);
+        notificationRepository.markCustomerNotificationsRead(username, NotificationType.STAFF_TYPES);
     }
 
     /** Cada usuario consulta y marca solamente sus propias notificaciones. */

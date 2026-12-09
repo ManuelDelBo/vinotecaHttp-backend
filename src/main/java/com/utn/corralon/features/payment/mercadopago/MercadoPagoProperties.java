@@ -28,7 +28,7 @@ public record MercadoPagoProperties(boolean enabled, String mode, String accessT
     }
 
     /**
-     * Que impide crear orders, o null si esta todo. El secreto del webhook se exigira con los webhooks; la URL de
+     * Que impide crear orders, o null si esta todo. El secreto del webhook se exige en {@link #webhookProblem()}; la URL de
      * avisos no se envia: con Orders API se configura en el panel de Mercado Pago.
      */
     public String problem() {
@@ -45,6 +45,29 @@ public record MercadoPagoProperties(boolean enabled, String mode, String accessT
             return "MERCADOPAGO_COLLECTOR_ID";
         }
         return isPublicHttps(returnUrl) ? null : "MERCADOPAGO_RETURN_URL";
+    }
+
+    /** Que impide consultar o cancelar orders (webhooks, conciliacion), o null. No exige URL de retorno ni secreto. */
+    public String queryProblem() {
+        if (!enabled) {
+            return "MERCADOPAGO_ENABLED";
+        }
+        if (!"test".equals(mode)) {
+            return "MERCADOPAGO_MODE";
+        }
+        if (accessTokenTest.isEmpty()) {
+            return "MERCADOPAGO_ACCESS_TOKEN_TEST";
+        }
+        return collectorId.matches("\\d{1,20}") ? null : "MERCADOPAGO_COLLECTOR_ID";
+    }
+
+    /** Que impide recibir webhooks, o null: lo anterior mas el secreto de la firma. */
+    public String webhookProblem() {
+        String problem = queryProblem();
+        if (problem != null) {
+            return problem;
+        }
+        return webhookSecretTest.isEmpty() ? "MERCADOPAGO_WEBHOOK_SECRET_TEST" : null;
     }
 
     /** La URL de retorno tiene que ser https y publica. */

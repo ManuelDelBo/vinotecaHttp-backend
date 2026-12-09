@@ -26,6 +26,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         "spring.docker.compose.enabled=false",
         "spring.jpa.hibernate.ddl-auto=validate",
         "app.orders.expiration.enabled=false",
+        "app.mercadopago.reconciliation.enabled=false",
         "app.inventory-snapshots.enabled=false",
         "app.mail.enabled=false",
         "app.cloudinary.cloud-name=pruebas-sin-red",

@@ -6,7 +6,7 @@ import lombok.Getter;
 @Getter
 public class MercadoPagoUnavailableException extends RuntimeException {
 
-    public enum Reason { NOT_AVAILABLE, COMMUNICATION, REJECTED, BAD_RESPONSE }
+    public enum Reason { NOT_AVAILABLE, COMMUNICATION, REJECTED, BAD_RESPONSE, NOT_FOUND }
 
     private final Reason reason;
 

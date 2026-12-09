@@ -21,20 +21,20 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
 
     @org.springframework.data.jpa.repository.Query(
             value = "SELECT n FROM NotificationEntity n LEFT JOIN FETCH n.order "
-                    + "WHERE n.user.email = :email AND n.type <> :excluded ORDER BY n.createdAt DESC, n.id DESC",
-            countQuery = "SELECT COUNT(n) FROM NotificationEntity n WHERE n.user.email = :email AND n.type <> :excluded")
+                    + "WHERE n.user.email = :email AND n.type NOT IN :excluded ORDER BY n.createdAt DESC, n.id DESC",
+            countQuery = "SELECT COUNT(n) FROM NotificationEntity n WHERE n.user.email = :email AND n.type NOT IN :excluded")
     org.springframework.data.domain.Page<NotificationEntity> findOfCustomer(
-            String email, com.utn.corralon.features.notifications.enums.NotificationType excluded,
+            String email, java.util.Collection<com.utn.corralon.features.notifications.enums.NotificationType> excluded,
             org.springframework.data.domain.Pageable pageable);
 
-    long countByUser_EmailAndTypeNotAndReadFalse(
-            String email, com.utn.corralon.features.notifications.enums.NotificationType excluded);
+    long countByUser_EmailAndTypeNotInAndReadFalse(
+            String email, java.util.Collection<com.utn.corralon.features.notifications.enums.NotificationType> excluded);
 
     @org.springframework.data.jpa.repository.Modifying
     @org.springframework.data.jpa.repository.Query("UPDATE NotificationEntity n SET n.read = true WHERE n.read = false "
-            + "AND n.type <> :excluded AND n.user.id IN (SELECT u.id FROM UserEntity u WHERE u.email = :email)")
+            + "AND n.type NOT IN :excluded AND n.user.id IN (SELECT u.id FROM UserEntity u WHERE u.email = :email)")
     int markCustomerNotificationsRead(
-            String email, com.utn.corralon.features.notifications.enums.NotificationType excluded);
+            String email, java.util.Collection<com.utn.corralon.features.notifications.enums.NotificationType> excluded);
 
     void deleteAllByUser_ExternalId(UUID userExternalId); // Para marcar todas como leidas o eliminarlas
 

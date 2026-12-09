@@ -4,6 +4,7 @@ import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.order.enums.OrderStatus;
 import com.utn.corralon.features.order.repository.OrderRepository;
 import com.utn.corralon.features.order.service.IOrderLifecycleService;
+import com.utn.corralon.features.payment.mercadopago.MercadoPagoExpiryGuard;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -27,6 +28,7 @@ public class OrderExpirationScheduler {
 
     private final OrderRepository orderRepository;
     private final IOrderLifecycleService orderLifecycleService;
+    private final MercadoPagoExpiryGuard mercadoPagoGuard;
 
     @Scheduled(
             fixedDelayString = "${app.orders.expiration.interval-ms:60000}",
@@ -46,6 +48,10 @@ public class OrderExpirationScheduler {
 
         for (UUID orderId : expiredOrderIds) {
             try {
+                // Con un pago de Mercado Pago en proceso, o sin poder confirmarlo, el pedido y su stock se conservan.
+                if (!mercadoPagoGuard.mayCancel(orderId)) {
+                    continue;
+                }
                 // Cada llamada abre su propia transaccion. Un fallo aislado
                 // no impide procesar los demas pedidos vencidos.
                 boolean cancelled = orderLifecycleService.expireIfDue(orderId, referenceTime);

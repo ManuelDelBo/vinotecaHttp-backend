@@ -56,6 +56,7 @@ public class OrderService implements IOrderService {
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
     private final OrderRepository orderRepository;
+    private final com.utn.corralon.features.payment.mercadopago.MercadoPagoExpiryGuard mercadoPagoGuard;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final UserRepository userRepository;
@@ -387,6 +388,12 @@ public class OrderService implements IOrderService {
 
         if (!isCustomer && !isAdminOrEmployee) {
             throw new UnauthorizedException("You are not allowed to cancel orders");
+        }
+
+        // Un cobro en proceso en Mercado Pago no se deja sin pedido: se espera a que se resuelva.
+        if (mercadoPagoGuard.paymentInFlight(externalId)) {
+            throw new BusinessRuleException(
+                    "El pago de este pedido está en proceso en Mercado Pago. Esperá a que se resuelva para cancelarlo.");
         }
 
         CancellationReason reason = isAdminOrEmployee

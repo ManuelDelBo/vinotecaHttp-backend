@@ -52,6 +52,7 @@ import java.util.UUID;
         "spring.docker.compose.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "app.orders.expiration.enabled=false",
+        "app.mercadopago.reconciliation.enabled=false",
         "app.inventory-snapshots.enabled=false",
         // Recuperacion de contrasena habilitada y sin tope por cuenta que moleste a otras suites; el tope
         // real (3 por hora) y el caso apagado se prueban en PasswordRecovery*IntegrationTest.
