@@ -81,7 +81,7 @@ class BankTransferIntegrationTest extends AbstractHttpIntegrationTest {
 
         assertThat(paymentRepository.findByOrder_ExternalId(order)).isEmpty();
         assertThat(window(order)).isEqualTo(Duration.ofMinutes(60));
-        pay(token, order, "MERCADO_PAGO").andExpect(status().isOk());
+        pay(token, order, "MERCADO_PAGO").andExpect(status().isConflict());
     }
 
     @Test
@@ -281,7 +281,7 @@ class BankTransferIntegrationTest extends AbstractHttpIntegrationTest {
         PaymentEntity first = payment(order);
         pay(token, order, "TRANSFER").andExpect(status().isOk());
         // Cambiar de medio y volver no estira ni acorta el plazo.
-        pay(token, order, "MERCADO_PAGO").andExpect(status().isOk());
+        action(token, order, "cancel").andExpect(status().isOk());
         pay(token, order, "TRANSFER").andExpect(status().isOk());
 
         assertThat(payment(order).getId()).isEqualTo(first.getId());

@@ -67,7 +67,7 @@ class PurchaseRejectedPaymentIntegrationTest extends AbstractHttpIntegrationTest
         assertThat(currentStock(variant)).isEqualTo(8);
 
         // Se puede reintentar con otro medio, sobre el mismo pago.
-        pay(token, orderId, "MERCADO_PAGO");
+        pay(token, orderId, "TRANSFER");
         assertThat(paymentStatusOf(id)).isEqualTo(PaymentStatus.PENDING);
 
         lifecycleService.cancelPendingOrder(id, CancellationReason.USER_CANCELLED, null);

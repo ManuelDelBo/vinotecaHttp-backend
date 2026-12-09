@@ -172,7 +172,7 @@ class PaymentServiceTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = PaymentMethod.class, names = {"TRANSFER", "MERCADO_PAGO"})
+    @EnumSource(value = PaymentMethod.class, names = {"TRANSFER"})
     void pay_neverApproves_theOrderStaysPending(PaymentMethod method) {
         OrderEntity order = pendingOrder();
         when(paymentRepository.save(any(PaymentEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -185,7 +185,7 @@ class PaymentServiceTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = PaymentMethod.class, names = {"CASH", "CREDIT_CARD", "DEBIT_CARD"})
+    @EnumSource(value = PaymentMethod.class, names = {"CASH", "CREDIT_CARD", "DEBIT_CARD", "MERCADO_PAGO"})
     void pay_withASimulatedMethod_isRejectedWithoutTouchingTheOrder(PaymentMethod method) {
         OrderEntity order = order(OrderStatus.PENDING_PAYMENT, LocalDateTime.now().plusMinutes(10));
 

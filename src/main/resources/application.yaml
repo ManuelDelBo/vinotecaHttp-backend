@@ -76,6 +76,14 @@ app:
     # Carpeta raiz de los recursos: vinoteca-dev en desarrollo.
     folder: ${CLOUDINARY_FOLDER:vinoteca}
     timeout-seconds: ${CLOUDINARY_TIMEOUT_SECONDS:30}
+  mercadopago:
+    # Checkout Pro, solo Sandbox. Apagado por defecto: ver docs/configuracion-mercadopago.md.
+    enabled: ${MERCADOPAGO_ENABLED:false}
+    mode: ${MERCADOPAGO_MODE:test}
+    access-token-test: ${MERCADOPAGO_ACCESS_TOKEN_TEST:}
+    webhook-secret-test: ${MERCADOPAGO_WEBHOOK_SECRET_TEST:}
+    collector-id: ${MERCADOPAGO_COLLECTOR_ID:}
+    return-url: ${MERCADOPAGO_RETURN_URL:}
   geocoding:
     # Busqueda de direcciones (Geoapify). Opcional: sin GEOAPIFY_API_KEY la aplicacion funciona igual y las
     # direcciones se cargan a mano. La clave nunca va al frontend ni a los logs.

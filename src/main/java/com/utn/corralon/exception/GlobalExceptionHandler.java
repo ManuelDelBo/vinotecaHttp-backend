@@ -1,5 +1,6 @@
 package com.utn.corralon.exception;
 
+import com.utn.corralon.features.payment.mercadopago.MercadoPagoUnavailableException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -152,6 +153,15 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(status)
                 .body(Map.of("code", "GEOCODING_" + ex.getReason().name(), "message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(MercadoPagoUnavailableException.class)
+    public ResponseEntity<Map<String, String>> handleMercadoPagoUnavailable(MercadoPagoUnavailableException ex) {
+        HttpStatus status = ex.getReason() == MercadoPagoUnavailableException.Reason.NOT_AVAILABLE
+                ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_GATEWAY;
+        return ResponseEntity
+                .status(status)
+                .body(Map.of("code", "MERCADOPAGO_" + ex.getReason().name(), "message", ex.getMessage()));
     }
 
     // Dos operaciones compitieron por las mismas filas y la base corto una

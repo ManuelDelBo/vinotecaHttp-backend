@@ -8,8 +8,8 @@ public enum PaymentMethod {
     TRANSFER,
     MERCADO_PAGO;
 
-    /** Si se puede elegir en una compra nueva. */
+    /** Si se puede elegir con el endpoint generico. Mercado Pago tiene su propio camino (Checkout Pro). */
     public boolean isAvailableForNewPayments() {
-        return this == TRANSFER || this == MERCADO_PAGO;
+        return this == TRANSFER;
     }
 }

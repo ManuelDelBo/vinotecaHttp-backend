@@ -40,9 +40,10 @@ class PaymentSecurityIntegrationTest extends AbstractHttpIntegrationTest {
         String token = registerCustomer();
         String orderId = order(token);
 
-        for (String method : List.of("TRANSFER", "TRANSFER", "MERCADO_PAGO")) {
+        for (String method : List.of("TRANSFER", "TRANSFER")) {
             pay(token, orderId, method).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
         }
+        pay(token, orderId, "MERCADO_PAGO").andExpect(status().isConflict());
 
         assertThat(statusOf(orderId)).isEqualTo(OrderStatus.PENDING_PAYMENT);
         assertThat(paymentRepository.findByOrder_ExternalId(UUID.fromString(orderId)).orElseThrow().getApprovedAt()).isNull();
