@@ -9,13 +9,13 @@ import java.util.Locale;
 import java.util.UUID;
 
 /** Enlace de WhatsApp para enviar el comprobante: lleva solo el numero de pedido y el importe. */
-final class TransferMessage {
+public final class TransferMessage {
 
     private TransferMessage() {
     }
 
     /** El mismo numero corto que ven el cliente en la web y en los correos. */
-    static String orderNumber(UUID orderId) {
+    public static String orderNumber(UUID orderId) {
         return "#" + orderId.toString().substring(0, 8).toUpperCase(Locale.ROOT);
     }
 

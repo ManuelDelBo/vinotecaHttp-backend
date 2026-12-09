@@ -1,5 +1,8 @@
 package com.utn.corralon.features.notifications.service;
 
+import com.utn.corralon.features.notifications.dto.CustomerNotificationDTO;
+import com.utn.corralon.features.notifications.dto.CustomerNotificationPageDTO;
+import com.utn.corralon.features.notifications.enums.NotificationType;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.ResourceNotFoundException;
@@ -47,9 +50,10 @@ public class NotificationService implements INotificationService {
     public List<NotificationResponseDTO> getAllByUserId(UUID userId, String username) {
         requireSelf(userId, username);
 
-        // Los avisos internos de compras (con pedido) solo salen por la campanita, que exige PAYMENT_CONFIRM.
+        // Los avisos internos de compras solo salen por la campanita del personal, que exige PAYMENT_CONFIRM.
         return notificationRepository.findAllByUser_ExternalIdOrderByCreatedAtDesc(userId).stream()
-                .filter(notification -> notification.getOrder() == null)
+                .filter(notification -> notification.getOrder() == null
+                        || notification.getType() != NotificationType.STAFF_ONLY)
                 .map(notificationMapper::toResponse)
                 .toList();
     }
@@ -87,6 +91,28 @@ public class NotificationService implements INotificationService {
         List<NotificationEntity> notifications = notificationRepository.findAllByUser_ExternalIdOrderByCreatedAtDesc(userId);
         notifications.forEach(notification -> notification.setRead(true));
         notificationRepository.saveAll(notifications);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CustomerNotificationPageDTO getMine(String username, int page, int size) {
+        var found = notificationRepository.findOfCustomer(username, NotificationType.STAFF_ONLY,
+                org.springframework.data.domain.PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 50)));
+
+        return new CustomerNotificationPageDTO(
+                found.getContent().stream()
+                        .map(n -> new CustomerNotificationDTO(n.getExternalId(), n.getType(), n.getType().title(),
+                                n.getMessage(), n.getCreatedAt(), n.getRead(),
+                                n.getOrder() == null ? null : n.getOrder().getExternalId()))
+                        .toList(),
+                found.getNumber(), found.getTotalPages(), found.getTotalElements(),
+                notificationRepository.countByUser_EmailAndTypeNotAndReadFalse(username, NotificationType.STAFF_ONLY));
+    }
+
+    @Override
+    @Transactional
+    public void markMineAsRead(String username) {
+        notificationRepository.markCustomerNotificationsRead(username, NotificationType.STAFF_ONLY);
     }
 
     /** Cada usuario consulta y marca solamente sus propias notificaciones. */

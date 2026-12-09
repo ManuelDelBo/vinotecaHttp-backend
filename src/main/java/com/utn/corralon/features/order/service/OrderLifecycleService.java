@@ -1,5 +1,6 @@
 package com.utn.corralon.features.order.service;
 
+import com.utn.corralon.features.notifications.service.CustomerNotifier;
 import com.utn.corralon.features.payment.entity.PaymentReviewEntity;
 import com.utn.corralon.features.payment.entity.ReviewDecision;
 import com.utn.corralon.features.payment.repository.PaymentReviewRepository;
@@ -40,6 +41,7 @@ public class OrderLifecycleService implements IOrderLifecycleService {
     private final PaymentRepository paymentRepository;
     private final PaymentReviewRepository reviewRepository;
     private final UserRepository userRepository;
+    private final CustomerNotifier customerNotifier;
 
     @Override
     @Transactional
@@ -206,6 +208,12 @@ public class OrderLifecycleService implements IOrderLifecycleService {
                 orderDTO,
                 displayReason(reason)
         );
+
+        if (reason == CancellationReason.EXPIRED) {
+            customerNotifier.orderExpired(order);
+        } else {
+            customerNotifier.orderCancelled(order, displayReason(reason));
+        }
     }
 
     private void restoreStock(OrderEntity order,

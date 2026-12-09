@@ -1,5 +1,6 @@
 package com.utn.corralon.features.payment.service;
 
+import com.utn.corralon.features.notifications.service.CustomerNotifier;
 import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
@@ -44,6 +45,7 @@ public class PaymentManagementService {
     private final INotificationService notificationService;
     private final UserRepository userRepository;
     private final IPaymentService paymentService;
+    private final CustomerNotifier customerNotifier;
 
     @Transactional(readOnly = true)
     public PaymentBellDTO bell(String email) {
@@ -135,6 +137,11 @@ public class PaymentManagementService {
         payment.setTransferDeclaredAt(null);
         payment.setTransferCancelledAt(null);
         paymentRepository.save(payment);
+
+        OrderEntity order = payment.getOrder();
+        customerNotifier.paymentRejected(order, reason.trim(),
+                (int) reviewRepository.countByPayment_IdAndDecision(payment.getId(), ReviewDecision.REJECTED),
+                order.getExpiresAt() == null || AppTime.now().isBefore(order.getExpiresAt()));
 
         return detail(orderId);
     }

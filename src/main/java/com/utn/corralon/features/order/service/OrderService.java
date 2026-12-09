@@ -1,5 +1,6 @@
 package com.utn.corralon.features.order.service;
 
+import com.utn.corralon.features.notifications.service.CustomerNotifier;
 import com.utn.corralon.features.promotion.repository.PromotionRepository;
 import com.utn.corralon.config.AppTime;
 import org.springframework.data.domain.Sort;
@@ -65,6 +66,7 @@ public class OrderService implements IOrderService {
     private final IEmailService emailService;
     private final PricingService pricingService;
     private final IOrderLifecycleService orderLifecycleService;
+    private final CustomerNotifier customerNotifier;
     private final PromotionRepository promotionRepository;
 
     @Override
@@ -265,6 +267,7 @@ public class OrderService implements IOrderService {
                 cart.getUser().getName(),
                 responseDTO
         );
+        customerNotifier.orderCreated(savedOrder);
 
         return responseDTO;
     }

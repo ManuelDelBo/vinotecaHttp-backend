@@ -11,5 +11,9 @@ public interface INotificationService {
     List<NotificationResponseDTO> getAllByUserId(UUID userId, String username);
     NotificationResponseDTO markAsRead(UUID notificationExternalId, String username);
     void delete(UUID notificationExternalId, String username);
+
+    com.utn.corralon.features.notifications.dto.CustomerNotificationPageDTO getMine(String username, int page, int size);
+
+    void markMineAsRead(String username);
     void markAllAsReadByUserId(UUID userId, String username);
 }

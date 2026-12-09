@@ -1,5 +1,6 @@
 package com.utn.corralon.features.user.service;
 
+import com.utn.corralon.features.notifications.service.CustomerNotifier;
 import java.util.Locale;
 import com.utn.corralon.features.user.config.PasswordRecoveryProperties;
 import com.utn.corralon.features.emailVerification.service.VerificationRateLimiter;
@@ -44,6 +45,7 @@ public class PasswordService {
     private final CredentialsRepository credentialsRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordResetTokenService tokenService;
+    private final CustomerNotifier customerNotifier;
     private final LoginAttemptService attemptService;
     private final IEmailService emailService;
     private final EmailVerificationService emailVerificationService;
@@ -168,6 +170,7 @@ public class PasswordService {
         credentialsRepository.save(account.credentials);
 
         emailService.sendPasswordChangedEmail(account.user.getEmail(), account.user.getName());
+        customerNotifier.passwordChanged(account.user);
     }
 
     private Optional<Account> findActiveAccount(String email) {

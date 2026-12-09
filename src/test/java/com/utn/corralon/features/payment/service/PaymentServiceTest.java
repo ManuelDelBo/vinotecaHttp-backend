@@ -71,6 +71,9 @@ class PaymentServiceTest {
     @Mock
     private com.utn.corralon.features.payment.repository.PaymentReviewRepository reviewRepository;
 
+    @Mock
+    private com.utn.corralon.features.notifications.service.CustomerNotifier customerNotifier;
+
     @InjectMocks
     private PaymentService paymentService;
 

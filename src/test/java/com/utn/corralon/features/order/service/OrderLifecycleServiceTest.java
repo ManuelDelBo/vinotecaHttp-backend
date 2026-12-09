@@ -68,6 +68,9 @@ class OrderLifecycleServiceTest {
     @Mock
     private com.utn.corralon.features.user.repository.UserRepository userRepository;
 
+    @Mock
+    private com.utn.corralon.features.notifications.service.CustomerNotifier customerNotifier;
+
     @InjectMocks
     private OrderLifecycleService lifecycleService;
 

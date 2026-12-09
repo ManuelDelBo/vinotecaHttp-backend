@@ -59,11 +59,13 @@ public class EmailVerificationService {
     private final UserRepository userRepository;
     private final CredentialsRepository credentialsRepository;
     private final IEmailService emailService;
+    private final com.utn.corralon.features.notifications.service.CustomerNotifier customerNotifier;
     private final VerificationRateLimiter limiter;
     private final EmailVerificationProperties properties;
     private final String frontendUrl;
 
     public EmailVerificationService(EmailVerificationTokenRepository tokens,
+                                    com.utn.corralon.features.notifications.service.CustomerNotifier customerNotifier,
                                     UserRepository userRepository,
                                     CredentialsRepository credentialsRepository,
                                     IEmailService emailService,
@@ -71,6 +73,7 @@ public class EmailVerificationService {
                                     EmailVerificationProperties properties,
                                     @Value("${app.frontend-url:http://localhost:4200}") String frontendUrl) {
         this.tokens = tokens;
+        this.customerNotifier = customerNotifier;
         this.userRepository = userRepository;
         this.credentialsRepository = credentialsRepository;
         this.emailService = emailService;
@@ -248,6 +251,7 @@ public class EmailVerificationService {
         // no es una cuenta nueva: no lleva bienvenida.
         if (!emailChange) {
             emailService.sendWelcomeEmail(user.getEmail(), user.getName());
+            customerNotifier.accountCreated(user);
         }
 
         return user.getEmail();

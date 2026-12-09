@@ -240,7 +240,9 @@ class PaymentManagementIntegrationTest extends AbstractHttpIntegrationTest {
                         .content("{\"userId\":\"" + userId + "\",\"message\":\"hola\",\"type\":\"NEW_PROMOTION\"}"))
                 .andExpect(status().isCreated());
         mockMvc.perform(get("/api/notifications/user/{id}", userId).header(HttpHeaders.AUTHORIZATION, bearer(customer)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(1)));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.type == 'NEW_PROMOTION')]", hasSize(1)))
+                .andExpect(jsonPath("$[?(@.type == 'ORDER_CONFIRMED')]", hasSize(0)));
     }
 
     @Test

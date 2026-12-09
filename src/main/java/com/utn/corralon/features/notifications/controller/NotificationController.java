@@ -35,6 +35,24 @@ public class NotificationController {
         return ResponseEntity.status(HttpStatus.CREATED).body(notificationService.create(dto));
     }
 
+    @GetMapping("/mine")
+    @PreAuthorize("hasAuthority('ROLE_CUSTOMER') and hasAuthority('NOTIFICATION_READ_BY_USER')")
+    @Operation(summary = "Mis notificaciones", description = "Avisos del cliente autenticado, del mas nuevo al mas viejo")
+    public ResponseEntity<com.utn.corralon.features.notifications.dto.CustomerNotificationPageDTO> getMine(
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size,
+            Authentication authentication) {
+        return ResponseEntity.ok(notificationService.getMine(authentication.getName(), page, size));
+    }
+
+    @PatchMapping("/mine/read-all")
+    @PreAuthorize("hasAuthority('ROLE_CUSTOMER') and hasAuthority('NOTIFICATION_MARK_ALL_AS_READ')")
+    @Operation(summary = "Marcar mis notificaciones como leidas")
+    public ResponseEntity<Void> markMineAsRead(Authentication authentication) {
+        notificationService.markMineAsRead(authentication.getName());
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/user/{userId}")
     @PreAuthorize("hasAuthority('NOTIFICATION_READ_BY_USER')")
     @Operation(summary = "Obtener notificaciones de usuario", description = "Retorna todas las notificaciones de un usuario")

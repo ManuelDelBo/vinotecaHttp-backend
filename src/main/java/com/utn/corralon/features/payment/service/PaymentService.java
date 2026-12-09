@@ -1,5 +1,6 @@
 package com.utn.corralon.features.payment.service;
 
+import com.utn.corralon.features.notifications.service.CustomerNotifier;
 import com.utn.corralon.features.order.util.OrderExpirationPolicy;
 import com.utn.corralon.features.payment.entity.TransferAccount;
 import com.utn.corralon.features.payment.entity.TransferSettingsEntity;
@@ -45,6 +46,7 @@ public class PaymentService implements IPaymentService {
     private final TransferSettingsService transferSettings;
     private final PurchaseNotifier purchaseNotifier;
     private final PaymentReviewRepository reviewRepository;
+    private final CustomerNotifier customerNotifier;
 
     /**
      * Registra con que medio quiere pagar el cliente. NUNCA aprueba: el pedido sigue pendiente hasta una confirmacion
@@ -181,6 +183,8 @@ public class PaymentService implements IPaymentService {
         if (payment.getTransferDeclaredAt() == null) {
             payment.setTransferDeclaredAt(AppTime.now());
             paymentRepository.save(payment);
+            customerNotifier.transferDeclared(payment.getOrder(), (int) reviewRepository
+                    .countByPayment_IdAndDecision(payment.getId(), ReviewDecision.REJECTED));
         }
 
         return paymentMapper.toDTO(payment);
@@ -263,6 +267,7 @@ public class PaymentService implements IPaymentService {
         orderRepository.save(order);
         paymentRepository.save(payment);
         purchaseNotifier.purchaseConfirmed(order);
+        customerNotifier.purchaseConfirmed(order);
 
         // Compra confirmada: un solo correo, despues del commit (AfterCommitEmailService). Como el pedido pasa a
         // PAID una unica vez (con el lock de arriba), una aprobacion repetida no genera otro correo.
