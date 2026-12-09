@@ -1,5 +1,7 @@
 package com.utn.corralon.integration;
 
+import com.utn.corralon.features.payment.service.IPaymentService;
+import com.utn.corralon.features.payment.entity.PaymentResolution;
 import com.jayway.jsonpath.JsonPath;
 import com.utn.corralon.features.order.entity.OrderEntity;
 import com.utn.corralon.features.order.enums.OrderStatus;
@@ -43,6 +45,9 @@ class PayVersusExpiryIntegrationTest extends AbstractHttpIntegrationTest {
     @Autowired
     private IOrderLifecycleService lifecycleService;
 
+    @Autowired
+    private IPaymentService paymentService;
+
     @RepeatedTest(8)
     void payingAndExpiringAtTheSameTime_leavesExactlyOneOutcome() throws Exception {
         String token = registerCustomer();
@@ -63,18 +68,19 @@ class PayVersusExpiryIntegrationTest extends AbstractHttpIntegrationTest {
 
         // Todavia no vencio (el pago lo acepta), pero el proceso de vencimiento se
         // ejecuta con una hora de referencia posterior al plazo.
-        LocalDateTime afterDeadline = LocalDateTime.now().plusHours(3);
+        LocalDateTime afterDeadline = LocalDateTime.now().plusHours(25);
+
+        mockMvc.perform(post("/api/payments/pay")
+                .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderId\": \"" + orderId + "\", \"paymentMethod\": \"TRANSFER\"}"));
 
         List<Object> results = runAtTheSameTime(List.of(
-                () -> mockMvc.perform(post("/api/payments/pay")
-                                .header(HttpHeaders.AUTHORIZATION, bearer(token))
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"orderId\": \"" + orderId + "\", \"paymentMethod\": \"TRANSFER\"}"))
-                        .andReturn().getResponse().getStatus(),
+                () -> paymentService.approve(UUID.fromString(orderId)),
                 () -> lifecycleService.expireIfDue(UUID.fromString(orderId), afterDeadline)
         ));
 
-        int payStatus = (Integer) results.get(0);
+        PaymentResolution approval = (PaymentResolution) results.get(0);
         boolean expired = (Boolean) results.get(1);
 
         OrderEntity order = transaction().execute(s -> orderRepository.findByExternalId(UUID.fromString(orderId)).orElseThrow());
@@ -83,15 +89,15 @@ class PayVersusExpiryIntegrationTest extends AbstractHttpIntegrationTest {
                 && m.getType() != null && m.getType().name().equals("CANCELLATION")).count();
 
         if (expired) {
-            // Gano el vencimiento: el pago no se acepto y el stock volvio una sola vez.
+            // Gano el vencimiento: la confirmacion llego tarde y el stock volvio una sola vez.
             assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
-            assertThat(payStatus).isGreaterThanOrEqualTo(400);
+            assertThat(approval).isEqualTo(PaymentResolution.TOO_LATE);
             assertThat(currentStock(variant)).isEqualTo(STOCK);
             assertThat(restorations).isEqualTo(1);
         } else {
             // Gano el pago: el pedido esta pagado y el stock sigue descontado.
             assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
-            assertThat(payStatus).isEqualTo(200);
+            assertThat(approval).isEqualTo(PaymentResolution.APPLIED);
             assertThat(currentStock(variant)).isEqualTo(STOCK - QUANTITY);
             assertThat(restorations).isZero();
         }

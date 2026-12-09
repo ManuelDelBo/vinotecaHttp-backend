@@ -55,6 +55,29 @@ public class PaymentEntity {
     @Column(name = "approved_at_source", length = 32)
     private ApprovalDateSource approvedAtSource;
 
+    @Embedded
+    private TransferAccount transferAccount;
+
+    /**
+     * Cuando el cliente declaro haber transferido. No confirma nada: el pago sigue PENDING. Mientras esta, no se puede
+     * cambiar de medio. NULL: no lo declaro.
+     */
+    @Column(name = "transfer_declared_at")
+    private LocalDateTime transferDeclaredAt;
+
+    /** Ultima vez que el cliente dio de baja un intento de transferencia pendiente. */
+    @Column(name = "transfer_cancelled_at")
+    private LocalDateTime transferCancelledAt;
+
+    /**
+     * El cliente aviso que transfirio y nadie lo resolvio todavia. El aviso solo se puede hacer dentro del plazo, asi que
+     * mientras dure no vence solo: lo resuelve una persona, aunque la revise despues.
+     */
+    public boolean isAwaitingReview() {
+        return paymentMethod == PaymentMethod.TRANSFER && paymentStatus == PaymentStatus.PENDING
+                && transferDeclaredAt != null;
+    }
+
     /** Unico camino para aprobar un pago. */
     public void approve(LocalDateTime at) {
         paymentStatus = PaymentStatus.APPROVED;

@@ -1,6 +1,7 @@
 package com.utn.corralon.features.notifications.entity;
 
 import com.utn.corralon.features.notifications.enums.NotificationType;
+import com.utn.corralon.features.order.entity.OrderEntity;
 import com.utn.corralon.features.user.entity.UserEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -15,7 +16,8 @@ import java.util.UUID;
 @NoArgsConstructor
 @Builder
 @Entity
-@Table(name = "notifications")
+@Table(name = "notifications", uniqueConstraints = @UniqueConstraint(
+        name = "uk_notifications_user_type_order", columnNames = {"user_id", "type", "order_id"}))
 public class NotificationEntity {
 
     @Id
@@ -29,6 +31,11 @@ public class NotificationEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private UserEntity user;
+
+    /** Pedido al que se refiere (compras confirmadas); la combinacion usuario, tipo y pedido es unica. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id")
+    private OrderEntity order;
 
     @Column(name = "message", nullable = false)
     private String message;

@@ -65,9 +65,11 @@ public class OrderController {
     })
     public ResponseEntity<Void> cancelOrder(
             @PathVariable UUID externalId,
-            Authentication authentication
+            Authentication authentication,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) @jakarta.validation.Valid
+            com.utn.corralon.features.order.dto.OrderCancellationDTO body
     ) {
-        orderService.cancelOrder(externalId, authentication.getName());
+        orderService.cancelOrder(externalId, authentication.getName(), body == null ? null : body.reason());
 
         return ResponseEntity.noContent().build();
     }

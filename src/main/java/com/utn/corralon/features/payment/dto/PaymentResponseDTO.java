@@ -13,6 +13,12 @@ public record PaymentResponseDTO(
         PaymentMethod paymentMethod,
         BigDecimal amount,
         PaymentStatus status,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        LocalDateTime transferDeclaredAt,
+        String rejectionReason
 ) {
+    public PaymentResponseDTO withRejectionReason(String reason) {
+        return new PaymentResponseDTO(externalId, orderExternalId, paymentMethod, amount, status, createdAt,
+                transferDeclaredAt, reason);
+    }
 }

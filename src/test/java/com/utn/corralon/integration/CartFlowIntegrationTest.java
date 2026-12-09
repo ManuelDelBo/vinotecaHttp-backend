@@ -83,17 +83,19 @@ class CartFlowIntegrationTest extends AbstractHttpIntegrationTest {
 
         assertThat(currentStock(active)).isEqualTo(3);
 
-        // PAG-01: sin rechazo al azar, tambien para efectivo.
+        // Elegir el medio de pago no aprueba nada: hace falta la confirmacion.
         String orderId = JsonPath.read(orderBody, "$.externalId");
 
         mockMvc.perform(post("/api/payments/pay")
                         .header(HttpHeaders.AUTHORIZATION, bearer(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"orderId": "%s", "paymentMethod": "CASH"}
+                                {"orderId": "%s", "paymentMethod": "TRANSFER"}
                                 """.formatted(orderId)))
                 .andExpect(status().is2xxSuccessful())
-                .andExpect(jsonPath("$.status").value("APPROVED"));
+                .andExpect(jsonPath("$.status").value("PENDING"));
+
+        confirmPayment(orderId);
 
         mockMvc.perform(get("/api/orders/{id}", orderId).header(HttpHeaders.AUTHORIZATION, bearer(token)))
                 .andExpect(status().isOk())

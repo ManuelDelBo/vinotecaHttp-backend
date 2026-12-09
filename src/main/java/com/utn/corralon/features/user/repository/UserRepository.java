@@ -49,6 +49,11 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             + "WHERE r.role = :role AND c.enabled = true AND u.active = true AND u.emailVerifiedAt IS NOT NULL")
     long countMailAudience(@Param("role") Roles role);
 
+    /** Personal activo de esos roles: recibe los avisos internos. */
+    @Query("SELECT DISTINCT u FROM CredentialsEntity c JOIN c.usuario u JOIN c.roles r "
+            + "WHERE r.role IN :roles AND c.enabled = true AND u.active = true")
+    List<com.utn.corralon.features.user.entity.UserEntity> findActiveByRoles(@Param("roles") List<Roles> roles);
+
     /** Una pagina de la audiencia, ordenada por id y desde {@code afterId} (paginacion por clave, estable). */
     @Query("SELECT u.id AS id, u.email AS email, u.name AS name FROM CredentialsEntity c JOIN c.usuario u "
             + "JOIN c.roles r WHERE r.role = :role AND c.enabled = true AND u.active = true "

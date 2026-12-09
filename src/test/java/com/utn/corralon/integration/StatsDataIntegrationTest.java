@@ -255,11 +255,12 @@ class StatsDataIntegrationTest extends AbstractPromotionIntegrationTest {
 
     private void pay(String customer, String order, int expectedStatus) throws Exception {
         int result = postJson(customer, "/api/payments/pay",
-                "{\"orderId\":\"" + order + "\",\"paymentMethod\":\"CASH\"}").andReturn().getResponse().getStatus();
+                "{\"orderId\":\"" + order + "\",\"paymentMethod\":\"TRANSFER\"}").andReturn().getResponse().getStatus();
         if (expectedStatus == 409) {
             assertThat(result).isEqualTo(409);
         } else {
             assertThat(result).isBetween(200, 201);
+            confirmPayment(order);
         }
     }
 

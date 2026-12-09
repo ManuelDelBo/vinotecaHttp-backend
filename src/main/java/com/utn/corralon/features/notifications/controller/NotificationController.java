@@ -1,5 +1,6 @@
 package com.utn.corralon.features.notifications.controller;
 
+import org.springframework.security.core.Authentication;
 import com.utn.corralon.features.notifications.dto.NotificationRequestDTO;
 import com.utn.corralon.features.notifications.dto.NotificationResponseDTO;
 import com.utn.corralon.features.notifications.service.INotificationService;
@@ -38,8 +39,9 @@ public class NotificationController {
     @PreAuthorize("hasAuthority('NOTIFICATION_READ_BY_USER')")
     @Operation(summary = "Obtener notificaciones de usuario", description = "Retorna todas las notificaciones de un usuario")
     public ResponseEntity<List<NotificationResponseDTO>> getAllByUserId(
-            @Parameter(description = "ID externo del usuario") @PathVariable UUID userId) {
-        return ResponseEntity.ok(notificationService.getAllByUserId(userId));
+            @Parameter(description = "ID externo del usuario") @PathVariable UUID userId,
+            Authentication authentication) {
+        return ResponseEntity.ok(notificationService.getAllByUserId(userId, authentication.getName()));
     }
 
     @PatchMapping("/{notificationExternalId}/read")
@@ -50,20 +52,22 @@ public class NotificationController {
             @ApiResponse(responseCode = "404", description = "Notificacion no encontrada")
     })
     public ResponseEntity<NotificationResponseDTO> markAsRead(
-            @Parameter(description = "ID externo de la notificacion") @PathVariable UUID notificationExternalId) {
-        return ResponseEntity.ok(notificationService.markAsRead(notificationExternalId));
+            @Parameter(description = "ID externo de la notificacion") @PathVariable UUID notificationExternalId,
+            Authentication authentication) {
+        return ResponseEntity.ok(notificationService.markAsRead(notificationExternalId, authentication.getName()));
     }
 
     @DeleteMapping("/{notificationExternalId}")
     @PreAuthorize("hasAuthority('NOTIFICATION_DELETE')")
-    @Operation(summary = "Eliminar notificacion", description = "Elimina una notificacion existente")
+    @Operation(summary = "Eliminar notificacion", description = "Elimina una notificacion propia que no sea un aviso de compra")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Notificacion eliminada"),
             @ApiResponse(responseCode = "404", description = "Notificacion no encontrada")
     })
     public ResponseEntity<Void> delete(
-            @Parameter(description = "ID externo de la notificacion") @PathVariable UUID notificationExternalId) {
-        notificationService.delete(notificationExternalId);
+            @Parameter(description = "ID externo de la notificacion") @PathVariable UUID notificationExternalId,
+            Authentication authentication) {
+        notificationService.delete(notificationExternalId, authentication.getName());
         return ResponseEntity.noContent().build();
     }
 
@@ -72,8 +76,9 @@ public class NotificationController {
     @Operation(summary = "Marcar todas como leidas", description = "Marca todas las notificaciones de un usuario como leidas")
     @ApiResponse(responseCode = "204", description = "Todas las notificaciones marcadas como leidas")
     public ResponseEntity<Void> markAllAsReadByUserId(
-            @Parameter(description = "ID externo del usuario") @PathVariable UUID userId) {
-        notificationService.markAllAsReadByUserId(userId);
+            @Parameter(description = "ID externo del usuario") @PathVariable UUID userId,
+            Authentication authentication) {
+        notificationService.markAllAsReadByUserId(userId, authentication.getName());
         return ResponseEntity.noContent().build();
     }
 }

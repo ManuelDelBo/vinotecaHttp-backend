@@ -343,8 +343,18 @@ public class OrderService implements IOrderService {
     }
 
     @Override
-    @Transactional
+    // READ_COMMITTED: aca se lee antes de bloquear el pedido. Con el aislamiento por defecto de MySQL, lo leido despues
+    // del bloqueo seria la foto anterior y no veria un aviso de transferencia recien confirmado.
+    @org.springframework.transaction.annotation.Transactional(
+            isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void cancelOrder(UUID externalId, String username) {
+        cancelOrder(externalId, username, null);
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(
+            isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public void cancelOrder(UUID externalId, String username, String note) {
 
         // Se consulta solo el email del dueño para autorizar. El pedido se
         // carga con lock dentro de OrderLifecycleService, evitando reutilizar
@@ -380,11 +390,14 @@ public class OrderService implements IOrderService {
                 ? CancellationReason.ADMIN_CANCELLED
                 : CancellationReason.USER_CANCELLED;
 
-        orderLifecycleService.cancelPendingOrder(
-                externalId,
-                reason,
-                resolveUserId(username)
-        );
+        Long actorUserId = resolveUserId(username);
+
+        if (isAdminOrEmployee && note != null && !note.isBlank()) {
+            orderLifecycleService.cancelPendingOrder(externalId, reason, actorUserId, note);
+            return;
+        }
+
+        orderLifecycleService.cancelPendingOrder(externalId, reason, actorUserId);
     }
 
     private UserEntity findUser(UUID externalId) {

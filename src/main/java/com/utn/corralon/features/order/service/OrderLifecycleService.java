@@ -1,5 +1,13 @@
 package com.utn.corralon.features.order.service;
 
+import com.utn.corralon.features.payment.entity.PaymentReviewEntity;
+import com.utn.corralon.features.payment.entity.ReviewDecision;
+import com.utn.corralon.features.payment.repository.PaymentReviewRepository;
+import com.utn.corralon.features.user.repository.UserRepository;
+import com.utn.corralon.features.user.entity.UserEntity;
+import com.utn.corralon.features.payment.entity.PaymentEntity;
+import com.utn.corralon.features.payment.entity.PaymentStatus;
+import com.utn.corralon.features.payment.repository.PaymentRepository;
 import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.BadRequestException;
 import com.utn.corralon.exception.BusinessRuleException;
@@ -29,6 +37,9 @@ public class OrderLifecycleService implements IOrderLifecycleService {
     private final IStockService stockService;
     private final IEmailService emailService;
     private final OrderMapper orderMapper;
+    private final PaymentRepository paymentRepository;
+    private final PaymentReviewRepository reviewRepository;
+    private final UserRepository userRepository;
 
     @Override
     @Transactional
@@ -36,9 +47,19 @@ public class OrderLifecycleService implements IOrderLifecycleService {
                                           CancellationReason reason,
                                           Long actorUserId) {
 
+        return cancelPendingOrder(externalId, reason, actorUserId, null);
+    }
+
+    @Override
+    @Transactional
+    public OrderEntity cancelPendingOrder(UUID externalId,
+                                          CancellationReason reason,
+                                          Long actorUserId,
+                                          String note) {
+
         OrderEntity order = lockOrder(externalId);
         ensureCancellable(order);
-        applyCancellation(order, reason, actorUserId, AppTime.now());
+        applyCancellation(order, reason, actorUserId, AppTime.now(), note);
         return order;
     }
 
@@ -59,7 +80,12 @@ public class OrderLifecycleService implements IOrderLifecycleService {
             return false;
         }
 
-        applyCancellation(order, CancellationReason.EXPIRED, null, referenceTime);
+        // Transferencia avisada dentro del plazo: espera la revision del personal, no vence sola.
+        if (isAwaitingReview(order)) {
+            return false;
+        }
+
+        applyCancellation(order, CancellationReason.EXPIRED, null, referenceTime, null);
         return true;
     }
 
@@ -70,7 +96,50 @@ public class OrderLifecycleService implements IOrderLifecycleService {
                                   Long actorUserId) {
 
         ensureCancellable(order);
-        applyCancellation(order, reason, actorUserId, AppTime.now());
+        applyCancellation(order, reason, actorUserId, AppTime.now(), null);
+    }
+
+    private boolean isAwaitingReview(OrderEntity order) {
+        return paymentRepository.findByOrder_ExternalId(order.getExternalId())
+                .filter(PaymentEntity::isAwaitingReview)
+                .isPresent();
+    }
+
+    /**
+     * Deja la cancelacion del personal en el historial del pago cuando habia una transferencia avisada o ya revisada.
+     * El pedido esta bloqueado y una orden cancelada no se vuelve a cancelar: queda un solo registro.
+     */
+    private void recordStaffCancellation(OrderEntity order, Long actorUserId, LocalDateTime cancelledAt, String note) {
+        PaymentEntity payment = paymentRepository.findByOrder_ExternalId(order.getExternalId()).orElse(null);
+        if (payment == null) {
+            return;
+        }
+
+        boolean awaitingReview = payment.isAwaitingReview();
+        if (!awaitingReview && reviewRepository.findByPaymentIdOrderByIdDesc(payment.getId()).isEmpty()) {
+            return;
+        }
+
+        String text = note == null ? "" : note.trim();
+        if (awaitingReview && text.isEmpty()) {
+            throw new BusinessRuleException(
+                    "El cliente avisó la transferencia: indicá el motivo de la cancelación desde la revisión del pago.");
+        }
+
+        UserEntity actor = actorUserId == null ? null : userRepository.findById(actorUserId).orElse(null);
+        if (actor == null) {
+            throw new BusinessRuleException("No se pudo identificar quién cancela.");
+        }
+
+        reviewRepository.save(PaymentReviewEntity.builder()
+                .payment(payment)
+                .decision(ReviewDecision.CANCELLED)
+                .reason(text.isEmpty() ? displayReason(CancellationReason.ADMIN_CANCELLED) : text)
+                .reviewerUserId(actor.getId())
+                .reviewerName((actor.getName() + " " + actor.getLastName()).trim())
+                .reviewedAt(cancelledAt)
+                .declaredAt(payment.getTransferDeclaredAt())
+                .build());
     }
 
     private OrderEntity lockOrder(UUID externalId) {
@@ -96,10 +165,22 @@ public class OrderLifecycleService implements IOrderLifecycleService {
     private void applyCancellation(OrderEntity order,
                                    CancellationReason reason,
                                    Long actorUserId,
-                                   LocalDateTime cancelledAt) {
+                                   LocalDateTime cancelledAt,
+                                   String note) {
 
         if (reason == null) {
             throw new BusinessRuleException("Cancellation reason is required");
+        }
+
+        // Con dinero posiblemente en camino, el cliente no puede cancelar por su cuenta; el personal si.
+        if (reason == CancellationReason.USER_CANCELLED && isAwaitingReview(order)) {
+            throw new BusinessRuleException(
+                    "Informaste la transferencia de este pedido. Para cancelarlo, comunicate con la vinoteca.");
+        }
+
+        // Antes de tocar el stock: si falta el motivo, no cambia nada.
+        if (reason == CancellationReason.ADMIN_CANCELLED) {
+            recordStaffCancellation(order, actorUserId, cancelledAt, note);
         }
 
         // Se restaura antes de marcar el pedido como cancelado. Si el stock
@@ -111,6 +192,11 @@ public class OrderLifecycleService implements IOrderLifecycleService {
         order.setCancellationReason(reason.name());
         order.setCancelledAt(cancelledAt);
         orderRepository.save(order);
+
+        // El pago sin resolver deja de estar pendiente: no puede quedar uno abierto sobre un pedido cancelado.
+        paymentRepository.findByOrder_ExternalId(order.getExternalId())
+                .filter(payment -> payment.getPaymentStatus() == PaymentStatus.PENDING)
+                .ifPresent(payment -> payment.setPaymentStatus(PaymentStatus.REJECTED));
 
         OrderResponseDTO orderDTO = orderMapper.toResponseDTO(order);
 

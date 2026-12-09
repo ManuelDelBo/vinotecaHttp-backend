@@ -1,5 +1,8 @@
 package com.utn.corralon.integration;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import com.utn.corralon.features.payment.service.IPaymentService;
+import com.utn.corralon.features.payment.entity.PaymentResolution;
 import com.utn.corralon.features.brand.entity.BrandEntity;
 import com.utn.corralon.features.brand.repository.BrandRepository;
 import com.utn.corralon.features.cart.entity.CartEntity;
@@ -119,6 +122,24 @@ public abstract class AbstractMySqlIntegrationTest {
 
     @Autowired
     protected StockMovementRepository stockMovementRepository;
+
+    @Autowired
+    private IPaymentService paymentConfirmation;
+
+    @Autowired
+    private com.utn.corralon.features.payment.service.TransferSettingsService transferAccount;
+
+    /** Cuenta ficticia: sin datos de cobro la transferencia esta deshabilitada. */
+    @org.junit.jupiter.api.BeforeEach
+    void loadTransferAccount() {
+        transferAccount.update(new com.utn.corralon.features.payment.dto.TransferSettingsRequestDTO(
+                "Titular de Prueba", "Banco de Prueba", "0000000000000000000000", "prueba.alias", "2235580912"), "nadie");
+    }
+
+    /** Hace de la confirmacion valida (manual o del proveedor), que todavia no tiene endpoint. */
+    protected void confirmPayment(String orderId) {
+        assertThat(paymentConfirmation.approve(java.util.UUID.fromString(orderId))).isEqualTo(PaymentResolution.APPLIED);
+    }
 
     protected TransactionTemplate transaction() {
         return new TransactionTemplate(transactionManager);

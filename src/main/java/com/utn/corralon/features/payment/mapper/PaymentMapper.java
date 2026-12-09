@@ -14,7 +14,9 @@ public class PaymentMapper {
                 payment.getPaymentMethod(),
                 payment.getAmount(),
                 payment.getPaymentStatus(),
-                payment.getCreatedAt()
+                payment.getCreatedAt(),
+                payment.getTransferDeclaredAt(),
+                null
 
         );
     }
