@@ -55,5 +55,7 @@ public interface IOrderService {
 
     void cancelOrder(UUID externalId, String username);
 
+    void cancelOrder(UUID externalId, String username, String note);
+
     Page<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId, Pageable pageable);
 }

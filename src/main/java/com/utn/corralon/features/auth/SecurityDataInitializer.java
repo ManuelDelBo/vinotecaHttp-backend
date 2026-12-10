@@ -181,7 +181,10 @@ public class SecurityDataInitializer {
 
                             Permits.ORDER_READ_ALL,
                             Permits.ORDER_CANCEL_ANY,
-                            Permits.ORDER_MANAGE_STATUS
+                            Permits.ORDER_MANAGE_STATUS,
+                            // Verificar y confirmar pagos (transferencias)
+                            Permits.PAYMENT_READ,
+                            Permits.PAYMENT_CONFIRM
                     )
             );
 

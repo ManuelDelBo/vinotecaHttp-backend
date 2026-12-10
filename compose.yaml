@@ -32,6 +32,8 @@ services:
   app:
     build: .
     container_name: corralon-app
+    # Solo se levanta con: docker compose --profile app up (copia del backend en Docker; no se usa con IntelliJ).
+    profiles: ["app"]
     ports:
       - "8080:8081"
     environment:

@@ -28,8 +28,28 @@ class OrderExpirationSchedulerTest {
     @Mock
     private IOrderLifecycleService orderLifecycleService;
 
+    @Mock
+    private com.utn.corralon.features.payment.mercadopago.MercadoPagoExpiryGuard mercadoPagoGuard;
+
     @InjectMocks
     private OrderExpirationScheduler scheduler;
+
+    @org.junit.jupiter.api.BeforeEach
+    void guardAllowsByDefault() {
+        org.mockito.Mockito.lenient().when(mercadoPagoGuard.mayCancel(any())).thenReturn(true);
+    }
+
+    @Test
+    void expirePendingOrders_whenMercadoPagoStillHasAPaymentInProgress_shouldNotCancelTheOrder() {
+        UUID held = UUID.randomUUID();
+        when(orderRepository.findExpiredOrderExternalIds(eq(OrderStatus.PENDING_PAYMENT), any(LocalDateTime.class)))
+                .thenReturn(List.of(held));
+        when(mercadoPagoGuard.mayCancel(held)).thenReturn(false);
+
+        scheduler.expirePendingOrders();
+
+        verifyNoInteractions(orderLifecycleService);
+    }
 
     @Test
     void expirePendingOrders_shouldProcessEachExpiredOrderIndependently() {

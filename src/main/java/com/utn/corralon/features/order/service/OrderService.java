@@ -1,5 +1,6 @@
 package com.utn.corralon.features.order.service;
 
+import com.utn.corralon.features.notifications.service.CustomerNotifier;
 import com.utn.corralon.features.promotion.repository.PromotionRepository;
 import com.utn.corralon.config.AppTime;
 import org.springframework.data.domain.Sort;
@@ -55,6 +56,7 @@ public class OrderService implements IOrderService {
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
     private final OrderRepository orderRepository;
+    private final com.utn.corralon.features.payment.mercadopago.MercadoPagoExpiryGuard mercadoPagoGuard;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final UserRepository userRepository;
@@ -65,6 +67,7 @@ public class OrderService implements IOrderService {
     private final IEmailService emailService;
     private final PricingService pricingService;
     private final IOrderLifecycleService orderLifecycleService;
+    private final CustomerNotifier customerNotifier;
     private final PromotionRepository promotionRepository;
 
     @Override
@@ -265,6 +268,7 @@ public class OrderService implements IOrderService {
                 cart.getUser().getName(),
                 responseDTO
         );
+        customerNotifier.orderCreated(savedOrder);
 
         return responseDTO;
     }
@@ -343,8 +347,18 @@ public class OrderService implements IOrderService {
     }
 
     @Override
-    @Transactional
+    // READ_COMMITTED: aca se lee antes de bloquear el pedido. Con el aislamiento por defecto de MySQL, lo leido despues
+    // del bloqueo seria la foto anterior y no veria un aviso de transferencia recien confirmado.
+    @org.springframework.transaction.annotation.Transactional(
+            isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void cancelOrder(UUID externalId, String username) {
+        cancelOrder(externalId, username, null);
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(
+            isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public void cancelOrder(UUID externalId, String username, String note) {
 
         // Se consulta solo el email del dueño para autorizar. El pedido se
         // carga con lock dentro de OrderLifecycleService, evitando reutilizar
@@ -376,15 +390,24 @@ public class OrderService implements IOrderService {
             throw new UnauthorizedException("You are not allowed to cancel orders");
         }
 
+        // Un cobro en proceso en Mercado Pago no se deja sin pedido: se espera a que se resuelva.
+        if (mercadoPagoGuard.paymentInFlight(externalId)) {
+            throw new BusinessRuleException(
+                    "El pago de este pedido está en proceso en Mercado Pago. Esperá a que se resuelva para cancelarlo.");
+        }
+
         CancellationReason reason = isAdminOrEmployee
                 ? CancellationReason.ADMIN_CANCELLED
                 : CancellationReason.USER_CANCELLED;
 
-        orderLifecycleService.cancelPendingOrder(
-                externalId,
-                reason,
-                resolveUserId(username)
-        );
+        Long actorUserId = resolveUserId(username);
+
+        if (isAdminOrEmployee && note != null && !note.isBlank()) {
+            orderLifecycleService.cancelPendingOrder(externalId, reason, actorUserId, note);
+            return;
+        }
+
+        orderLifecycleService.cancelPendingOrder(externalId, reason, actorUserId);
     }
 
     private UserEntity findUser(UUID externalId) {

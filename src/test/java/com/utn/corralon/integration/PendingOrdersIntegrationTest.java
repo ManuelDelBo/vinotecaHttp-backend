@@ -79,7 +79,8 @@ class PendingOrdersIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$.totalAmount").value(400.00));
 
         // Se puede continuar con el pago de la orden recuperada.
-        pay(token, orderId).andExpect(jsonPath("$.status").value("APPROVED"));
+        pay(token, orderId).andExpect(jsonPath("$.status").value("PENDING"));
+        confirmPayment(orderId);
 
         mockMvc.perform(get("/api/orders/user/pending").header(HttpHeaders.AUTHORIZATION, bearer(token)))
                 .andExpect(jsonPath("$", hasSize(0)));
@@ -145,7 +146,8 @@ class PendingOrdersIntegrationTest extends AbstractHttpIntegrationTest {
         // ...y pagar otra, tambien.
         addItem(token, variant, 1).andExpect(status().isOk());
         checkout(token, key()).andExpect(status().isConflict());
-        pay(token, second).andExpect(jsonPath("$.status").value("APPROVED"));
+        pay(token, second).andExpect(jsonPath("$.status").value("PENDING"));
+        confirmPayment(second);
         checkout(token, key()).andExpect(status().isCreated());
 
         mockMvc.perform(get("/api/orders/user/pending").header(HttpHeaders.AUTHORIZATION, bearer(token)))

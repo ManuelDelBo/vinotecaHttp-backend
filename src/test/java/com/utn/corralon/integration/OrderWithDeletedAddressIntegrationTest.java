@@ -64,11 +64,12 @@ class OrderWithDeletedAddressIntegrationTest extends AbstractMySqlIntegrationTes
         Scenario scenario = orderWithDeletedAddress();
 
         var payment = paymentService.pay(
-                PaymentRequestDTO.builder().orderId(scenario.orderId).paymentMethod(PaymentMethod.CASH).build(),
+                PaymentRequestDTO.builder().orderId(scenario.orderId).paymentMethod(PaymentMethod.TRANSFER).build(),
                 scenario.buyer.getEmail(),
                 false);
 
-        assertThat(payment.status()).isEqualTo(PaymentStatus.APPROVED);
+        assertThat(payment.status()).isEqualTo(PaymentStatus.PENDING);
+        confirmPayment(scenario.orderId.toString());
         assertThat(orderService.getAdminOrder(scenario.orderId).getStatus()).isEqualTo(OrderStatus.PAID);
     }
 

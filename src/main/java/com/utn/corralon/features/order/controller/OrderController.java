@@ -29,6 +29,7 @@ import java.util.UUID;
 public class OrderController {
 
     private final IOrderService orderService;
+    private final com.utn.corralon.features.order.receipt.OrderReceiptService receiptService;
 
     @GetMapping("/admin")
     @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
@@ -56,6 +57,30 @@ public class OrderController {
         );
     }
 
+    @GetMapping("/{externalId}/receipt")
+    @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_READ_ALL')")
+    @Operation(summary = "Descargar comprobante de compra",
+            description = "PDF interno (no es una factura) de una compra confirmada. El cliente solo accede a las propias.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Comprobante en PDF"),
+            @ApiResponse(responseCode = "404", description = "Orden no encontrada"),
+            @ApiResponse(responseCode = "409", description = "La compra no esta confirmada")
+    })
+    public ResponseEntity<byte[]> getReceipt(@PathVariable UUID externalId, Authentication authentication) {
+
+        boolean canReadAll = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ORDER_READ_ALL".equals(authority.getAuthority()));
+        var receipt = receiptService.generate(externalId, authentication.getName(), canReadAll);
+
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename(receipt.filename()).build().toString())
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(receipt.content());
+    }
+
     @PostMapping("/{externalId}/cancel")
     @PreAuthorize("hasAnyAuthority('ORDER_CANCEL_OWN', 'ORDER_CANCEL_ANY')")
     @Operation(summary = "Cancelar orden", description = "Cancela una orden existente")
@@ -65,9 +90,11 @@ public class OrderController {
     })
     public ResponseEntity<Void> cancelOrder(
             @PathVariable UUID externalId,
-            Authentication authentication
+            Authentication authentication,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) @jakarta.validation.Valid
+            com.utn.corralon.features.order.dto.OrderCancellationDTO body
     ) {
-        orderService.cancelOrder(externalId, authentication.getName());
+        orderService.cancelOrder(externalId, authentication.getName(), body == null ? null : body.reason());
 
         return ResponseEntity.noContent().build();
     }

@@ -75,6 +75,12 @@ class OrderServiceCancellationTest {
     @Mock
     private IOrderLifecycleService orderLifecycleService;
 
+    @Mock
+    private com.utn.corralon.features.notifications.service.CustomerNotifier customerNotifier;
+
+    @Mock
+    private com.utn.corralon.features.payment.mercadopago.MercadoPagoExpiryGuard mercadoPagoGuard;
+
     @InjectMocks
     private OrderService orderService;
 
@@ -141,6 +147,20 @@ class OrderServiceCancellationTest {
                 CancellationReason.ADMIN_CANCELLED,
                 USER_ID
         );
+    }
+
+    @Test
+    void cancelOrder_whenMercadoPagoIsProcessingThePayment_shouldNotCancel() {
+        when(orderRepository.findOwnerEmailByExternalId(orderExternalId))
+                .thenReturn(Optional.of("customer@test.com"));
+        when(credentialsRepository.findByUsername(USERNAME))
+                .thenReturn(Optional.of(credentials(Roles.ROLE_EMPLOYEE)));
+        when(mercadoPagoGuard.paymentInFlight(orderExternalId)).thenReturn(true);
+
+        assertThatThrownBy(() -> orderService.cancelOrder(orderExternalId, USERNAME))
+                .isInstanceOf(com.utn.corralon.exception.BusinessRuleException.class);
+
+        verifyNoInteractions(orderLifecycleService);
     }
 
     @Test

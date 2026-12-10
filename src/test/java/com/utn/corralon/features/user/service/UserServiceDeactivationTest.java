@@ -58,6 +58,9 @@ class UserServiceDeactivationTest {
     @Mock
     private IEmailService emailService;
 
+    @Mock
+    private com.utn.corralon.features.notifications.service.CustomerNotifier customerNotifier;
+
     @InjectMocks
     private UserService userService;
 

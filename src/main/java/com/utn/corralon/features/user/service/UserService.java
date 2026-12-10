@@ -1,5 +1,6 @@
 package com.utn.corralon.features.user.service;
 
+import com.utn.corralon.features.notifications.service.CustomerNotifier;
 import com.utn.corralon.config.AppTime;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.Pageable;
@@ -39,6 +40,7 @@ public class UserService implements IUserService {
     private final CredentialsRepository credentialsRepository;
     private final RolesRepository rolesRepository;
     private final PasswordEncoder passwordEncoder;
+    private final CustomerNotifier customerNotifier;
     private final IEmailService emailService;
     private final EmailVerificationService emailVerification;
 
@@ -231,6 +233,7 @@ public class UserService implements IUserService {
             emailService.sendPasswordChangedEmail(
                     updated.getEmail(),
                     updated.getName());
+            customerNotifier.passwordChanged(updated);
         }
 
         if (reverifyRegistration) {

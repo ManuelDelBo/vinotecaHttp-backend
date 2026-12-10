@@ -64,7 +64,9 @@ class UserServiceListingTest {
 
     private UserService service() {
         return new UserService(userRepository, new UserMapper(new ModelMapper()),
-                credentialsRepository, rolesRepository, passwordEncoder, emailService, emailVerification);
+                credentialsRepository, rolesRepository, passwordEncoder,
+                org.mockito.Mockito.mock(com.utn.corralon.features.notifications.service.CustomerNotifier.class),
+                emailService, emailVerification);
     }
 
     @Test

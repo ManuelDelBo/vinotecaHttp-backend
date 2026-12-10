@@ -20,6 +20,13 @@ public final class OrderExpirationPolicy {
     private OrderExpirationPolicy() {
     }
 
+    /** Plazo para transferir, contado desde la creacion del pedido. */
+    public static final Duration TRANSFER_WINDOW = Duration.ofHours(24);
+
+    public static LocalDateTime calculateTransferExpiresAt(LocalDateTime createdAt) {
+        return createdAt.plus(TRANSFER_WINDOW);
+    }
+
     public static LocalDateTime calculateExpiresAt(LocalDateTime createdAt) {
         return createdAt.plus(PAYMENT_WINDOW);
     }
