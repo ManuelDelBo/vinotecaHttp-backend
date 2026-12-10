@@ -144,6 +144,12 @@
 			<artifactId>cloudinary-http5</artifactId>
 			<version>2.6.0</version>
 		</dependency>
+		<!-- Comprobante de compra en PDF. No subir a 4.x: exige Java 25. -->
+		<dependency>
+			<groupId>com.github.librepdf</groupId>
+			<artifactId>openpdf</artifactId>
+			<version>3.0.6</version>
+		</dependency>
 	</dependencies>
 
 	<build>
