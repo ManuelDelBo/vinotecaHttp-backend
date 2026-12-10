@@ -94,6 +94,13 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/v1/orders", MercadoPagoWebhookIntegrationTest::handle);
+            server.createContext("/users/me", exchange -> {
+                byte[] bytes = ("{\"id\": " + COLLECTOR + ", \"site_id\": \"MLA\", \"tags\": [\"test_user\"], "
+                        + "\"test_data\": {\"test_user\": true}}").getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
             server.setExecutor(Executors.newCachedThreadPool());
             server.start();
             return server;
@@ -215,10 +222,13 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
     @DynamicPropertySource
     static void mercadoPago(DynamicPropertyRegistry registry) {
         registry.add("app.mercadopago.enabled", () -> "true");
-        registry.add("app.mercadopago.access-token-test", () -> TOKEN);
-        registry.add("app.mercadopago.webhook-secret-test", () -> SECRET);
-        registry.add("app.mercadopago.collector-id", () -> COLLECTOR);
-        registry.add("app.mercadopago.return-url", () -> "https://example.test/retorno");
+        registry.add("app.mercadopago.mode", () -> "test");
+        registry.add("app.mercadopago.test.access-token", () -> TOKEN);
+        registry.add("app.mercadopago.test.webhook-secret", () -> SECRET);
+        registry.add("app.mercadopago.test.collector-id", () -> COLLECTOR);
+        registry.add("app.mercadopago.test.return-url", () -> "https://example.test/retorno");
+        registry.add("app.mercadopago.identity-url",
+                () -> "http://127.0.0.1:" + STUB.getAddress().getPort() + "/users/me");
         registry.add("app.mercadopago.base-url", () -> "http://127.0.0.1:" + STUB.getAddress().getPort());
     }
 
@@ -850,8 +860,9 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
 
     @Test
     void theReconciliation_doesNothingWithoutTheConfiguration() {
-        MercadoPagoProperties incomplete = new MercadoPagoProperties(true, "test", "", SECRET, COLLECTOR,
-                "https://example.test/r", null, null, null);
+        MercadoPagoProperties incomplete = new MercadoPagoProperties(true, "test",
+                new MercadoPagoProperties.Credentials("", SECRET, COLLECTOR, "", "https://example.test/r", "MLA",
+                        List.of("www.mercadopago.com.ar")), null, null, null, null, null);
 
         assertThat(new MercadoPagoReconciliationScheduler(incomplete, checkouts, processor).run()).isZero();
         assertThat(GETS).isEmpty();

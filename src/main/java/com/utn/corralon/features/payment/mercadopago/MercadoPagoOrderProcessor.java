@@ -167,7 +167,9 @@ public class MercadoPagoOrderProcessor {
 
         LocalDateTime remoteUpdated = remote.lastUpdated() == null ? null
                 : LocalDateTime.ofInstant(remote.lastUpdated(), AppTime.ARGENTINA).truncatedTo(ChronoUnit.MICROS);
-        if (remoteUpdated != null && local.getMpUpdatedAt() != null && remoteUpdated.isBefore(local.getMpUpdatedAt())) {
+        // Sin fecha no se puede saber si es mas vieja que la guardada: tampoco se aplica.
+        if (local.getMpUpdatedAt() != null
+                && (remoteUpdated == null || remoteUpdated.isBefore(local.getMpUpdatedAt()))) {
             local.setUpdatedAt(now);
             return new Applied(MercadoPagoVerdict.STALE, false);
         }
@@ -199,8 +201,12 @@ public class MercadoPagoOrderProcessor {
         if (!local.getExternalReference().equals(remote.externalReference())) {
             return "referencia";
         }
-        if (remote.userId() == null || !remote.userId().equals(properties.collectorId())) {
+        if (remote.userId() == null || !remote.userId().equals(properties.active().collectorId())) {
             return "cuenta";
+        }
+        String application = properties.active().applicationId();
+        if (!application.isEmpty() && remote.applicationId() != null && !application.equals(remote.applicationId())) {
+            return "aplicacion";
         }
         if (!"ARS".equals(remote.currency())) {
             return "moneda";

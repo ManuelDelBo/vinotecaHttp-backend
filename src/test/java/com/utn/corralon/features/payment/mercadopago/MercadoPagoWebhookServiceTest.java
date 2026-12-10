@@ -19,8 +19,9 @@ class MercadoPagoWebhookServiceTest {
     private static MercadoPagoWebhookService service(boolean enabled, String secret, MercadoPagoOrderProcessor processor,
                                                      MercadoPagoWebhookEventRepository events) {
         return new MercadoPagoWebhookService(
-                new MercadoPagoProperties(enabled, "test", "token-ficticio", secret, "123456", "https://example.test/r",
-                        null, null, null), processor, events);
+                new MercadoPagoProperties(enabled, "test",
+                        MercadoPagoTestProperties.credentials("token-ficticio", secret, "123456", ""), null,
+                        null, null, null, null), processor, events);
     }
 
     @Test

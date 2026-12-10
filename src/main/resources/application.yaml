@@ -77,13 +77,29 @@ app:
     folder: ${CLOUDINARY_FOLDER:vinoteca}
     timeout-seconds: ${CLOUDINARY_TIMEOUT_SECONDS:30}
   mercadopago:
-    # Checkout Pro, solo Sandbox. Apagado por defecto: ver docs/configuracion-mercadopago.md.
+    # Checkout Pro. Apagado por defecto: ver docs/configuracion-mercadopago.md.
     enabled: ${MERCADOPAGO_ENABLED:false}
+    # test o production. Cada entorno usa solo sus propias variables.
     mode: ${MERCADOPAGO_MODE:test}
-    access-token-test: ${MERCADOPAGO_ACCESS_TOKEN_TEST:}
-    webhook-secret-test: ${MERCADOPAGO_WEBHOOK_SECRET_TEST:}
-    collector-id: ${MERCADOPAGO_COLLECTOR_ID:}
-    return-url: ${MERCADOPAGO_RETURN_URL:}
+    test:
+      access-token: ${MERCADOPAGO_ACCESS_TOKEN_TEST:}
+      webhook-secret: ${MERCADOPAGO_WEBHOOK_SECRET_TEST:}
+      # Los nombres sin sufijo son los anteriores y valen solo para test.
+      collector-id: ${MERCADOPAGO_COLLECTOR_ID_TEST:${MERCADOPAGO_COLLECTOR_ID:}}
+      application-id: ${MERCADOPAGO_APPLICATION_ID_TEST:}
+      # Opcional: pagador de prueba (@testuser.com). Solo existe en Sandbox.
+      payer-email: ${MERCADOPAGO_PAYER_EMAIL_TEST:}
+      return-url: ${MERCADOPAGO_RETURN_URL_TEST:${MERCADOPAGO_RETURN_URL:}}
+      site-id: MLA
+      checkout-hosts: www.mercadopago.com.ar,sandbox.mercadopago.com.ar
+    production:
+      access-token: ${MERCADOPAGO_ACCESS_TOKEN_PRODUCTION:}
+      webhook-secret: ${MERCADOPAGO_WEBHOOK_SECRET_PRODUCTION:}
+      collector-id: ${MERCADOPAGO_COLLECTOR_ID_PRODUCTION:}
+      application-id: ${MERCADOPAGO_APPLICATION_ID_PRODUCTION:}
+      return-url: ${MERCADOPAGO_RETURN_URL_PRODUCTION:}
+      site-id: MLA
+      checkout-hosts: www.mercadopago.com.ar
   geocoding:
     # Busqueda de direcciones (Geoapify). Opcional: sin GEOAPIFY_API_KEY la aplicacion funciona igual y las
     # direcciones se cargan a mano. La clave nunca va al frontend ni a los logs.

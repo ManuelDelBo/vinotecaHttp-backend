@@ -15,19 +15,21 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class MercadoPagoDisabledTest {
 
     private static MercadoPagoProperties properties(boolean enabled, String mode, String token, String url) {
-        return new MercadoPagoProperties(enabled, mode, token, "secreto-ficticio", "123456", url, null, null, null);
+        var credentials = new MercadoPagoProperties.Credentials(token, "secreto-ficticio", "123456", "", url, "MLA",
+                java.util.List.of("www.mercadopago.com.ar"));
+        return new MercadoPagoProperties(enabled, mode, credentials, null, null, null, null, null);
     }
 
     @Test
     void anythingMissing_leavesItUnavailable_withoutTouchingTheDatabase() {
         String url = "https://example.test/mp";
         assertThat(properties(true, "test", "token-ficticio", url).problem()).isNull();
-        assertThat(new MercadoPagoProperties(false, null, null, null, null, null, null, null, null).problem())
+        assertThat(new MercadoPagoProperties(false, null, null, null, null, null, null, null).problem())
                 .isEqualTo("MERCADOPAGO_ENABLED");
-        assertThat(properties(true, "production", "token-ficticio", url).problem()).isEqualTo("MERCADOPAGO_MODE");
+        assertThat(properties(true, "prod", "token-ficticio", url).problem()).isEqualTo("MERCADOPAGO_MODE");
         assertThat(properties(true, "test", " ", url).problem()).isEqualTo("MERCADOPAGO_ACCESS_TOKEN_TEST");
         assertThat(properties(true, "test", "token-ficticio", "http://localhost:8081").problem())
-                .isEqualTo("MERCADOPAGO_RETURN_URL");
+                .isEqualTo("MERCADOPAGO_RETURN_URL_TEST");
 
         for (MercadoPagoProperties incomplete : new MercadoPagoProperties[]{
                 properties(false, "test", "token-ficticio", url), properties(true, "test", "", url)}) {

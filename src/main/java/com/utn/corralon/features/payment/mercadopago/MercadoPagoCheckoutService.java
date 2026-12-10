@@ -251,7 +251,7 @@ public class MercadoPagoCheckoutService {
         return items;
     }
 
-    private static MercadoPagoOrderRequest.Item item(OrderItemEntity line) {
+    static MercadoPagoOrderRequest.Item item(OrderItemEntity line) {
         String name = line.getProductNameSnapshot() == null ? "Producto" : line.getProductNameSnapshot();
         if (line.getVariantAttributeSnapshot() != null) {
             name += " " + line.getVariantAttributeSnapshot();
@@ -259,7 +259,7 @@ public class MercadoPagoCheckoutService {
         if (name.length() > 200) {
             name = name.substring(0, 200);
         }
-        return new MercadoPagoOrderRequest.Item(line.getProductVariant().getExternalId().toString(),
+        return new MercadoPagoOrderRequest.Item(MercadoPagoItemCode.of(line.getProductVariant().getExternalId()),
                 name + " x " + line.getQuantity(), line.getSubtotal());
     }
 

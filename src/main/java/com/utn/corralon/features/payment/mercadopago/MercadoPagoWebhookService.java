@@ -9,6 +9,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 
 /**
  * Recibe los avisos de Mercado Pago. El aviso solo sirve de senal: se valida su firma, se anota para auditoria y se
@@ -53,14 +54,29 @@ public class MercadoPagoWebhookService {
             return Reply.UNAVAILABLE;
         }
 
-        Outcome outcome = MercadoPagoSignature.verify(xSignature, xRequestId, dataId, properties.webhookSecretTest(),
-                TOLERANCE, Instant.now());
+        Outcome outcome = verify(xSignature, xRequestId, dataId);
+        String format = "ORIGINAL";
+        // Sandbox: los avisos reales de Orders firman con el data.id en minusculas (comprobado el 2026-12-10); el
+        // simulador del panel lo usa tal cual. Misma clave y misma tolerancia. Produccion sigue sin admitirlo.
+        if (outcome == Outcome.MISMATCH && properties.isTestMode()
+                && !dataId.toLowerCase(Locale.ROOT).equals(dataId)) {
+            outcome = verify(xSignature, xRequestId, dataId.toLowerCase(Locale.ROOT));
+            format = "MINUSCULAS";
+        }
         if (outcome != Outcome.VALID) {
             // Sin datos del pedido, sin la firma ni el cuerpo; y sin guardar nada: cualquiera puede mandar basura.
             log.warn("Webhook de Mercado Pago rechazado: {}", outcome);
             return Reply.UNAUTHORIZED;
         }
+        if (properties.isTestMode()) {
+            log.info("Webhook de Mercado Pago autenticado: formato de data.id={}", format);
+        }
         return null;
+    }
+
+    private Outcome verify(String xSignature, String xRequestId, String dataId) {
+        return MercadoPagoSignature.verify(xSignature, xRequestId, dataId, properties.active().webhookSecret(),
+                TOLERANCE, Instant.now());
     }
 
     /** Camino completo (firma, tamano y procesamiento) para un cuerpo ya leido. */

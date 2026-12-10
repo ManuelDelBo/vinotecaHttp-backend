@@ -78,6 +78,13 @@ class MercadoPagoCheckoutIntegrationTest extends AbstractHttpIntegrationTest {
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
             });
+            server.createContext("/users/me", exchange -> {
+                byte[] bytes = ("{\"id\": 123456, \"site_id\": \"MLA\", \"tags\": [\"test_user\"], "
+                        + "\"test_data\": {\"test_user\": true}}").getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
             server.setExecutor(Executors.newCachedThreadPool());
             server.start();
             return server;
@@ -98,9 +105,12 @@ class MercadoPagoCheckoutIntegrationTest extends AbstractHttpIntegrationTest {
     @DynamicPropertySource
     static void mercadoPago(DynamicPropertyRegistry registry) {
         registry.add("app.mercadopago.enabled", () -> "true");
-        registry.add("app.mercadopago.access-token-test", () -> TOKEN);
-        registry.add("app.mercadopago.collector-id", () -> "123456");
-        registry.add("app.mercadopago.return-url", () -> "https://example.test/retorno");
+        registry.add("app.mercadopago.mode", () -> "test");
+        registry.add("app.mercadopago.test.access-token", () -> TOKEN);
+        registry.add("app.mercadopago.test.collector-id", () -> "123456");
+        registry.add("app.mercadopago.test.return-url", () -> "https://example.test/retorno");
+        registry.add("app.mercadopago.identity-url",
+                () -> "http://127.0.0.1:" + STUB.getAddress().getPort() + "/users/me");
         registry.add("app.mercadopago.base-url", () -> "http://127.0.0.1:" + STUB.getAddress().getPort());
     }
 

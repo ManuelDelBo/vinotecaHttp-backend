@@ -19,11 +19,12 @@ import java.util.UUID;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
- * Llamadas a Orders API de Mercado Pago. Nunca se registran el token, el cuerpo enviado ni la respuesta: solo el codigo HTTP
- * y el tipo de falla.
+ * Llamadas a Orders API de Mercado Pago. Nunca se registran el token, el cuerpo enviado ni la respuesta: solo el codigo HTTP,
+ * el tipo de falla y, si la creacion es rechazada, los codigos filtrados por {@link MercadoPagoErrorDetails}.
  */
 @Slf4j
 @Component
@@ -34,7 +35,10 @@ public class MercadoPagoClient {
     public record CreatedOrder(String id, String checkoutUrl, String status) {
     }
 
-    private record Reply(int status, byte[] body) {
+    private record Reply(int status, byte[] body, String requestId) {
+        Reply(int status, byte[] body) {
+            this(status, body, null);
+        }
     }
 
     public record RemotePayment(String id, String status, String statusDetail, BigDecimal amount,
@@ -49,7 +53,7 @@ public class MercadoPagoClient {
     public record RemoteOrder(String id, String status, String statusDetail, String externalReference,
                               BigDecimal totalAmount, BigDecimal totalPaidAmount, String currency, String userId,
                               Instant lastUpdated, List<RemotePayment> payments, List<RemoteAdjustment> refunds,
-                              List<RemoteAdjustment> chargebacks) {
+                              List<RemoteAdjustment> chargebacks, String applicationId) {
     }
 
     public enum CancelResult { CANCELED, NOT_CANCELABLE }
@@ -58,8 +62,11 @@ public class MercadoPagoClient {
     private final RestClient client;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    public MercadoPagoClient(MercadoPagoProperties properties) {
+    private final MercadoPagoIdentityVerifier identity;
+
+    public MercadoPagoClient(MercadoPagoProperties properties, MercadoPagoIdentityVerifier identity) {
         this.properties = properties;
+        this.identity = identity;
 
         HttpClient http = HttpClient.newBuilder()
                 .connectTimeout(properties.connectTimeout())
@@ -76,23 +83,26 @@ public class MercadoPagoClient {
         if (properties.problem() != null) {
             throw new MercadoPagoUnavailableException(Reason.NOT_AVAILABLE);
         }
+        identity.requireVerified();
 
         Reply reply;
         try {
             reply = client.post().uri("/v1/orders")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.accessTokenTest())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.active().accessToken())
                     .header("X-Idempotency-Key", request.idempotencyKey().toString())
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(json.writeValueAsBytes(body(request)))
                     .exchange((sent, response) -> new Reply(response.getStatusCode().value(),
-                            response.getBody().readNBytes(MAX_RESPONSE_BYTES)));
+                            response.getBody().readNBytes(MAX_RESPONSE_BYTES),
+                            response.getHeaders().getFirst("x-request-id")));
         } catch (RuntimeException e) {
             log.warn("Mercado Pago no respondio al crear la order: {}", e.getClass().getSimpleName());
             throw new MercadoPagoUnavailableException(Reason.COMMUNICATION);
         }
 
         if (reply.status() != 200 && reply.status() != 201) {
-            log.warn("Mercado Pago no creo la order: HTTP {}", reply.status());
+            log.warn("Mercado Pago no creo la order: HTTP {} {}", reply.status(),
+                    MercadoPagoErrorDetails.describe(reply.body(), reply.requestId()));
             // Bloqueada, con limite de pedidos o con error propio: no se sabe si llego a crearse.
             boolean unknown = reply.status() == 423 || reply.status() == 429 || reply.status() >= 500;
             throw new MercadoPagoUnavailableException(unknown ? Reason.COMMUNICATION : Reason.REJECTED);
@@ -106,7 +116,7 @@ public class MercadoPagoClient {
         Reply reply;
         try {
             reply = client.get().uri("/v1/orders/{id}", orderId)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.accessTokenTest())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.active().accessToken())
                     .exchange((sent, response) -> new Reply(response.getStatusCode().value(),
                             response.getBody().readNBytes(MAX_RESPONSE_BYTES)));
         } catch (RuntimeException e) {
@@ -122,7 +132,12 @@ public class MercadoPagoClient {
             // 401/403 son de configuracion y 429/5xx del proveedor: en ningun caso se sabe el estado.
             throw new MercadoPagoUnavailableException(Reason.COMMUNICATION);
         }
-        return parseOrder(reply.body());
+        RemoteOrder order = parseOrder(reply.body());
+        if (!orderId.equals(order.id())) {
+            log.warn("Mercado Pago devolvio una order distinta de la consultada");
+            throw new MercadoPagoUnavailableException(Reason.BAD_RESPONSE);
+        }
+        return order;
     }
 
     /** Cancela una order sin pago en curso. 409: ya no se puede (pago en proceso, aprobada o ya cancelada). */
@@ -131,7 +146,7 @@ public class MercadoPagoClient {
         Reply reply;
         try {
             reply = client.post().uri("/v1/orders/{id}/cancel", orderId)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.accessTokenTest())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.active().accessToken())
                     .header("X-Idempotency-Key", idempotencyKey.toString())
                     .exchange((sent, response) -> new Reply(response.getStatusCode().value(),
                             response.getBody().readNBytes(MAX_RESPONSE_BYTES)));
@@ -154,6 +169,7 @@ public class MercadoPagoClient {
         if (properties.queryProblem() != null) {
             throw new MercadoPagoUnavailableException(Reason.NOT_AVAILABLE);
         }
+        identity.requireVerified();
     }
 
     private RemoteOrder parseOrder(byte[] body) {
@@ -185,7 +201,8 @@ public class MercadoPagoClient {
             return new RemoteOrder(id, text(root, "status"), text(root, "status_detail"),
                     text(root, "external_reference"), decimal(root, "total_amount"), decimal(root, "total_paid_amount"),
                     text(root, "currency"), text(root, "user_id"),
-                    updated == null ? null : Instant.parse(updated), payments, refunds, chargebacks);
+                    updated == null ? null : Instant.parse(updated), payments, refunds, chargebacks,
+                    text(root.path("integration_data"), "application_id"));
         } catch (RuntimeException e) {
             log.warn("Respuesta ilegible de Mercado Pago al consultar la order: {}", e.getClass().getSimpleName());
             throw new MercadoPagoUnavailableException(Reason.BAD_RESPONSE);
@@ -208,9 +225,9 @@ public class MercadoPagoClient {
                 .map(item -> ordered("external_code", item.code(), "title", item.title(), "quantity", 1,
                         "unit_price", money(item.amount())))
                 .toList();
-        String back = properties.returnUrl();
+        String back = properties.active().returnUrl();
 
-        return ordered(
+        Map<String, Object> body = ordered(
                 "type", "online",
                 "processing_mode", "manual",
                 // Sin modo binario ("automatic"): se admiten pagos pendientes y en proceso.
@@ -224,6 +241,13 @@ public class MercadoPagoClient {
                                 "auto_return", "approved"),
                         // Sin efectivo ni cajeros automaticos.
                         "payment_method", ordered("not_allowed_types", List.of("ticket", "atm"))));
+
+        // Solo Sandbox, y solo si se configuro: en produccion no se envia ningun dato del cliente.
+        String payer = properties.active().payerEmail();
+        if (properties.isTestMode() && !payer.isEmpty()) {
+            body.put("payer", ordered("email", payer));
+        }
+        return body;
     }
 
     private static Map<String, Object> ordered(Object... pairs) {
@@ -238,7 +262,7 @@ public class MercadoPagoClient {
         return amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString();
     }
 
-    /** La order devuelta tiene que ser la pedida y de la cuenta de prueba configurada. */
+    /** La order devuelta tiene que ser la pedida y de la cuenta configurada para el entorno activo. */
     private CreatedOrder parse(byte[] body, MercadoPagoOrderRequest request) {
         try {
             JsonNode root = json.readTree(body);
@@ -246,12 +270,13 @@ public class MercadoPagoClient {
             String url = root.path("checkout_url").asString("");
             String status = root.path("status").asString("");
 
-            if (!id.isBlank() && id.length() <= 64 && url.length() <= 500 && isMercadoPago(url)
+            if (MercadoPagoOrderProcessor.isValidId(id) && url.length() <= 500 && isCheckoutUrl(url)
                     && "created".equals(status)
-                    && properties.collectorId().equals(root.path("user_id").asString(""))
+                    && properties.active().collectorId().equals(root.path("user_id").asString(""))
+                    && sameApplication(text(root.path("integration_data"), "application_id"))
                     && request.externalReference().equals(root.path("external_reference").asString(""))
                     && request.total().compareTo(new BigDecimal(root.path("total_amount").asString("-1"))) == 0
-                    && "ARS".equals(root.path("currency").asString("ARS"))) {
+                    && "ARS".equals(root.path("currency").asString(""))) {
                 return new CreatedOrder(id, url, status);
             }
         } catch (RuntimeException e) {
@@ -261,12 +286,19 @@ public class MercadoPagoClient {
         throw new MercadoPagoUnavailableException(Reason.BAD_RESPONSE);
     }
 
-    private static boolean isMercadoPago(String url) {
+    /** Se compara solo cuando hay un valor configurado y la respuesta lo informa. */
+    private boolean sameApplication(String applicationId) {
+        String expected = properties.active().applicationId();
+        return expected.isEmpty() || applicationId == null || expected.equals(applicationId);
+    }
+
+    /** https, un dominio exacto de los configurados para el entorno, sin usuario ni puerto. */
+    private boolean isCheckoutUrl(String url) {
         try {
             URI uri = URI.create(url);
-            String host = uri.getHost() == null ? "" : uri.getHost();
-            return "https".equals(uri.getScheme())
-                    && (host.endsWith(".mercadopago.com") || host.endsWith(".mercadopago.com.ar"));
+            return "https".equals(uri.getScheme()) && uri.getUserInfo() == null && uri.getPort() == -1
+                    && uri.getHost() != null
+                    && properties.active().checkoutHosts().contains(uri.getHost().toLowerCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             return false;
         }
