@@ -54,7 +54,8 @@ class OrderWithDeletedAddressIntegrationTest extends AbstractMySqlIntegrationTes
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
         assertThat(order.getItems()).hasSize(1);
-        assertThat(orderService.getAll(PageRequest.of(0, 100)).getContent())
+        assertThat(orderService.getAll(
+                com.utn.corralon.features.order.dto.OrderListingFilter.none(), PageRequest.of(0, 100)).getContent())
                 .extracting(OrderAdminResponseDTO::getExternalId)
                 .contains(scenario.orderId);
     }

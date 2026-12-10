@@ -20,7 +20,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
+public interface OrderRepository extends JpaRepository<OrderEntity, Long>,
+        org.springframework.data.jpa.repository.JpaSpecificationExecutor<OrderEntity> {
     Optional<OrderEntity> findByExternalId(UUID externalId);
     List<OrderEntity> findByUser_ExternalId(UUID externalId);
     Page<OrderEntity> findByUser_ExternalId(UUID externalId, Pageable pageable);

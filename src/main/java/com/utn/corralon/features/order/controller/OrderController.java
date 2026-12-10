@@ -1,5 +1,9 @@
 package com.utn.corralon.features.order.controller;
 
+import com.utn.corralon.features.order.dto.OrderListingFilter;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.RequestParam;
+import java.time.LocalDate;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Page;
@@ -33,12 +37,19 @@ public class OrderController {
 
     @GetMapping("/admin")
     @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
-    @Operation(summary = "Listar todas las ordenes (Admin)", description = "Retorna todas las ordenes del sistema. Solo admin y empleado.")
-    public ResponseEntity<Page<OrderAdminResponseDTO>> getAll(@PageableDefault(size = 20) Pageable pageable) {
+    @Operation(summary = "Listar todas las ordenes (Admin)",
+            description = "Ordenes del sistema, con busqueda por numero o cliente, rango de fechas y orden "
+                    + "(newest, oldest, total_desc, total_asc). Solo admin y empleado.")
+    public ResponseEntity<Page<OrderAdminResponseDTO>> getAll(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String order,
+            @PageableDefault(size = 20) Pageable pageable) {
 
         return ResponseEntity
                 .status(HttpStatus.OK)
-                .body(orderService.getAll(pageable));
+                .body(orderService.getAll(new OrderListingFilter(search, from, to, order), pageable));
     }
 
     @GetMapping("/{externalId}")
@@ -139,8 +150,13 @@ public class OrderController {
     @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
     public ResponseEntity<Page<OrderSummaryDTO>> getOrdersByUser(
             @PathVariable UUID userExternalId,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String order,
             @PageableDefault(size = 20) Pageable pageable) {
 
-        return ResponseEntity.ok(orderService.getOrdersByUserId(userExternalId, pageable));
+        return ResponseEntity.ok(orderService.getOrdersByUserId(
+                userExternalId, new OrderListingFilter(search, from, to, order), pageable));
     }
 }

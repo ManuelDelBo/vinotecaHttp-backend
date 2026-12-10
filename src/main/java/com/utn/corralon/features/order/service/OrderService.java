@@ -1,5 +1,7 @@
 package com.utn.corralon.features.order.service;
 
+import com.utn.corralon.features.order.dto.OrderListingFilter;
+import com.utn.corralon.features.order.specification.OrderListingSpecification;
 import com.utn.corralon.features.notifications.service.CustomerNotifier;
 import com.utn.corralon.features.promotion.repository.PromotionRepository;
 import com.utn.corralon.config.AppTime;
@@ -274,9 +276,10 @@ public class OrderService implements IOrderService {
     }
 
     @Override
-    public Page<OrderAdminResponseDTO> getAll(Pageable pageable) {
+    public Page<OrderAdminResponseDTO> getAll(OrderListingFilter filter, Pageable pageable) {
 
-        return orderRepository.findAll(PageRequests.of(pageable, NEWEST_FIRST))
+        return orderRepository.findAll(OrderListingSpecification.of(filter, null),
+                        PageRequests.of(pageable, OrderListingSpecification.sort(filter.order())))
                 .map(orderMapper::toAdminResponse);
     }
 
@@ -426,14 +429,14 @@ public class OrderService implements IOrderService {
                 .orElse(null);
     }
     @Override
-    public Page<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId, Pageable pageable) {
+    public Page<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId, OrderListingFilter filter, Pageable pageable) {
 
         UserEntity user = userRepository.findByExternalId(userExternalId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found with ID: ", userExternalId));
 
-        return orderRepository
-                .findByUser_ExternalId(userExternalId, PageRequests.of(pageable, NEWEST_FIRST))
+        return orderRepository.findAll(OrderListingSpecification.of(filter, userExternalId),
+                        PageRequests.of(pageable, OrderListingSpecification.sort(filter.order())))
                 .map(orderMapper::toSummary);
     }
 
