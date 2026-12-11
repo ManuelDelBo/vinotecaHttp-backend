@@ -45,6 +45,10 @@ npm install
 
 Con Docker, `docker compose up -d mysql mailhog` levanta MySQL (en `localhost:3307`) y MailHog (SMTP en `1025`, bandeja en `http://localhost:8025`). El servicio `app` de `compose.yaml` solo se levanta con `docker compose --profile app up`.
 
+**Puertos y credenciales de Docker.** MySQL (`3307`) y MailHog (`1025` y `8025`) se publican solo en `127.0.0.1`: IntelliJ y Workbench llegan, otros equipos de la red no. Dentro de Compose, `app` usa la red interna (`mysql:3306`). `compose.yaml` exige `DB_PASSWORD` y `MYSQL_ROOT_PASSWORD` en el `.env`: sin ellas se detiene en vez de crear una base con `root`/`password`. Ese valor solo se aplica al crear el volumen; uno existente conserva las suyas. Por usuarios: MySQL ejecuta `mysqld` como `mysql`, MailHog como `mailhog` y la imagen de la app como `app`, ninguno como root.
+
+**Desde IntelliJ.** El proyecto incluye `spring-boot-docker-compose`: al arrancar la API con el IDE o `mvn spring-boot:run`, Spring Boot ejecuta `docker compose up` sobre `compose.yaml` (levanta `mysql` y `mailhog`, no `app`, que es de un perfil) y usa ese MySQL para la conexión. Al detener la API, detiene esos contenedores sin borrar el volumen. Con Docker apagado la API no arranca por esto. Para usar un MySQL propio habría que desactivarlo con `spring.docker.compose.enabled=false`; no se cambió.
+
 ## 3. Configuración
 
 Las variables se leen del `.env` de la raíz del backend (ignorado por Git, cargado por `application.yaml` con `spring.config.import`) o del entorno. `.env.example` es la plantilla: **no subas valores reales ni los pegues en documentos**. Las que no tienen valor por defecto son obligatorias.
@@ -199,7 +203,7 @@ No hay un despliegue de producción documentado ni verificado, y Mercado Pago es
 8. Credenciales de Cloudinary y un `CLOUDINARY_FOLDER` propios del entorno, y respaldar las imágenes junto con la base.
 9. Mercado Pago, solo si se decide habilitarlo: seguir [«Pasar a producción»](configuracion-mercadopago.md#pasar-a-produccion) y resolver antes lo que ese documento deja pendiente.
 
-El servicio `app` de `compose.yaml` no pasa al contenedor las variables `MERCADOPAGO_*` ni `APP_CORS_ALLOWED_ORIGINS`: hay que agregarlas si se usa.
+El servicio `app` de `compose.yaml` pasa al contenedor `APP_CORS_ALLOWED_ORIGINS`, `FORWARD_HEADERS_STRATEGY` y las variables `MERCADOPAGO_*_TEST`. El modo de Mercado Pago queda fijo en `test` y no se pasan las variables `*_PRODUCTION`: ese Compose no puede cobrar de verdad.
 
 ## 8. Estado y pendientes
 

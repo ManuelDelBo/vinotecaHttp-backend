@@ -4,4 +4,12 @@ target/
 .idea/
 *.iml
 uploads/
+# Secretos y datos locales: nunca al contexto de construccion.
 .env
+.env.*
+!.env.example
+migration-reports/
+backups*/
+*.sql
+*.dump
+*.bak
