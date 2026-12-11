@@ -23,6 +23,17 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * Traduce las excepciones a respuestas HTTP. El cuerpo de error tiene tres formas, y Angular las lee en
+ * {@code shared/validation/api-error.ts} (apiErrorMessage):
+ * <ul>
+ *   <li>texto plano: reglas de negocio, 404, 409, 429 y similares; se muestra tal cual;</li>
+ *   <li>{@code {code, message, ...}}: errores que el cliente distingue por {@code code} (correo sin verificar,
+ *       precio cambiado, Mercado Pago, geocodificacion, transferencia del carrito);</li>
+ *   <li>{@code {campo: mensaje}}: validacion de campos (400); Angular arma "Revisa los siguientes datos".</li>
+ * </ul>
+ * Al agregar una excepcion, conviene elegir una de estas formas en lugar de inventar otra.
+ */
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {

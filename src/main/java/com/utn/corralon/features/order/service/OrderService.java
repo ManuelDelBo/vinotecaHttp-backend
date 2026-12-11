@@ -104,10 +104,41 @@ public class OrderService implements IOrderService {
             String checkoutRequestHash,
             List<PriceQuote> quotes) {
 
-        // =========================
-        // 1. VALIDACIONES DE DOMINIO
-        // =========================
+        validateCheckoutInput(cart, addressId, deliveryType);
 
+        AddressEntity address = deliveryType == DeliveryType.DELIVERY
+                ? resolveDeliveryAddress(cart, addressId)
+                : null;
+
+        OrderEntity order = orderMapper.toEntity(cart.getUser(), address, deliveryType);
+        order.setIdempotencyKey(idempotencyKey);
+        order.setCheckoutRequestHash(checkoutRequestHash);
+
+        if (address != null) {
+            copyDeliverySnapshot(order, address);
+        }
+
+        addPricedItems(order, cart.getCartItems(), quotes);
+
+        OrderEntity savedOrder = orderRepository.save(order);
+        orderRepository.flush();
+        discountStock(savedOrder);
+
+        OrderResponseDTO responseDTO = orderMapper.toResponseDTO(savedOrder);
+
+        // Pedido y descuento de stock van en una sola transaccion: si algo falla no queda un pedido sin stock
+        // descontado. El correo y el aviso interno se registran para despues del commit, asi que un rollback no los envia.
+        emailService.sendOrderCreatedEmail(
+                cart.getUser().getEmail(),
+                cart.getUser().getName(),
+                responseDTO
+        );
+        customerNotifier.orderCreated(savedOrder);
+
+        return responseDTO;
+    }
+
+    private void validateCheckoutInput(CartEntity cart, UUID addressId, DeliveryType deliveryType) {
         if (deliveryType == null) {
             throw new BusinessRuleException("Delivery type is required");
         }
@@ -123,63 +154,45 @@ public class OrderService implements IOrderService {
         if (deliveryType == DeliveryType.PICKUP && addressId != null) {
             throw new BusinessRuleException("Address must be null for PICKUP orders");
         }
+    }
 
-        // =========================
-        // 2. RESOLUCIÓN DE ADDRESS
-        // =========================
+    private AddressEntity resolveDeliveryAddress(CartEntity cart, UUID addressId) {
+        AddressEntity address = addressRepository.findByExternalId(addressId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Address not found with ID: ", addressId)
+                );
 
-        AddressEntity address = null;
-
-        if (deliveryType == DeliveryType.DELIVERY) {
-
-            address = addressRepository.findByExternalId(addressId)
-                    .orElseThrow(() ->
-                            new ResourceNotFoundException("Address not found with ID: ", addressId)
-                    );
-
-            if (!address.getUser().getExternalId()
-                    .equals(cart.getUser().getExternalId())) {
-                throw new BusinessRuleException("Address does not belong to user");
-            }
-
-            if (!AddressLocationRules.isDeliverable(address)) {
-                throw new BusinessRuleException(AddressLocationRules.NOT_DELIVERABLE);
-            }
+        if (!address.getUser().getExternalId()
+                .equals(cart.getUser().getExternalId())) {
+            throw new BusinessRuleException("Address does not belong to user");
         }
 
-        // =========================
-        // 3. CREAR ORDER BASE
-        // =========================
-
-        OrderEntity order = orderMapper.toEntity(
-                cart.getUser(),
-                address,
-                deliveryType
-        );
-        order.setIdempotencyKey(idempotencyKey);
-        order.setCheckoutRequestHash(checkoutRequestHash);
-
-        if (address != null) {
-            order.setDeliveryStreet(address.getStreet());
-            order.setDeliveryStreetNumber(address.getStreetNumber());
-            order.setDeliveryFloor(address.getFloor());
-            order.setDeliveryApartmentNumber(address.getApartmentNumber());
-            order.setDeliveryCity(address.getCity());
-            order.setDeliveryZipCode(address.getZipCode());
-            order.setDeliveryProvince(address.getProvince());
-            order.setDeliveryCountryCode(address.getCountryCode());
-            order.setDeliveryLatitude(address.getLatitude());
-            order.setDeliveryLongitude(address.getLongitude());
+        if (!AddressLocationRules.isDeliverable(address)) {
+            throw new BusinessRuleException(AddressLocationRules.NOT_DELIVERABLE);
         }
 
-        // =========================
-        // 4. CREAR ITEMS
-        // =========================
+        return address;
+    }
 
-        // El precio de cada linea sale de la cotizacion recibida (la MISMA que se comparo con expectedTotal): aca no se
-        // vuelve a calcular nada. subtotal es el importe final y autoritativo; unit_price es el unitario efectivo.
-        List<CartItemEntity> cartItems = cart.getCartItems();
+    /** El pedido conserva una copia de la direccion: editar o borrar la direccion despues no lo altera. */
+    private void copyDeliverySnapshot(OrderEntity order, AddressEntity address) {
+        order.setDeliveryStreet(address.getStreet());
+        order.setDeliveryStreetNumber(address.getStreetNumber());
+        order.setDeliveryFloor(address.getFloor());
+        order.setDeliveryApartmentNumber(address.getApartmentNumber());
+        order.setDeliveryCity(address.getCity());
+        order.setDeliveryZipCode(address.getZipCode());
+        order.setDeliveryProvince(address.getProvince());
+        order.setDeliveryCountryCode(address.getCountryCode());
+        order.setDeliveryLatitude(address.getLatitude());
+        order.setDeliveryLongitude(address.getLongitude());
+    }
 
+    /**
+     * El precio de cada linea sale de la cotizacion recibida (la MISMA que se comparo con expectedTotal): aca no se
+     * vuelve a calcular nada. subtotal es el importe final y autoritativo; unit_price es el unitario efectivo.
+     */
+    private void addPricedItems(OrderEntity order, List<CartItemEntity> cartItems, List<PriceQuote> quotes) {
         if (quotes == null || quotes.size() != cartItems.size()) {
             throw new IllegalStateException("Hace falta una cotizacion por cada linea del carrito.");
         }
@@ -225,10 +238,6 @@ public class OrderService implements IOrderService {
             promotionsDiscountTotal = promotionsDiscountTotal.add(quote.discountAmount());
         }
 
-        // =========================
-        // 5. TOTAL
-        // =========================
-
         BigDecimal total = items.stream()
                 .map(OrderItemEntity::getSubtotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -237,18 +246,10 @@ public class OrderService implements IOrderService {
         order.setItemsOriginalTotal(itemsOriginalTotal);
         order.setPromotionsDiscountTotal(promotionsDiscountTotal);
         order.setTotal(total);
+    }
 
-        // (NO seteamos status acá porque ya lo maneja el mapper)
-
-        // =========================
-        // 6. PERSISTENCIA + STOCK
-        // =========================
-
-        OrderEntity savedOrder = orderRepository.save(order);
-        orderRepository.flush();
-
-        // El pedido y sus items ya tienen ID: el descuento de stock queda
-        // trazado con orderId y orderItemId en la misma transaccion.
+    /** Con el pedido y sus items ya persistidos, cada descuento de stock queda trazado con orderId y orderItemId. */
+    private void discountStock(OrderEntity savedOrder) {
         for (OrderItemEntity item : savedOrder.getItems()) {
             ProductVariantEntity sold = stockService.registerSale(
                     item.getProductVariant().getExternalId(),
@@ -262,17 +263,6 @@ public class OrderService implements IOrderService {
             item.setUnitCost(sold.getAverageCost());
             item.setUnitCostSource(sold.getCostSource());
         }
-
-        OrderResponseDTO responseDTO = orderMapper.toResponseDTO(savedOrder);
-
-        emailService.sendOrderCreatedEmail(
-                cart.getUser().getEmail(),
-                cart.getUser().getName(),
-                responseDTO
-        );
-        customerNotifier.orderCreated(savedOrder);
-
-        return responseDTO;
     }
 
     @Override

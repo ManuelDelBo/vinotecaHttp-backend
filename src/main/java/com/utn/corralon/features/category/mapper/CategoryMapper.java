@@ -1,6 +1,6 @@
 package com.utn.corralon.features.category.mapper;
 
-import com.utn.corralon.features.category.dto.CategoryRequestDTO; // Importar CategoryRequestDTO
+import com.utn.corralon.features.category.dto.CategoryRequestDTO;
 import com.utn.corralon.features.category.dto.CategoryResponseDTO;
 import com.utn.corralon.features.category.entity.CategoryEntity;
 import org.modelmapper.ModelMapper;

@@ -183,7 +183,7 @@ npx ng build                 # compila y valida; avisa si se superan los presupu
 ### Estado de las pruebas (2026-12-11)
 
 - Frontend: 2180 pruebas, todas pasan.
-- Backend (`mvn test`): 709 pruebas unitarias; **una falla** de forma previa a cualquier cambio reciente: `PaymentServiceTest.pay_neverApproves_theOrderStaysPending` (el error es «La transferencia bancaria no está disponible»; la prueba probablemente no simula los datos de cobro; causa no investigada a fondo). Las pruebas de integración no se ejecutaron en esta revisión.
+- Backend (`mvn test`): 710 pruebas unitarias, todas aprobadas (2026-12-11). La que fallaba, `PaymentServiceTest.pay_neverApproves_theOrderStaysPending`, no preparaba los datos de cobro por transferencia que `pay` exige; se corrigió el test, no el código.
 
 ## 7. Producción
 

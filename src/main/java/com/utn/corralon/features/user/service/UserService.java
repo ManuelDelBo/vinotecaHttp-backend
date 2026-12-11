@@ -152,31 +152,12 @@ public class UserService implements IUserService {
         Roles currentRole = currentRoleOf(credentials);
         Roles requestedRole = dto.getRole() != null ? dto.getRole() : currentRole;
 
-        if (currentRole == Roles.ROLE_CUSTOMER) {
-            // De un cliente, un administrador solo edita nombre, apellido y email.
-            if (requestedRole != Roles.ROLE_CUSTOMER) {
-                throw new BusinessRuleException("Un cliente no puede convertirse en empleado ni en administrador.");
-            }
-            if (dto.getPassword() != null) {
-                throw new BusinessRuleException("No se puede modificar la contraseña de un cliente.");
-            }
-        } else if (requestedRole != Roles.ROLE_ADMIN && requestedRole != Roles.ROLE_EMPLOYEE) {
-            throw new BusinessRuleException("Un empleado o administrador no puede convertirse en cliente.");
-        }
+        validateAllowedRoles(currentRole, requestedRole, dto.getPassword() != null);
 
         boolean roleChanges = requestedRole != currentRole;
 
         if (roleChanges) {
-            if (actorUsername != null && actorUsername.equalsIgnoreCase(entity.getEmail())) {
-                throw new BusinessRuleException("No podés modificar tu propio rol.");
-            }
-
-            // Quitarle el rol a un administrador es, para el sistema, lo mismo
-            // que deshabilitarlo: tiene que quedar otro activo. Misma
-            // comprobacion con lock que la baja.
-            if (currentRole == Roles.ROLE_ADMIN) {
-                ensureAnotherActiveAdminRemains(credentials, externalId);
-            }
+            validateRoleChange(entity, credentials, currentRole, actorUsername);
         }
 
         String newEmail = dto.getEmail().trim();
@@ -189,24 +170,9 @@ public class UserService implements IUserService {
         entity.setName(dto.getName().trim());
         entity.setLastName(dto.getLastName().trim());
 
-        // Correo: el del personal se cambia en el acto (responde el administrador). El de un cliente
-        // verificado sigue vigente hasta que confirme el nuevo desde su casilla. El de un cliente
-        // pendiente se corrige y se vuelve a pedir la verificacion.
-        boolean emailChangePending = false;
-        boolean reverifyRegistration = false;
-
-        if (emailChanges) {
-            if (currentRole != Roles.ROLE_CUSTOMER) {
-                entity.setEmail(newEmail);
-                credentials.setUsername(newEmail);
-            } else if (entity.getEmailVerifiedAt() == null) {
-                entity.setEmail(newEmail);
-                credentials.setUsername(newEmail);
-                reverifyRegistration = true;
-            } else {
-                emailChangePending = true;
-            }
-        }
+        EmailChange emailChange = emailChanges
+                ? applyEmailChange(entity, credentials, currentRole, newEmail)
+                : EmailChange.NONE;
 
         boolean passwordChanged = dto.getPassword() != null
                 && !passwordEncoder.matches(dto.getPassword(), entity.getPassword());
@@ -236,17 +202,70 @@ public class UserService implements IUserService {
             customerNotifier.passwordChanged(updated);
         }
 
-        if (reverifyRegistration) {
+        if (emailChange == EmailChange.REVERIFY_REGISTRATION) {
             emailVerification.sendRegistrationVerification(updated);
-        } else if (emailChangePending) {
+        } else if (emailChange == EmailChange.PENDING_CONFIRMATION) {
             emailVerification.sendEmailChangeConfirmation(updated, newEmail);
         }
 
         UserResponseDTO response = userMapper.toResponse(updated, credentials);
-        if (emailChangePending) {
+        if (emailChange == EmailChange.PENDING_CONFIRMATION) {
             response.setPendingEmail(newEmail);
         }
         return response;
+    }
+
+    /** Que paso con el correo en una edicion hecha por un administrador. */
+    private enum EmailChange {
+        /** El correo no cambio, o se cambio en el acto (personal): no hay nada que enviar. */
+        NONE,
+        /** Cliente que todavia no verifico su cuenta: se corrige el correo y se vuelve a pedir la verificacion. */
+        REVERIFY_REGISTRATION,
+        /** Cliente verificado: sigue vigente el correo anterior hasta que confirme el nuevo desde su casilla. */
+        PENDING_CONFIRMATION
+    }
+
+    /** De un cliente, un administrador solo edita nombre, apellido y correo; el personal no puede pasar a cliente. */
+    private void validateAllowedRoles(Roles currentRole, Roles requestedRole, boolean passwordRequested) {
+        if (currentRole == Roles.ROLE_CUSTOMER) {
+            if (requestedRole != Roles.ROLE_CUSTOMER) {
+                throw new BusinessRuleException("Un cliente no puede convertirse en empleado ni en administrador.");
+            }
+            if (passwordRequested) {
+                throw new BusinessRuleException("No se puede modificar la contraseña de un cliente.");
+            }
+        } else if (requestedRole != Roles.ROLE_ADMIN && requestedRole != Roles.ROLE_EMPLOYEE) {
+            throw new BusinessRuleException("Un empleado o administrador no puede convertirse en cliente.");
+        }
+    }
+
+    private void validateRoleChange(UserEntity entity, CredentialsEntity credentials, Roles currentRole,
+                                    String actorUsername) {
+        if (actorUsername != null && actorUsername.equalsIgnoreCase(entity.getEmail())) {
+            throw new BusinessRuleException("No podés modificar tu propio rol.");
+        }
+
+        // Quitarle el rol a un administrador es, para el sistema, lo mismo
+        // que deshabilitarlo: tiene que quedar otro activo. Misma
+        // comprobacion con lock que la baja.
+        if (currentRole == Roles.ROLE_ADMIN) {
+            ensureAnotherActiveAdminRemains(credentials, entity.getExternalId());
+        }
+    }
+
+    private EmailChange applyEmailChange(UserEntity entity, CredentialsEntity credentials, Roles currentRole,
+                                         String newEmail) {
+        if (currentRole != Roles.ROLE_CUSTOMER) {
+            entity.setEmail(newEmail);
+            credentials.setUsername(newEmail);
+            return EmailChange.NONE;
+        }
+        if (entity.getEmailVerifiedAt() == null) {
+            entity.setEmail(newEmail);
+            credentials.setUsername(newEmail);
+            return EmailChange.REVERIFY_REGISTRATION;
+        }
+        return EmailChange.PENDING_CONFIRMATION;
     }
 
     private Roles currentRoleOf(CredentialsEntity credentials) {
