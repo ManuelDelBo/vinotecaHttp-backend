@@ -80,7 +80,7 @@ public class ProductController {
     @PutMapping("/{externalId}")
     @Operation(summary = "Actualizar producto", description = "Actualiza los datos de un producto existente")
     @ApiResponses({
-            @ApiResponse(responseCode = "201", description = "Producto actualizado"),
+            @ApiResponse(responseCode = "200", description = "Producto actualizado"),
             @ApiResponse(responseCode = "404", description = "Producto no encontrado")
     })
     public ResponseEntity<ProductResponseDTO> update(
@@ -88,7 +88,7 @@ public class ProductController {
             @Valid
             @RequestBody ProductRequestDTO productRequestDTO) {
         return ResponseEntity
-                .status(HttpStatus.CREATED)
+                .status(HttpStatus.OK)
                 .body(productService.update(externalId, productRequestDTO)
         );
     }

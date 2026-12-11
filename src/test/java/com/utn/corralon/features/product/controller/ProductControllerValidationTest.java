@@ -61,7 +61,7 @@ class ProductControllerValidationTest {
         mockMvc.perform(put("/api/products/{id}", PRODUCT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(productJson("\"Malbec Reserva\"", "null", RELATED_ID, RELATED_ID, RELATED_ID)))
-                .andExpect(status().is2xxSuccessful());
+                .andExpect(status().isOk());
 
         verify(productService).update(eq(PRODUCT_ID), any());
     }

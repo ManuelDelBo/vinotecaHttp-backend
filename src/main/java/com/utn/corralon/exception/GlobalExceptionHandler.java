@@ -33,6 +33,10 @@ import java.util.Map;
  *   <li>{@code {campo: mensaje}}: validacion de campos (400); Angular arma "Revisa los siguientes datos".</li>
  * </ul>
  * Al agregar una excepcion, conviene elegir una de estas formas en lugar de inventar otra.
+ * <p>
+ * Los 401 no pasan por aca: los emiten {@code RestAuthenticationEntryPoint} y {@code JwtAuthenticationFilter} con
+ * {@code {error, status, path}}. Angular los distingue por el codigo (cierra la sesion) y no muestra ese cuerpo.
+ * El 403 de {@link UnauthorizedException} es "autenticado, pero sin acceso a ese recurso".
  */
 @Slf4j
 @RestControllerAdvice
