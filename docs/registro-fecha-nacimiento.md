@@ -43,7 +43,7 @@ La segunda contraseña («Repetir contraseña») es **solo del frontend**: no se
 
 `db/manual/etapa4/` (`V4_01`, `V4_99`, rollback `V4_90`), ver su [README](../db/manual/etapa4/README.md). Resumen:
 
-1. Backup lógico completo y verificado de `corralon_db`.
+1. Backup lógico completo y verificado de la base de desarrollo (entonces `corralon_db`, hoy `vinoteca_bd`).
 2. `V4_01__birth_date.sql` **completo y en una sola sesión**: agrega `users.birth_date`, asigna a **todos los usuarios existentes la misma fecha ficticia (hoy menos 18 años)** y la deja `NOT NULL`. No toca ninguna otra columna.
 3. `V4_99__postvalidacion.sql`: sin `FALTANTE` ni `ERROR`.
 4. Recién entonces, desplegar esta versión (arranca con `ddl-auto=validate` y no inicia sin la columna).

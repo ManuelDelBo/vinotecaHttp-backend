@@ -1,6 +1,6 @@
 # Guía final: instalación, configuración, ejecución y operación
 
-Cubre el backend (`corralon-api-utn`) y, en lo necesario, el frontend (`vinoteca-api`, repositorio aparte, con su propio README). Estado verificado contra el código el 2026-12-11. Los nombres `corralon-*` y `corralon_db` son heredados del nombre original del repositorio.
+Cubre el backend (`corralon-api-utn`) y, en lo necesario, el frontend (`vinoteca-api`, repositorio aparte, con su propio README). Estado verificado contra el código el 2026-12-11. Los nombres `corralon-*` son heredados del nombre original del repositorio. La base de desarrollo es `vinoteca_bd`; `corralon_db` es su nombre anterior y se conserva como respaldo.
 
 ## Índice
 
@@ -57,7 +57,7 @@ Las variables se leen del `.env` de la raíz del backend (ignorado por Git, carg
 
 | Variable | Descripción | Por defecto |
 |---|---|---|
-| `DB_HOST`, `DB_PORT`, `DB_NAME` | Dirección y nombre de la base | `localhost`, `3306`, `corralon_db` |
+| `DB_HOST`, `DB_PORT`, `DB_NAME` | Dirección y nombre de la base | `localhost`, `3306`, `vinoteca_bd` |
 | `DB_USER`, `DB_PASSWORD` | Credenciales de la base | `user`, `password` (cambiarlas) |
 | `MYSQL_ROOT_PASSWORD` | Solo para `docker compose` | — |
 | `JWT_SECRET` | Clave de firma de los tokens (larga, aleatoria, distinta en cada entorno) | **requerida** |
@@ -217,7 +217,7 @@ El servicio `app` de `compose.yaml` pasa al contenedor `APP_CORS_ALLOWED_ORIGINS
 - **Ofertas por correo:** el envío masivo de promociones está bloqueado (`MAIL_PROMOTIONS_ENABLED=false`). El módulo `offer` anterior sigue en el backend y no lo usa el frontend.
 - **Instalación:** no hay un instalador único de la base desde cero; falta la carpeta `.mvn/wrapper` (por eso no funciona `mvnw`); no hay procedimiento para crear el primer administrador.
 - **Docker:** el servicio `app` de `compose.yaml` es una alternativa sin verificar en esta revisión.
-- **Nombres heredados:** el paquete `com.utn.corralon`, el `artifactId` `corralon`, la base `corralon_db` y los contenedores `corralon-*` conservan el nombre original a propósito; renombrarlos es una tarea aparte con su propio plan.
+- **Nombres heredados:** el paquete `com.utn.corralon`, el `artifactId` `corralon` y los contenedores `corralon-*` conservan el nombre original a propósito; renombrarlos es una tarea aparte con su propio plan.
 
 Los trabajos terminados (migración a Cloudinary, retiro del almacenamiento local, pendientes del Sprint 2) se conservan en [`historico/`](historico).
 

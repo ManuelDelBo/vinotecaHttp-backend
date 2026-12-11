@@ -9,7 +9,7 @@ services:
     # Solo se aplican al crear el volumen por primera vez; un volumen existente conserva las suyas.
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Definir MYSQL_ROOT_PASSWORD en el .env}
-      MYSQL_DATABASE: ${DB_NAME:-corralon_db}
+      MYSQL_DATABASE: ${DB_NAME:-vinoteca_bd}
       MYSQL_USER: ${DB_USER:-user}
       MYSQL_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en el .env}
     # Verifica que MySQL esté listo antes de arrancar la app
@@ -45,7 +45,7 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       DB_HOST: mysql
       DB_PORT: 3306
-      DB_NAME: ${DB_NAME:-corralon_db}
+      DB_NAME: ${DB_NAME:-vinoteca_bd}
       DB_USER: ${DB_USER:-user}
       DB_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en el .env}
       # Correo: por defecto MailHog (servicio "mailhog" de este compose; bandeja en

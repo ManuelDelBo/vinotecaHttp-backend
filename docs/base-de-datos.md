@@ -2,7 +2,7 @@
 
 Modelo de datos, scripts SQL, entornos y respaldos. Para el código que usa estas tablas, ver [arquitectura.md](arquitectura.md).
 
-Estado verificado el 2026-12-11 contra el código y, en solo lectura, contra la base de desarrollo `corralon_db` (MySQL 8.0.46).
+Estado verificado el 2026-12-11 contra el código y, en solo lectura, contra la base de desarrollo (MySQL 8.0.46). Desde el 2026-12-11 se llama `vinoteca_bd`; `corralon_db` es una copia idéntica que se conserva como respaldo.
 
 ## Cómo se administra el esquema
 
@@ -101,7 +101,7 @@ Secuencia dentro de una etapa: `_00` (guardar la salida) → respaldo verificado
 
 ### Estado en la base de desarrollo
 
-Comprobado el 2026-12-11 en solo lectura: la base `corralon_db` tiene los 38 objetos esperados y las columnas, tablas y valores de ENUM característicos de las etapas 2 a 20, y el backend actual arranca contra ella con `validate`.
+Comprobado el 2026-12-11 en solo lectura: la base `corralon_db` (hoy `vinoteca_bd`) tiene los 38 objetos esperados y las columnas, tablas y valores de ENUM característicos de las etapas 2 a 20, y el backend actual arranca contra ella con `validate`.
 
 Los `README` de las etapas **2 a 8** y el de la **20** conservan el estado que tenían cuando se escribieron («no ejecutada», «pendiente»): son un registro histórico y no se reescribieron. Las etapas 9 a 19 registran sus fechas de aplicación (3, 7 y 8 de diciembre de 2026).
 
@@ -110,7 +110,7 @@ Los `README` de las etapas **2 a 8** y el de la **20** conservan el estado que t
 | | Desarrollo | Integración y esquema (pruebas) |
 |---|---|---|
 | Servidor | El `mysql` de `compose.yaml` (contenedor `corralon-mysql`, `localhost:3307`) o un MySQL local propio | Un `mysqld` **exclusivo**, `127.0.0.1:3316`, creado fuera del repositorio (`%USERPROFILE%\mysql-it`) |
-| Esquema | `corralon_db` (valor por defecto de `DB_NAME`) | `corralon_it_test` (integración) y `corralon_it_schema_test` (verificación del esquema) |
+| Esquema | `vinoteca_bd` (valor por defecto de `DB_NAME`) | `corralon_it_test` (integración) y `corralon_it_schema_test` (verificación del esquema) |
 | Cómo se arma el esquema | Scripts de `db/manual/`, a mano | Integración: Hibernate lo crea y lo borra (`create-drop`). Verificación: línea base + scripts + `validate` |
 | Quién lo usa | La aplicación y el desarrollador | Las pruebas de integración y `scripts/verify-schema.ps1` |
 
@@ -130,17 +130,17 @@ Comandos usados en las etapas 12 a 19 (PowerShell, desde la raíz del backend; e
 
 ```powershell
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-docker exec corralon-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysqldump -uroot --single-transaction --routines --triggers --default-character-set=utf8mb4 --result-file=/tmp/respaldo.sql corralon_db'
-docker cp corralon-mysql:/tmp/respaldo.sql "..\backups-db\corralon_db_pre-VN-$stamp.sql"
-Get-Content "..\backups-db\corralon_db_pre-VN-$stamp.sql" -Tail 1
-Get-FileHash "..\backups-db\corralon_db_pre-VN-$stamp.sql"
+docker exec corralon-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysqldump -uroot --single-transaction --routines --triggers --events --default-character-set=utf8mb4 --result-file=/tmp/respaldo.sql vinoteca_bd'
+docker cp corralon-mysql:/tmp/respaldo.sql "..\backups-db\vinoteca_bd_pre-VN-$stamp.sql"
+Get-Content "..\backups-db\vinoteca_bd_pre-VN-$stamp.sql" -Tail 1
+Get-FileHash "..\backups-db\vinoteca_bd_pre-VN-$stamp.sql"
 ```
 
 Para restaurar (con el backend detenido). **Borra la base actual y la reemplaza por el respaldo:**
 
 ```powershell
-docker cp "..\backups-db\corralon_db_pre-VN-AAAAMMDD-HHMMSS.sql" corralon-mysql:/tmp/restore.sql
-docker exec corralon-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot -e "DROP DATABASE corralon_db; CREATE DATABASE corralon_db CHARACTER SET utf8mb4;" && MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot --default-character-set=utf8mb4 corralon_db < /tmp/restore.sql'
+docker cp "..\backups-db\vinoteca_bd_pre-VN-AAAAMMDD-HHMMSS.sql" corralon-mysql:/tmp/restore.sql
+docker exec corralon-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot -e "DROP DATABASE vinoteca_bd; CREATE DATABASE vinoteca_bd CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;" && MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot --default-character-set=utf8mb4 vinoteca_bd < /tmp/restore.sql'
 ```
 
 Si usás un MySQL local en lugar del contenedor, el equivalente es `mysqldump` y `mysql` con tu propio usuario. Las imágenes **no** están en la base: viven en Cloudinary y se respaldan aparte ([imagenes-cloudinary.md](imagenes-cloudinary.md)).
@@ -148,5 +148,5 @@ Si usás un MySQL local en lugar del contenedor, el equivalente es `mysqldump` y
 ## Limitaciones conocidas
 
 - **No hay un instalador único desde cero.** `db/manual/etapa2/baseline/` contiene una línea base *reconstruida* (el esquema previo a la etapa 2) y datos de ejemplo, y `scripts/verify-schema.ps1` la usa junto con los scripts de las **etapas 2 a 12** en una base descartable. Las etapas 13 a 20 no están cubiertas por ese script. Aplicar todo en una base nueva no se verificó de punta a punta; la etapa 13 corrige datos de la base de desarrollo y **no corresponde** aplicarla en una base nueva.
-- El estado de las etapas 2 a 8 y 20 en `corralon_db` se infiere por la presencia de sus objetos, no por un registro de aplicación: no hay una tabla de versiones de esquema.
-- Hay otra forma de tener un esquema para probar: restaurar un respaldo de `corralon_db` (ver arriba).
+- El estado de las etapas 2 a 8 y 20 en `vinoteca_bd` se infiere por la presencia de sus objetos, no por un registro de aplicación: no hay una tabla de versiones de esquema.
+- Hay otra forma de tener un esquema para probar: restaurar un respaldo de `vinoteca_bd` (ver arriba).

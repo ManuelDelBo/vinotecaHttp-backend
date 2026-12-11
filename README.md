@@ -86,7 +86,7 @@ copy .env.example .env
 
 | Variable | Obligatoria | Para qué |
 |---|---|---|
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | sí | Conexión a MySQL. Por defecto `localhost:3306`, base `corralon_db` (nombre heredado; podés usar otro) |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | sí | Conexión a MySQL. Por defecto `localhost:3306`, base `vinoteca_bd` (la anterior, `corralon_db`, se conserva como respaldo) |
 | `JWT_SECRET`, `JWT_EXPIRATION` | sí | Clave de firma (larga y aleatoria) y vida del token en milisegundos (`3600000` = 1 h) |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | sí | Almacenamiento de imágenes. `CLOUDINARY_FOLDER` separa los recursos de cada entorno |
 | `APP_CORS_ALLOWED_ORIGINS`, `APP_FRONTEND_URL` | no | Dirección del frontend (`http://localhost:4200` por defecto) |
