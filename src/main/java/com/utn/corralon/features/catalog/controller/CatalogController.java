@@ -46,6 +46,7 @@ public class CatalogController {
     private final ISupplierService supplierService;
     private final IProductService productService;
     private final IProductVariantService productVariantService;
+    private final com.utn.corralon.features.catalog.service.BestSellerService bestSellerService;
 
     @GetMapping("/categories")
     @Operation(summary = "Categorias activas", description = "Opciones de filtro por categoria")
@@ -89,6 +90,13 @@ public class CatalogController {
             @PageableDefault(size = 12) Pageable pageable) {
         return ResponseEntity.ok(productService.searchCatalog(new ProductListingFilter(
                 name, categoryId, brandId, supplierId, ids, minPrice, maxPrice, inStock, order), pageable));
+    }
+
+    @GetMapping("/products/best-sellers")
+    @Operation(summary = "Productos mas vendidos",
+            description = "Productos a la venta ordenados por unidades vendidas (pagos aprobados). Sin cifras de venta")
+    public ResponseEntity<List<ProductResponseDTO>> getBestSellers(@RequestParam(defaultValue = "12") int limit) {
+        return ResponseEntity.ok(bestSellerService.bestSellers(limit));
     }
 
     @GetMapping("/products/{productId}/variants")
