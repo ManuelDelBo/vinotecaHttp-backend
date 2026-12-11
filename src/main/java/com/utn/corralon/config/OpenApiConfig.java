@@ -21,18 +21,16 @@ public class OpenApiConfig {
 
         return new OpenAPI()
                 .info(new Info()
-                        .title("Corralon API")
+                        .title("Vinoteca HTTP API")
                         .version("1.0.0")
-                        .description("API REST para la gestion de un corralon - Proyecto UTN")
+                        .description("API REST para la gestion de una vinoteca - Proyecto UTN")
                         .contact(new Contact()
-                                .name("Equipo Corralon")
-                                .email("corralon@utn.edu.ar"))
+                                .name("Equipo Vinoteca HTTP"))
                         .license(new License()
                                 .name("Apache 2.0")
                                 .url("https://www.apache.org/licenses/LICENSE-2.0")))
                 .servers(List.of(
-                        new Server().url("http://localhost:8081").description("Servidor local de desarrollo"),
-                        new Server().url("https://api.corralon.com").description("Servidor de produccion")))
+                        new Server().url("http://localhost:8081").description("Servidor local de desarrollo")))
                 .addSecurityItem(new SecurityRequirement().addList(securitySchemeName))
                 .components(new io.swagger.v3.oas.models.Components()
                         .addSecuritySchemes(securitySchemeName,

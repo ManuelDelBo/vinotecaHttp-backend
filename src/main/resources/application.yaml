@@ -1,6 +1,6 @@
 spring:
   application:
-    name: corralon
+    name: vinoteca-http
 
   config:
     # Carga el .env local (formato properties) para que funcione igual desde

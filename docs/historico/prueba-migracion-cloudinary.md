@@ -1,6 +1,6 @@
 # Primera prueba controlada: migrar una sola imagen
 
-> **Documento histórico.** La migración terminó el 3/12/2026 y el almacenamiento local se retiró: estos pasos ya no se pueden ejecutar. Ver [imagenes-cloudinary.md](imagenes-cloudinary.md).
+> **Documento histórico.** La migración terminó el 3/12/2026 y el almacenamiento local se retiró: estos pasos ya no se pueden ejecutar. Ver [imagenes-cloudinary.md](../imagenes-cloudinary.md).
 
 **Estado: preparado, no ejecutado.** El paso 5 requiere autorización expresa. El proveedor sigue en `local` durante toda la prueba.
 

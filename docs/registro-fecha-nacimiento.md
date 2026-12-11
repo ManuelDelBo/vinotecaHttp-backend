@@ -48,4 +48,4 @@ La segunda contraseña («Repetir contraseña») es **solo del frontend**: no se
 3. `V4_99__postvalidacion.sql`: sin `FALTANTE` ni `ERROR`.
 4. Recién entonces, desplegar esta versión (arranca con `ddl-auto=validate` y no inicia sin la columna).
 
-Se verificó **solo en una base descartable** (`scripts/verify-schema.ps1`). **No se aplicó en la base de desarrollo.**
+Se verificó **solo en una base descartable** (`scripts/verify-schema.ps1`). Verificado el 2026-12-11 en solo lectura: la columna `users.birth_date` **existe** en la base de desarrollo; la fecha de aplicación no está registrada aquí.

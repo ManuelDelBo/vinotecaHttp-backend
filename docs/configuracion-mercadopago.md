@@ -2,8 +2,10 @@
 
 Hoy se usa **solo Sandbox, sin dinero real**; la configuracion de produccion existe pero esta vacia. El backend crea
 orders, recibe webhooks firmados, consulta la order a Mercado Pago, confirma o rechaza el pago, registra reembolsos y
-contracargos, concilia y protege el vencimiento. **Falta la validacion en Sandbox** (ver el final) y el frontend
-muestra «Proximamente»: **no habilitarlo para clientes**.
+contracargos, concilia y protege el vencimiento. **La validacion en Sandbox esta en curso**: hubo compras de prueba aprobadas (ver «Sandbox permanente» al final) y quedan
+puntos sin confirmar (ver «Pendiente de confirmar en Sandbox»). En el frontend, Mercado Pago solo se ofrece con
+`mercadoPagoEnabled: true`, que hoy esta unicamente en `environment.ts` (desarrollo); en produccion esta apagado.
+**No habilitarlo para clientes reales.**
 
 ## Variables
 

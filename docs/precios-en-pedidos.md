@@ -59,4 +59,4 @@ subtotal y total), en el detalle del pedido, el carrito, el checkout y el correo
 
 `db/manual/etapa6` (`V6_01`, `V6_99`, rollback `V6_90`) se aplica **antes** de desplegar esta versión: la aplicación arranca con
 `ddl-auto=validate` y no inicia sin las columnas. Requiere backup verificado.
-**Pendiente de aplicar en la base de desarrollo** (requiere autorización explícita).
+Verificado el 2026-12-11 en solo lectura: las columnas de esta etapa **existen** en la base de desarrollo; la fecha de aplicación no está registrada aquí.

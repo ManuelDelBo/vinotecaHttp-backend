@@ -100,5 +100,5 @@ carrito de invitado sigue en el navegador original).
 ## Despliegue
 
 `db/manual/etapa5` (`V5_01`, `V5_99`, rollback `V5_90`) se aplica **antes** de desplegar esta versión: la aplicación
-arranca con `ddl-auto=validate` y no inicia sin `cart_transfers`. Requiere un backup verificado. **Pendiente de
-aplicar en la base de desarrollo** (requiere autorización explícita).
+arranca con `ddl-auto=validate` y no inicia sin `cart_transfers`. Requiere un backup verificado. Verificado el
+2026-12-11 en solo lectura: la tabla `cart_transfers` **existe** en la base de desarrollo; la fecha de aplicación no está registrada aquí.

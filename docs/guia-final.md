@@ -1,6 +1,6 @@
-# Guía final: instalación, configuración, ejecución y pruebas
+# Guía final: instalación, configuración, ejecución y operación
 
-Esta guía cubre el backend (`corralon-api-utn`) y el frontend (`vinoteca-api`, repositorio aparte).
+Cubre el backend (`corralon-api-utn`) y, en lo necesario, el frontend (`vinoteca-api`, repositorio aparte, con su propio README). Estado verificado contra el código el 2026-12-11. Los nombres `corralon-*` y `corralon_db` son heredados del nombre original del repositorio.
 
 ## Índice
 
@@ -11,7 +11,7 @@ Esta guía cubre el backend (`corralon-api-utn`) y el frontend (`vinoteca-api`, 
 5. [Ejecución](#5-ejecución)
 6. [Pruebas](#6-pruebas)
 7. [Producción](#7-producción)
-8. [Funcionalidades pendientes y limitaciones](#8-funcionalidades-pendientes-y-limitaciones)
+8. [Estado y pendientes](#8-estado-y-pendientes)
 9. [Solución de problemas](#9-solución-de-problemas)
 
 ---
@@ -21,94 +21,110 @@ Esta guía cubre el backend (`corralon-api-utn`) y el frontend (`vinoteca-api`, 
 | Componente | Versión | Para qué |
 |---|---|---|
 | JDK | 21 o superior | Compilar y ejecutar el backend |
-| Maven | 3.9+ (o el `mvnw` incluido) | Build y pruebas |
-| MySQL | 8.0 | Base de la aplicación y, aparte, la de pruebas |
-| Node.js y npm | los de Angular 22 | Frontend |
+| Maven | 3.9+ (o el que trae IntelliJ) | Build y pruebas. **No uses `./mvnw`:** al repositorio le falta la carpeta `.mvn/wrapper` |
+| MySQL | 8.0 | Base de la aplicación y, aparte, la de pruebas de integración |
+| Node.js y npm | los que pide Angular 22 | Frontend |
 | PowerShell | 5.1+ (Windows) | Scripts de `scripts/` |
+| Docker | opcional | `compose.yaml` levanta MySQL y MailHog para desarrollo; las pruebas **no** lo usan |
 
-Docker **no es necesario**: ni para ejecutar ni para probar. (El `compose.yaml` es una alternativa opcional.)
+También hace falta una cuenta de **Cloudinary** (gratuita alcanza): las imágenes no se guardan en disco.
 
 ## 2. Instalación
 
-**Backend**
-
 ```powershell
+# Backend
 git clone <repositorio-backend> corralon-api-utn
 cd corralon-api-utn
-copy .env.example .env      # completar valores (incluidas las CLOUDINARY_*), ver sección 3
-```
+copy .env.example .env      # completar valores (ver sección 3)
 
-**Frontend**
-
-```powershell
+# Frontend
 git clone <repositorio-frontend> vinoteca-api
 cd vinoteca-api
 npm install
 ```
 
+Con Docker, `docker compose up -d mysql mailhog` levanta MySQL (en `localhost:3307`) y MailHog (SMTP en `1025`, bandeja en `http://localhost:8025`). El servicio `app` de `compose.yaml` solo se levanta con `docker compose --profile app up`.
+
 ## 3. Configuración
 
-### Backend (`.env` en la raíz o variables de entorno)
+Las variables se leen del `.env` de la raíz del backend (ignorado por Git, cargado por `application.yaml` con `spring.config.import`) o del entorno. `.env.example` es la plantilla: **no subas valores reales ni los pegues en documentos**. Las que no tienen valor por defecto son obligatorias.
+
+### Base, seguridad y servidor
 
 | Variable | Descripción | Por defecto |
 |---|---|---|
 | `DB_HOST`, `DB_PORT`, `DB_NAME` | Dirección y nombre de la base | `localhost`, `3306`, `corralon_db` |
-| `DB_USER`, `DB_PASSWORD` | Credenciales de la base | `user`, — |
-| `JWT_SECRET` | Clave de firma (larga, aleatoria, distinta por entorno) | **requerida** |
-| `JWT_EXPIRATION` | Vida del token en ms | **requerida** (`3600000` = 1 h) |
-| `SPRING_PROFILES_ACTIVE` | Perfil. `prod` desactiva Swagger/OpenAPI | vacío = desarrollo |
+| `DB_USER`, `DB_PASSWORD` | Credenciales de la base | `user`, `password` (cambiarlas) |
+| `MYSQL_ROOT_PASSWORD` | Solo para `docker compose` | — |
+| `JWT_SECRET` | Clave de firma de los tokens (larga, aleatoria, distinta en cada entorno) | **requerida** |
+| `JWT_EXPIRATION` | Vida del token en ms (`3600000` = 1 h) | **requerida** |
+| `SPRING_PROFILES_ACTIVE` | `prod` desactiva Swagger/OpenAPI | vacío = desarrollo |
 | `APP_CORS_ALLOWED_ORIGINS` | Orígenes del frontend, separados por coma | `http://localhost:4200` |
-| `APP_FRONTEND_URL` | URL base del frontend (botones de los correos) | `http://localhost:4200` |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Almacenamiento de imágenes (ver `docs/imagenes-cloudinary.md`) | **requeridas** |
-| `CLOUDINARY_FOLDER` | Carpeta raíz en Cloudinary | `vinoteca` |
-| `GEOAPIFY_API_KEY` | Búsqueda de direcciones, opcional (ver `docs/geocodificacion.md`) | vacía |
+| `APP_FRONTEND_URL` | URL base del frontend (enlaces de los correos) | `http://localhost:4200` |
 | `APP_BASE_URL` | URL pública de la API | `http://localhost:8080` |
-| `ORDER_EXPIRATION_ENABLED` | Activa el proceso que vence pedidos | `true` |
-| `FORWARD_HEADERS_STRATEGY` | `framework` solo detrás de un proxy de confianza | `none` |
-| `MAIL_ENABLED` | Activa el envío de correos | `false` |
-| `MAIL_HOST`, `MAIL_PORT` | Servidor SMTP: Brevo `smtp-relay.brevo.com:587` o MailHog `localhost:1025` | `localhost`, `1025` |
-| `MAIL_USERNAME`, `MAIL_PASSWORD` | Credenciales SMTP (con usuario: autenticación + STARTTLS). Solo por entorno | vacías |
-| `MAIL_FROM`, `MAIL_FROM_NAME` | Remitente verificado en el proveedor y nombre visible | —, `Vinoteca` |
+| `FORWARD_HEADERS_STRATEGY` | `framework` solo detrás de un proxy inverso de confianza | `none` |
+
+El servidor escucha en el puerto **8081**.
+
+### Imágenes (Cloudinary, obligatorio)
+
+| Variable | Descripción | Por defecto |
+|---|---|---|
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Credenciales (Cloudinary → Dashboard → API Keys) | **requeridas** |
+| `CLOUDINARY_FOLDER` | Carpeta raíz; una distinta por cada base (`vinoteca-dev` en desarrollo) | `vinoteca` |
+| `CLOUDINARY_TIMEOUT_SECONDS`, `PENDING_DELETION_RETRY_ENABLED` | Tiempo máximo por llamada; reintento de eliminaciones pendientes | `30`, `true` |
+
+Detalle: [imagenes-cloudinary.md](imagenes-cloudinary.md).
+
+### Correo
+
+| Variable | Descripción | Por defecto |
+|---|---|---|
+| `MAIL_ENABLED` | Activa el envío. **Con `false` no sale ningún correo** | `false` |
+| `MAIL_HOST`, `MAIL_PORT` | SMTP: Brevo `smtp-relay.brevo.com:587` o MailHog `localhost:1025` | `localhost`, `1025` |
+| `MAIL_USERNAME`, `MAIL_PASSWORD` | Credenciales SMTP (con usuario: autenticación y STARTTLS) | vacías |
+| `MAIL_FROM`, `MAIL_FROM_NAME` | Remitente (verificado en el proveedor) y nombre visible | —, `Vinoteca` |
+| `MAIL_AUTH`, `MAIL_STARTTLS` | Solo para forzar el comportamiento automático | vacías |
 | `MAIL_PROMOTIONS_ENABLED` | Avisos masivos de promociones (bloqueados) | `false` |
+| `PASSWORD_RECOVERY_ENABLED`, `PASSWORD_RECOVERY_MAX_PER_HOUR` | Recuperación de contraseña (requiere `MAIL_ENABLED=true`); pedidos por hora por cuenta | `false`, `3` |
 
-Detalle de la configuración, de Brevo y MailHog, y los correos que se envían: [`configuracion-correo.md`](configuracion-correo.md).
+Brevo o MailHog se eligen solo con estas variables: [configuracion-correo.md](configuracion-correo.md), [recuperacion-contrasena.md](recuperacion-contrasena.md).
 
-Reglas fijas del negocio (en el código, no configurables): los pedidos vencen a los 60 minutos; máximo 2 pedidos pendientes por cliente; 5 intentos de login fallidos en 15 minutos bloquean el par usuario+IP.
+### Mercado Pago (solo Sandbox)
 
-El pago es **simulado** y se aprueba por defecto. Solo se rechaza con `app.payments.simulation.force-rejection=true` (útil para pruebas manuales).
+Apagado por defecto. Con `MERCADOPAGO_ENABLED=true` y `MERCADOPAGO_MODE=test`, el backend usa las variables con sufijo `_TEST`:
+
+| Variable | Descripción |
+|---|---|
+| `MERCADOPAGO_ENABLED`, `MERCADOPAGO_MODE` | Interruptor (`false`) y entorno (`test` o `production`; cualquier otro valor lo deja no disponible) |
+| `MERCADOPAGO_ACCESS_TOKEN_TEST` | Token de la aplicación de prueba. Solo en el backend |
+| `MERCADOPAGO_WEBHOOK_SECRET_TEST` | Clave secreta de los webhooks, del panel de la aplicación. Sin ella el webhook no procesa nada |
+| `MERCADOPAGO_COLLECTOR_ID_TEST` | User ID numérico de la cuenta de prueba que cobra |
+| `MERCADOPAGO_APPLICATION_ID_TEST` | Opcional: rechaza orders de otra aplicación |
+| `MERCADOPAGO_RETURN_URL_TEST` | URL **https pública** a la que vuelve el comprador; debe terminar en la ruta del frontend `/pagos/mercadopago/retorno` |
+| `MERCADOPAGO_PAYER_EMAIL_TEST` | Opcional: un correo `@testuser.com` como pagador de prueba |
+
+En modo `test` siguen valiendo, como alternativa, los nombres sin sufijo `MERCADOPAGO_COLLECTOR_ID` y `MERCADOPAGO_RETURN_URL`. Las variables `*_PRODUCTION` existen pero deben quedar vacías: **este proyecto no cobra dinero real**. La URL de los webhooks no es una variable: se configura en el panel de Mercado Pago (modo Prueba, evento *Order*) y debe llegar a `POST /api/payments/mercadopago/webhook`. En local, eso exige una URL pública (por ejemplo, un túnel); si el aviso no llega, la conciliación cada 5 minutos revisa las orders abiertas. Detalle y diagnóstico: [configuracion-mercadopago.md](configuracion-mercadopago.md).
+
+### Otras
+
+| Variable | Descripción | Por defecto |
+|---|---|---|
+| `GEOAPIFY_API_KEY` | Búsqueda de direcciones. Opcional ([geocodificacion.md](geocodificacion.md)) | vacía |
+| `ORDER_EXPIRATION_ENABLED` (`…_INTERVAL_MS`, `…_INITIAL_DELAY_MS`) | Proceso que vence pedidos | `true` (60000 ms) |
+| `INVENTORY_SNAPSHOTS_ENABLED` (`…_RETRY_MS`) | Captura diaria del inventario | `true` (900000 ms) |
+
+**Reglas fijas del negocio** (están en el código, no se configuran): los pedidos vencen a los 60 minutos (24 horas desde la creación si se elige transferencia); máximo 2 pedidos pendientes por cliente; 5 intentos de login fallidos en 15 minutos bloquean el par usuario+IP.
 
 ### Frontend
 
-La URL del backend sale de `src/environments/`:
-
-- `environment.ts` (desarrollo): `apiUrl: 'http://localhost:8081'`.
-- `environment.production.ts` (build de producción, reemplaza al anterior): **cambiar `apiUrl` por la URL pública del backend antes de desplegar.**
-
-La recuperación de contraseña se habilita en el backend con `PASSWORD_RECOVERY_ENABLED=true` (apagada por defecto, requiere `MAIL_ENABLED=true`); el frontend lo consulta en `GET /api/auth/password-recovery` y muestra u oculta «¿Olvidaste tu contraseña?». Ver [`recuperacion-contrasena.md`](recuperacion-contrasena.md).
+La URL del backend sale de `src/environments/`: `environment.ts` (desarrollo, `apiUrl: 'http://localhost:8081'`) y `environment.production.ts` (build de producción, donde **hay que cambiar `apiUrl`** antes de desplegar). Ver el README del repositorio del frontend.
 
 ## 4. Base de datos
 
-**La aplicación no crea ni modifica el esquema** (`spring.jpa.hibernate.ddl-auto=validate`). Si la base no coincide con las entidades, no arranca.
+La aplicación **no crea ni modifica el esquema** (`ddl-auto=validate`): si la base no coincide con las entidades, no arranca. El esquema se administra con los scripts de `db/manual/`, en orden por etapa y siempre con respaldo previo. El orden, el estado de cada etapa, los entornos, el respaldo y la restauración están en [base-de-datos.md](base-de-datos.md).
 
-El esquema se administra con los scripts de `db/manual/etapa2` (orden y advertencias en su [README](../db/manual/etapa2/README.md)):
-
-```
-V2_00 (solo lectura) → backup verificado → V2_01..V2_05 → V2_06A..D (opcionales) → V2_99 (postvalidación)
-```
-
-Estado de la verificación (2026-11-17): los scripts se probaron **solo en una base descartable** — línea base reconstruida de las entidades previas a la etapa 2, con datos de ejemplo — y con ellos `ddl-auto=validate` pasa con las entidades actuales; sin ellos, falla. También se probó el rollback `V2_90`. **Ningún script se ejecutó nunca en la base de desarrollo**, y hacerlo requiere autorización explícita y un backup previo.
-
-**Etapa 9 (imágenes en Cloudinary):** `db/manual/etapa9` (`V9_00`, `V9_01`, `V9_02` y sus postvalidaciones) agrega las columnas de Cloudinary y la tabla de eliminaciones pendientes. Se aplica **después** de las etapas 2 a 8 y **antes** de desplegar esta versión; ver su [README](../db/manual/etapa9/README.md).
-
-**Etapa 6 (historial de precios y descuentos en los pedidos):** `db/manual/etapa6` (`V6_01`, `V6_99`, rollback `V6_90`) agrega, de forma aditiva y nulable, el desglose de precios a `order_items` y `orders` (los pedidos históricos quedan en `NULL`) y se aplica **después** de las etapas 2 a 5 y **antes** de desplegar esta versión. Detalle y reglas: [`precios-en-pedidos.md`](precios-en-pedidos.md). Verificada solo en base descartable; pendiente de aplicar en la base de desarrollo.
-
-**Etapa 5 (carrito de invitado, VHT-46):** `db/manual/etapa5` (`V5_01`, `V5_99`, rollback `V5_90`) crea la tabla `cart_transfers` (idempotencia de la transferencia del carrito de invitado) y se aplica **después** de las etapas 2 a 4 y **antes** de desplegar esta versión; no modifica ningún dato existente. Detalle: [`carrito-invitado.md`](carrito-invitado.md). Verificada solo en base descartable; pendiente de aplicar en la base de desarrollo.
-
-**Etapa 4 (fecha de nacimiento):** `db/manual/etapa4` (`V4_01`, `V4_99`, rollback `V4_90`) se aplica **después** de la etapa 3 y asigna a los usuarios existentes una fecha ficticia (hoy menos 18 años); ver [`registro-fecha-nacimiento.md`](registro-fecha-nacimiento.md). Pendiente de aplicar en la base de desarrollo.
-
-**Etapa 3 (verificación de correo):** `db/manual/etapa3` (`V3_01`, `V3_99`, rollback `V3_90`) se aplica **después** de la etapa 2 y marca como verificados a los usuarios existentes. Se verificó solo en la base descartable; no se aplicó en la de desarrollo. Detalle y orden de despliegue: [`verificacion-correo.md`](verificacion-correo.md) y [`../db/manual/etapa3/README.md`](../db/manual/etapa3/README.md).
-
-Repetir la verificación cuando se cambien las entidades o los scripts:
+Para verificar los scripts y las entidades en una base descartable (etapas 2 a 12):
 
 ```powershell
 .\scripts\it-db.ps1 start
@@ -117,42 +133,36 @@ Repetir la verificación cuando se cambien las entidades o los scripts:
 
 ## 5. Ejecución
 
-**Backend**
+**Backend**, desde IntelliJ (ejecutar `CorralonApplication` con el directorio de trabajo en la raíz del repositorio) o desde Maven:
 
 ```powershell
-./mvnw spring-boot:run          # http://localhost:8081
+mvn spring-boot:run          # http://localhost:8081
 ```
 
 Swagger UI (solo desarrollo): `http://localhost:8081/swagger-ui.html`. Con `SPRING_PROFILES_ACTIVE=prod` no existe.
 
-**Frontend**
+**Frontend:**
 
 ```powershell
 cd vinoteca-api
-npx ng serve                    # http://localhost:4200
+npx ng serve                 # http://localhost:4200
 ```
 
-Primer ingreso: el rol `ROLE_ADMIN` y sus permisos se cargan al arrancar (`SecurityDataInitializer`). Un administrador inicial se crea directamente en la base (la aplicación no trae uno por defecto).
+**Primer ingreso.** Al arrancar, `SecurityDataInitializer` carga los permisos y los roles; **no crea ningún usuario administrador**. Un cliente se registra desde la aplicación (y debe confirmar su correo); el primer administrador hay que asignarlo directamente en la base. Ese procedimiento no está automatizado ni documentado aquí.
 
 ## 6. Pruebas
 
 ### Backend sin base de datos
 
 ```powershell
-./mvnw test
+mvn test
 ```
 
-Corre las pruebas unitarias, de controladores y de configuración. No necesita MySQL.
+Corre las pruebas unitarias, de controladores y de configuración. No necesita MySQL. Excluye `integration/`, `schemacheck/` y `smoke/` (esta última es una prueba manual de correo real, `scripts/mail-smoke.ps1`).
 
 ### Integración y concurrencia (MySQL exclusivo)
 
-Usan una instancia MySQL **independiente** de tu base de desarrollo:
-
-| | |
-|---|---|
-| Dirección | `127.0.0.1:3316` |
-| Esquema / usuario | `corralon_it_test` / `corralon_it` (permisos solo sobre ese esquema) |
-| Carpeta | `%USERPROFILE%\mysql-it` (datos, `my.ini`, contraseñas) |
+Usan una instancia MySQL **independiente** de tu base de desarrollo (`127.0.0.1:3316`, esquema `corralon_it_test`, usuario `corralon_it`; contraseña fuera del repositorio):
 
 ```powershell
 .\scripts\it-db.ps1 start
@@ -160,60 +170,67 @@ Usan una instancia MySQL **independiente** de tu base de desarrollo:
 .\scripts\it-db.ps1 stop
 ```
 
-Las pruebas **fallan** (no se saltean) si la base no está disponible, y se niegan a conectarse a cualquier base que no sea `127.0.0.1`, que use los puertos 3306 o 3307, o cuyo esquema no termine en `_test`. Más detalle y la forma de crear la instancia desde cero: [`pruebas-integracion.md`](pruebas-integracion.md).
-
-### Verificación del esquema SQL
-
-```powershell
-.\scripts\verify-schema.ps1
-```
-
-Recrea `corralon_it_schema_test`, carga la línea base, comprueba que `validate` falla, aplica los scripts V2, comprueba que `validate` pasa, prueba el rollback y reaplica.
+Las pruebas **fallan** (no se saltean) si la base no está disponible y se niegan a conectarse a cualquier otra. Cómo crear la instancia desde cero: [pruebas-integracion.md](pruebas-integracion.md).
 
 ### Frontend
 
 ```powershell
 cd vinoteca-api
-npx ng test --watch=false       # Vitest
-npx ng build                    # compila y valida; avisa si el bundle supera el presupuesto
+npx ng test --watch=false    # Vitest
+npx ng build                 # compila y valida; avisa si se superan los presupuestos de tamaño
 ```
+
+### Estado de las pruebas (2026-12-11)
+
+- Frontend: 2180 pruebas, todas pasan.
+- Backend (`mvn test`): 709 pruebas unitarias; **una falla** de forma previa a cualquier cambio reciente: `PaymentServiceTest.pay_neverApproves_theOrderStaysPending` (el error es «La transferencia bancaria no está disponible»; la prueba probablemente no simula los datos de cobro; causa no investigada a fondo). Las pruebas de integración no se ejecutaron en esta revisión.
 
 ## 7. Producción
 
-1. Definir `SPRING_PROFILES_ACTIVE=prod` (la imagen del `Dockerfile` ya lo trae). Desactiva Swagger y OpenAPI.
-2. `JWT_SECRET` propio, largo y aleatorio. Nunca el de desarrollo.
-3. `APP_CORS_ALLOWED_ORIGINS` con la URL real del frontend (sin comodines).
-4. Detrás de un proxy inverso (Nginx, balanceador): `FORWARD_HEADERS_STRATEGY=framework`. Sin proxy, dejar `none`: de lo contrario cualquiera podría falsificar `X-Forwarded-For` y esquivar el límite de intentos.
-5. Aplicar el esquema con los scripts V2, con backup previo y autorización (sección 4).
+No hay un despliegue de producción documentado ni verificado, y Mercado Pago está limitado a Sandbox. Si se despliega, como mínimo:
+
+1. `SPRING_PROFILES_ACTIVE=prod` (la imagen del `Dockerfile` ya lo trae): desactiva Swagger y OpenAPI.
+2. `JWT_SECRET` propio, largo y aleatorio; nunca el de desarrollo.
+3. `APP_CORS_ALLOWED_ORIGINS` con la URL real del frontend, sin comodines.
+4. Detrás de un proxy inverso: `FORWARD_HEADERS_STRATEGY=framework`. Sin proxy, dejar `none`: de lo contrario cualquiera podría falsificar `X-Forwarded-For` y esquivar el límite de intentos.
+5. Aplicar el esquema con los scripts, con respaldo previo ([base-de-datos.md](base-de-datos.md)).
 6. Servir todo por HTTPS.
-7. Frontend: editar `src/environments/environment.production.ts` y compilar con `ng build`.
-8. Definir las credenciales de Cloudinary y un `CLOUDINARY_FOLDER` propio del entorno, y respaldar las imágenes junto con la base.
+7. Frontend: editar `src/environments/environment.production.ts` (`apiUrl`) y compilar con `ng build`.
+8. Credenciales de Cloudinary y un `CLOUDINARY_FOLDER` propios del entorno, y respaldar las imágenes junto con la base.
+9. Mercado Pago, solo si se decide habilitarlo: seguir [«Pasar a producción»](configuracion-mercadopago.md#pasar-a-produccion) y resolver antes lo que ese documento deja pendiente.
 
-## 8. Funcionalidades pendientes y limitaciones
+El servicio `app` de `compose.yaml` no pasa al contenedor las variables `MERCADOPAGO_*` ni `APP_CORS_ALLOWED_ORIGINS`: hay que agregarlas si se usa.
 
-Pendiente por decisión del proyecto (ver [`pendientes-notificaciones.md`](pendientes-notificaciones.md)):
+## 8. Estado y pendientes
 
-- Notificaciones internas. (El correo, la verificación de correo y la recuperación de contraseña ya están implementados; esta última se activa con `PASSWORD_RECOVERY_ENABLED`.)
-- **Frontend de la verificación de correo** (pantalla «revisá tu correo», página `/verify-email`, login con `EMAIL_NOT_VERIFIED`, perfil): pendiente. Ver [`verificacion-correo.md`](verificacion-correo.md#pendiente-en-angular).
-- Ofertas, precios promocionales y pasarelas de pago reales.
-- Paginación de listados, menú de Pagos en gestión, límite de reintentos de pago.
+**Implementado** (resumen; el detalle está en el [README](../README.md)): autenticación con verificación de correo y recuperación de contraseña, catálogo con variantes e imágenes, stock y costos, promociones y campañas, carrito (también de invitado), checkout, pedidos, pagos por transferencia y por Mercado Pago (Sandbox), comprobante PDF, notificaciones internas y por correo, estadísticas y gestión interna por permisos.
 
-Limitaciones conocidas:
+**Pendiente o limitado:**
 
-- Cambiar la contraseña no cierra otras sesiones; el token vive en `localStorage`; sin refresh token.
-- El límite de intentos de login está en memoria: se reinicia con la aplicación y no se comparte entre instancias.
-- Las pantallas vacías (`dashboard`, `notification-list`, ofertas, `stock-movement-form`, `user-detail`) se conservan sin ruta para futuras etapas.
-- Hay una carpeta `vinoteca-http/` (repositorio Git anidado, vacío de código) en el frontend que no forma parte del proyecto.
+- **Mercado Pago:** falta decidir y validar el paso a producción; hay una contradicción documentada sobre las credenciales de prueba ([configuracion-mercadopago.md](configuracion-mercadopago.md)); la campanita del personal todavía no muestra los avisos `PAYMENT_ALERT` (quedan guardados).
+- **Recuperación de contraseña:** implementada y apagada por defecto; falta la prueba manual de punta a punta con un servidor de correo.
+- **Seguridad de sesión:** cambiar la contraseña no cierra otras sesiones; el token vive en `localStorage`; no hay refresh token; el límite de intentos de login está en memoria (se reinicia con la aplicación y no se comparte entre instancias).
+- **Ofertas por correo:** el envío masivo de promociones está bloqueado (`MAIL_PROMOTIONS_ENABLED=false`). El módulo `offer` anterior sigue en el backend y no lo usa el frontend.
+- **Instalación:** no hay un instalador único de la base desde cero; falta la carpeta `.mvn/wrapper` (por eso no funciona `mvnw`); no hay procedimiento para crear el primer administrador.
+- **Docker:** el servicio `app` de `compose.yaml` es una alternativa sin verificar en esta revisión.
+- **Nombres heredados:** el paquete `com.utn.corralon`, el `artifactId` `corralon`, la base `corralon_db` y los contenedores `corralon-*` conservan el nombre original a propósito; renombrarlos es una tarea aparte con su propio plan.
+
+Los trabajos terminados (migración a Cloudinary, retiro del almacenamiento local, pendientes del Sprint 2) se conservan en [`historico/`](historico).
 
 ## 9. Solución de problemas
 
 | Síntoma | Causa probable |
 |---|---|
-| La API no arranca con `Schema-validation: missing column ...` | Faltan aplicar scripts de `db/manual` (sección 4) |
+| `./mvnw` falla con «No such file … maven-wrapper.properties» | Falta `.mvn/wrapper`: usá `mvn` |
+| La API no arranca con `Schema-validation: missing column …` | Faltan scripts de `db/manual` ([base-de-datos.md](base-de-datos.md)) |
 | La API no arranca con «Faltan las credenciales de Cloudinary» | Definir las variables `CLOUDINARY_*` que nombra el aviso |
+| `Could not resolve placeholder 'JWT_SECRET'` | Falta `JWT_SECRET` o `JWT_EXPIRATION` en el `.env` (o el directorio de trabajo no es la raíz del repositorio) |
 | Subir una imagen responde 502 | Cloudinary no está disponible o las credenciales son incorrectas |
-| `Could not resolve placeholder 'JWT_SECRET'` | Falta definir `JWT_SECRET` o `JWT_EXPIRATION` en `.env` |
 | El navegador bloquea las peticiones (CORS) | `APP_CORS_ALLOWED_ORIGINS` no incluye la URL del frontend |
+| Al volver de Mercado Pago aparece «No se encontró una página web» | `MERCADOPAGO_RETURN_URL_TEST` no termina en `/pagos/mercadopago/retorno` |
+| El pago de Mercado Pago se aprueba pero el pedido tarda en pasar a pagado | El webhook no llegó (URL pública caída o cambiada); la conciliación lo resuelve en unos minutos |
+| No llegan correos | `MAIL_ENABLED=false` (valor por defecto) o remitente no verificado en el proveedor |
+| PowerShell dice que «la ejecución de scripts está deshabilitada» | Política de ejecución de Windows. Ejecutá el script así: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\it-db.ps1 status` (o `Set-ExecutionPolicy -Scope Process Bypass` en esa ventana) |
 | Las pruebas de integración fallan con «La base exclusiva… no está disponible» | Instancia apagada: `.\scripts\it-db.ps1 start` |
 | Las pruebas se niegan a conectarse | `IT_DB_URL` apunta a un puerto 3306/3307, a un host no local o a un esquema sin `_test` |
 | `/swagger-ui.html` devuelve 404 | Es lo esperado con `SPRING_PROFILES_ACTIVE=prod` |
