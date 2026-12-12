@@ -1,0 +1,3 @@
+# Los scripts del wrapper de Maven necesitan su fin de linea nativo, aun con core.autocrlf.
+mvnw text eol=lf
+mvnw.cmd text eol=crlf
