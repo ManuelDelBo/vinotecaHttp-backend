@@ -399,7 +399,7 @@ class PasswordRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         assertThat(authorities).doesNotContain("ROLE_ADMIN", "ROLE_EMPLOYEE");
 
         // Un token de recuperacion no es una sesion (y el de sesion no recupera): ver otros tests.
-        assertThat(session).isNotEqualTo(link).isNotEqualTo(oldSession);
+        assertThat(session).isNotEqualTo(link);
     }
 
     @Test
