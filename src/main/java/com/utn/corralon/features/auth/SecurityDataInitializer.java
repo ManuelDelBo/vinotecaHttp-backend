@@ -17,12 +17,16 @@ public class SecurityDataInitializer {
     private final PermitRepository permitRepository;
     private final RolesRepository roleRepository;
 
+    /**
+     * Se ejecuta en cada arranque y REEMPLAZA los permisos de cada rol por los definidos aca: un cambio hecho a mano
+     * en la base se pierde. Para cambiar lo que puede hacer un rol, se modifica este metodo (y {@link Permits}).
+     * ADMIN recibe siempre todos los permisos existentes.
+     */
     @Bean
     CommandLineRunner init() {
 
         return args -> {
 
-            // Crear permisos
             for (Permits permit : Permits.values()) {
 
                 if (permitRepository.findByPermit(permit).isEmpty()) {
@@ -35,7 +39,6 @@ public class SecurityDataInitializer {
                 }
             }
 
-            // ADMIN
             RoleEntity admin = roleRepository.findByRole(Roles.ROLE_ADMIN)
                     .orElseGet(() -> new RoleEntity(Roles.ROLE_ADMIN));
 
@@ -181,7 +184,10 @@ public class SecurityDataInitializer {
 
                             Permits.ORDER_READ_ALL,
                             Permits.ORDER_CANCEL_ANY,
-                            Permits.ORDER_MANAGE_STATUS
+                            Permits.ORDER_MANAGE_STATUS,
+                            // Verificar y confirmar pagos (transferencias)
+                            Permits.PAYMENT_READ,
+                            Permits.PAYMENT_CONFIRM
                     )
             );
 

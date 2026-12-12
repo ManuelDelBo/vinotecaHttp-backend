@@ -1,5 +1,7 @@
 package com.utn.corralon.integration;
 
+import com.utn.corralon.features.payment.service.IPaymentService;
+import com.utn.corralon.features.payment.entity.PaymentResolution;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
 import com.jayway.jsonpath.JsonPath;
@@ -76,6 +78,9 @@ class PurchaseConfirmationEmailIntegrationTest extends AbstractHttpIntegrationTe
     @Autowired
     private AddressRepository addressRepository;
 
+    @Autowired
+    private IPaymentService paymentService;
+
     // ------------------------------------------------------------------ armado
 
     /** Conecta el IEmailService simulado con el envio real hacia el servidor SMTP indicado. */
@@ -129,7 +134,16 @@ class PurchaseConfirmationEmailIntegrationTest extends AbstractHttpIntegrationTe
         return JsonPath.read(result.andReturn().getResponse().getContentAsString(), "$.externalId");
     }
 
+    /** El cliente elige el medio y, si se acepto, llega la confirmacion. Devuelve el estado de lo primero. */
     private int pay(String token, String orderId) throws Exception {
+        int status = choose(token, orderId);
+        if (status == 200) {
+            confirmPayment(orderId);
+        }
+        return status;
+    }
+
+    private int choose(String token, String orderId) throws Exception {
         return mockMvc.perform(post("/api/payments/pay")
                         .header(HttpHeaders.AUTHORIZATION, bearer(token))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -224,7 +238,7 @@ class PurchaseConfirmationEmailIntegrationTest extends AbstractHttpIntegrationTe
                     .contains("Subtotal")
                     .contains("Retiro en el local")
                     .contains("Fecha de compra")
-                    .contains(DATE_TIME.format(payment.getCreatedAt()));
+                    .contains(DATE_TIME.format(payment.getApprovedAt()));
         }
         assertThat(bodyOf(message, "text/plain")).contains("Cantidad: 2");
     }
@@ -286,41 +300,37 @@ class PurchaseConfirmationEmailIntegrationTest extends AbstractHttpIntegrationTe
     }
 
     @Test
-    void twoSimultaneousPayments_leaveOnePaymentAndOneConfirmation() throws Exception {
+    void twoSimultaneousConfirmations_applyOnce_andSendOneConfirmation() throws Exception {
         routeEmailsToGreenMail();
         String token = registerCustomer();
         addToCart(token, createVariant(10), 1);
         String orderId = checkoutPickup(token);
+        assertThat(choose(token, orderId)).isEqualTo(200);
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
-        CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch go = new CountDownLatch(1);
-        List<Integer> statuses = new ArrayList<>();
+        List<PaymentResolution> results = new ArrayList<>();
         try {
-            List<Future<Integer>> futures = new ArrayList<>();
+            List<Future<PaymentResolution>> futures = new ArrayList<>();
             for (int i = 0; i < 2; i++) {
-                Callable<Integer> task = () -> {
-                    ready.countDown();
+                Callable<PaymentResolution> task = () -> {
                     go.await();
-                    return pay(token, orderId);
+                    return paymentService.approve(UUID.fromString(orderId));
                 };
                 futures.add(pool.submit(task));
             }
-            assertThat(ready.await(30, TimeUnit.SECONDS)).isTrue();
             go.countDown();
-            for (Future<Integer> future : futures) {
-                statuses.add(future.get(120, TimeUnit.SECONDS));
+            for (Future<PaymentResolution> future : futures) {
+                results.add(future.get(120, TimeUnit.SECONDS));
             }
         } finally {
             pool.shutdownNow();
         }
 
-        assertThat(statuses.stream().filter(s -> s == 200).count()).isEqualTo(1);
-        assertThat(statuses.stream().filter(s -> s >= 400).count()).isEqualTo(1);
+        assertThat(results).containsExactlyInAnyOrder(PaymentResolution.APPLIED, PaymentResolution.ALREADY_APPLIED);
         assertThat(GREEN_MAIL.waitForIncomingEmail(5000, 2)).isTrue();
         settle();
         assertThat(messagesWithSubject("Compra confirmada")).hasSize(1);
-        assertThat(paymentRepository.findByOrder_ExternalId(UUID.fromString(orderId))).isPresent();
     }
 
     @Test

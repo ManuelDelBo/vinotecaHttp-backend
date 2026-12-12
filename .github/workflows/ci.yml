@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      include_rollbacks:
+        description: "Ejecutar tambien las reversas V20 a V14 (solo sobre la base descartable)"
+        type: boolean
+        default: false
+
+# Solo lectura del codigo. Sin secretos: las contrasenas de MySQL se generan en cada ejecucion.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TZ: America/Argentina/Buenos_Aires
+
+jobs:
+  unit:
+    name: Build y pruebas unitarias
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Compilar, probar y empaquetar
+        run: ./mvnw -B -ntp verify
+      - name: Guardar reportes
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reportes-unitarias
+          path: target/surefire-reports
+          retention-days: 7
+          if-no-files-found: ignore
+
+  integration:
+    name: Pruebas de integracion
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # Contenedor descartable (sin volumen). "docker run" en vez de "services" para que escuche en 3316 tambien por
+      # dentro: las pruebas comprueban SELECT @@port.
+      - name: Iniciar MySQL descartable
+        run: |
+          root_password=$(openssl rand -hex 16)
+          it_password=$(openssl rand -hex 16)
+          echo "::add-mask::$root_password"
+          echo "::add-mask::$it_password"
+          MYSQL_ROOT_PASSWORD="$root_password" docker run -d --name ci-mysql -p 127.0.0.1:3316:3316 \
+            --tmpfs /var/lib/mysql-it -e MYSQL_ROOT_PASSWORD -e TZ mysql:8.0.46 \
+            --port=3316 --datadir=/var/lib/mysql-it --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+          # El servidor temporal de inicializacion no escucha por TCP: el ping solo responde con el definitivo.
+          timeout 180 sh -c 'until docker exec ci-mysql mysqladmin ping --protocol=TCP --host=127.0.0.1 --port=3316 --silent >/dev/null 2>&1; do sleep 2; done'
+          MYSQL_PWD="$root_password" docker exec -i -e MYSQL_PWD ci-mysql mysql -uroot --protocol=TCP --host=127.0.0.1 --port=3316 <<SQL
+          CREATE DATABASE corralon_it_test CHARACTER SET utf8mb4;
+          CREATE USER 'corralon_it'@'%' IDENTIFIED BY '$it_password';
+          GRANT ALL PRIVILEGES ON \`corralon\_it\_test\`.* TO 'corralon_it'@'%';
+          SQL
+          echo "IT_DB_PASSWORD=$it_password" >> "$GITHUB_ENV"
+      - name: Pruebas de integracion
+        run: ./mvnw -B -ntp verify -Pintegration
+      - name: Guardar reportes
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reportes-integracion
+          path: target/surefire-reports
+          retention-days: 7
+          if-no-files-found: ignore
+
+  migrations:
+    name: Migraciones V14-V20
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Comprobar herramientas
+        run: |
+          mysql --version
+          pwsh --version
+      - name: Iniciar MySQL descartable
+        run: |
+          root_password=$(openssl rand -hex 16)
+          it_password=$(openssl rand -hex 16)
+          echo "::add-mask::$root_password"
+          echo "::add-mask::$it_password"
+          MYSQL_ROOT_PASSWORD="$root_password" docker run -d --name ci-mysql -p 127.0.0.1:3316:3316 \
+            --tmpfs /var/lib/mysql-it -e MYSQL_ROOT_PASSWORD -e TZ mysql:8.0.46 \
+            --port=3316 --datadir=/var/lib/mysql-it --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+          timeout 180 sh -c 'until docker exec ci-mysql mysqladmin ping --protocol=TCP --host=127.0.0.1 --port=3316 --silent >/dev/null 2>&1; do sleep 2; done'
+          MYSQL_PWD="$root_password" docker exec -i -e MYSQL_PWD ci-mysql mysql -uroot --protocol=TCP --host=127.0.0.1 --port=3316 <<SQL
+          CREATE USER 'corralon_it'@'%' IDENTIFIED BY '$it_password';
+          SQL
+          echo "IT_DB_ROOT_PASSWORD=$root_password" >> "$GITHUB_ENV"
+          echo "IT_DB_PASSWORD=$it_password" >> "$GITHUB_ENV"
+      # El script crea el esquema corralon_it_migrations_test y da los permisos. Sin V13. Las reversas solo corren si
+      # se lanza el workflow a mano y se marca la casilla.
+      - name: Verificar migraciones
+        shell: pwsh
+        env:
+          INCLUDE_ROLLBACKS: ${{ inputs.include_rollbacks == true }}
+        run: ./scripts/verify-migrations-v14-v20.ps1 -IncludeRollbacks:($env:INCLUDE_ROLLBACKS -eq 'true')
+      - name: Guardar log de validacion
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: log-migraciones
+          path: /tmp/verify-migrations-validate.log
+          retention-days: 7
+          if-no-files-found: ignore

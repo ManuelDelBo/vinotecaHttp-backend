@@ -20,7 +20,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
+public interface OrderRepository extends JpaRepository<OrderEntity, Long>,
+        org.springframework.data.jpa.repository.JpaSpecificationExecutor<OrderEntity> {
     Optional<OrderEntity> findByExternalId(UUID externalId);
     List<OrderEntity> findByUser_ExternalId(UUID externalId);
     Page<OrderEntity> findByUser_ExternalId(UUID externalId, Pageable pageable);
@@ -51,20 +52,24 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
 
     // Pedidos del cliente que todavia se pueden pagar: pendientes y con el
     // plazo vigente. Un pedido vencido que el proceso de vencimiento aun no
-    // cancelo no cuenta.
+    // cancelo no cuenta; uno con la transferencia en revision, si.
     @Query("SELECT o FROM OrderEntity o "
             + "WHERE o.user = :user "
             + "AND o.status = :status "
-            + "AND (o.expiresAt IS NULL OR o.expiresAt > :referenceTime) "
+            + "AND (o.expiresAt IS NULL OR o.expiresAt > :referenceTime OR EXISTS (SELECT p.id FROM PaymentEntity p "
+            + "WHERE p.order = o AND p.paymentMethod = 'TRANSFER' AND p.paymentStatus = 'PENDING' "
+            + "AND p.transferDeclaredAt IS NOT NULL)) "
             + "ORDER BY o.createdAt DESC")
     List<OrderEntity> findPayableByUser(@Param("user") UserEntity user,
                                         @Param("status") OrderStatus status,
                                         @Param("referenceTime") LocalDateTime referenceTime);
 
+    // Una transferencia en revision sigue ocupando uno de los cupos aunque haya pasado su plazo.
     @Query("SELECT COUNT(o) FROM OrderEntity o "
             + "WHERE o.user = :user "
             + "AND o.status = :status "
-            + "AND (o.expiresAt IS NULL OR o.expiresAt > :referenceTime)")
+            + "AND (o.expiresAt IS NULL OR o.expiresAt > :referenceTime OR EXISTS (SELECT p.id FROM PaymentEntity p WHERE p.order = o AND p.paymentMethod = 'TRANSFER' "
+            + "AND p.paymentStatus = 'PENDING' AND p.transferDeclaredAt IS NOT NULL))")
     long countPayableByUser(@Param("user") UserEntity user,
                             @Param("status") OrderStatus status,
                             @Param("referenceTime") LocalDateTime referenceTime);
@@ -72,7 +77,9 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
     @Query("SELECT o.externalId FROM OrderEntity o "
             + "WHERE o.status = :status "
             + "AND o.expiresAt IS NOT NULL "
-            + "AND o.expiresAt <= :referenceTime")
+            + "AND o.expiresAt <= :referenceTime "
+            + "AND NOT EXISTS (SELECT p.id FROM PaymentEntity p WHERE p.order = o AND p.paymentMethod = 'TRANSFER' "
+            + "AND p.paymentStatus = 'PENDING' AND p.transferDeclaredAt IS NOT NULL)")
     List<UUID> findExpiredOrderExternalIds(@Param("status") OrderStatus status,
                                            @Param("referenceTime") LocalDateTime referenceTime);
 

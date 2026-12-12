@@ -19,6 +19,9 @@ public interface IOrderLifecycleService {
      */
     OrderEntity cancelPendingOrder(UUID externalId, CancellationReason reason, Long actorUserId);
 
+    /** Igual que el anterior, con el motivo que escribio el personal para el historial de revision del pago. */
+    OrderEntity cancelPendingOrder(UUID externalId, CancellationReason reason, Long actorUserId, String note);
+
     /**
      * Bloquea el pedido y lo cancela solo si sigue PENDING_PAYMENT y ya
      * alcanzo su fecha de vencimiento.

@@ -1,7 +1,7 @@
 package com.utn.corralon.features.supplier.mapper;
 
 
-import com.utn.corralon.features.supplier.dto.SupplierRequestDTO; // Importar SupplierRequestDTO
+import com.utn.corralon.features.supplier.dto.SupplierRequestDTO;
 import com.utn.corralon.features.supplier.dto.SupplierResponseDTO;
 import com.utn.corralon.features.supplier.entity.SupplierEntity;
 import org.modelmapper.ModelMapper;

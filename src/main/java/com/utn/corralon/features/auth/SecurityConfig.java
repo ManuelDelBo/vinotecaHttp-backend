@@ -56,6 +56,8 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll()
                         // Vista previa del carrito de invitado: solo consulta, sin sesion.
                         .requestMatchers(HttpMethod.POST, "/api/carts/guest/preview").permitAll()
+                        // Avisos de Mercado Pago: sin sesion; los protege la firma (MercadoPagoSignature).
+                        .requestMatchers(HttpMethod.POST, "/api/payments/mercadopago/webhook").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/products/search",
                                 "/api/products/*",
@@ -65,6 +67,8 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
                 .securityContext(ctx -> ctx.requireExplicitSave(false))
                 .cors(Customizer.withDefaults())
+                // Sin CSRF: la sesion viaja en el encabezado Authorization (JWT), no en cookies, asi que el navegador
+                // no la adjunta solo a un pedido ajeno. Si el token pasara a una cookie, habria que volver a activarlo.
                 .csrf(AbstractHttpConfigurer::disable)
                 .headers(headers
                         ->headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)

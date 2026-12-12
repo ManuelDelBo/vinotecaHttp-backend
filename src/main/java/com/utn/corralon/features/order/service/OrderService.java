@@ -1,5 +1,8 @@
 package com.utn.corralon.features.order.service;
 
+import com.utn.corralon.features.order.dto.OrderListingFilter;
+import com.utn.corralon.features.order.specification.OrderListingSpecification;
+import com.utn.corralon.features.notifications.service.CustomerNotifier;
 import com.utn.corralon.features.promotion.repository.PromotionRepository;
 import com.utn.corralon.config.AppTime;
 import org.springframework.data.domain.Sort;
@@ -55,6 +58,7 @@ public class OrderService implements IOrderService {
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
     private final OrderRepository orderRepository;
+    private final com.utn.corralon.features.payment.mercadopago.MercadoPagoExpiryGuard mercadoPagoGuard;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final UserRepository userRepository;
@@ -65,6 +69,7 @@ public class OrderService implements IOrderService {
     private final IEmailService emailService;
     private final PricingService pricingService;
     private final IOrderLifecycleService orderLifecycleService;
+    private final CustomerNotifier customerNotifier;
     private final PromotionRepository promotionRepository;
 
     @Override
@@ -99,10 +104,41 @@ public class OrderService implements IOrderService {
             String checkoutRequestHash,
             List<PriceQuote> quotes) {
 
-        // =========================
-        // 1. VALIDACIONES DE DOMINIO
-        // =========================
+        validateCheckoutInput(cart, addressId, deliveryType);
 
+        AddressEntity address = deliveryType == DeliveryType.DELIVERY
+                ? resolveDeliveryAddress(cart, addressId)
+                : null;
+
+        OrderEntity order = orderMapper.toEntity(cart.getUser(), address, deliveryType);
+        order.setIdempotencyKey(idempotencyKey);
+        order.setCheckoutRequestHash(checkoutRequestHash);
+
+        if (address != null) {
+            copyDeliverySnapshot(order, address);
+        }
+
+        addPricedItems(order, cart.getCartItems(), quotes);
+
+        OrderEntity savedOrder = orderRepository.save(order);
+        orderRepository.flush();
+        discountStock(savedOrder);
+
+        OrderResponseDTO responseDTO = orderMapper.toResponseDTO(savedOrder);
+
+        // Pedido y descuento de stock van en una sola transaccion: si algo falla no queda un pedido sin stock
+        // descontado. El correo y el aviso interno se registran para despues del commit, asi que un rollback no los envia.
+        emailService.sendOrderCreatedEmail(
+                cart.getUser().getEmail(),
+                cart.getUser().getName(),
+                responseDTO
+        );
+        customerNotifier.orderCreated(savedOrder);
+
+        return responseDTO;
+    }
+
+    private void validateCheckoutInput(CartEntity cart, UUID addressId, DeliveryType deliveryType) {
         if (deliveryType == null) {
             throw new BusinessRuleException("Delivery type is required");
         }
@@ -118,63 +154,45 @@ public class OrderService implements IOrderService {
         if (deliveryType == DeliveryType.PICKUP && addressId != null) {
             throw new BusinessRuleException("Address must be null for PICKUP orders");
         }
+    }
 
-        // =========================
-        // 2. RESOLUCIÓN DE ADDRESS
-        // =========================
+    private AddressEntity resolveDeliveryAddress(CartEntity cart, UUID addressId) {
+        AddressEntity address = addressRepository.findByExternalId(addressId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Address not found with ID: ", addressId)
+                );
 
-        AddressEntity address = null;
-
-        if (deliveryType == DeliveryType.DELIVERY) {
-
-            address = addressRepository.findByExternalId(addressId)
-                    .orElseThrow(() ->
-                            new ResourceNotFoundException("Address not found with ID: ", addressId)
-                    );
-
-            if (!address.getUser().getExternalId()
-                    .equals(cart.getUser().getExternalId())) {
-                throw new BusinessRuleException("Address does not belong to user");
-            }
-
-            if (!AddressLocationRules.isDeliverable(address)) {
-                throw new BusinessRuleException(AddressLocationRules.NOT_DELIVERABLE);
-            }
+        if (!address.getUser().getExternalId()
+                .equals(cart.getUser().getExternalId())) {
+            throw new BusinessRuleException("Address does not belong to user");
         }
 
-        // =========================
-        // 3. CREAR ORDER BASE
-        // =========================
-
-        OrderEntity order = orderMapper.toEntity(
-                cart.getUser(),
-                address,
-                deliveryType
-        );
-        order.setIdempotencyKey(idempotencyKey);
-        order.setCheckoutRequestHash(checkoutRequestHash);
-
-        if (address != null) {
-            order.setDeliveryStreet(address.getStreet());
-            order.setDeliveryStreetNumber(address.getStreetNumber());
-            order.setDeliveryFloor(address.getFloor());
-            order.setDeliveryApartmentNumber(address.getApartmentNumber());
-            order.setDeliveryCity(address.getCity());
-            order.setDeliveryZipCode(address.getZipCode());
-            order.setDeliveryProvince(address.getProvince());
-            order.setDeliveryCountryCode(address.getCountryCode());
-            order.setDeliveryLatitude(address.getLatitude());
-            order.setDeliveryLongitude(address.getLongitude());
+        if (!AddressLocationRules.isDeliverable(address)) {
+            throw new BusinessRuleException(AddressLocationRules.NOT_DELIVERABLE);
         }
 
-        // =========================
-        // 4. CREAR ITEMS
-        // =========================
+        return address;
+    }
 
-        // El precio de cada linea sale de la cotizacion recibida (la MISMA que se comparo con expectedTotal): aca no se
-        // vuelve a calcular nada. subtotal es el importe final y autoritativo; unit_price es el unitario efectivo.
-        List<CartItemEntity> cartItems = cart.getCartItems();
+    /** El pedido conserva una copia de la direccion: editar o borrar la direccion despues no lo altera. */
+    private void copyDeliverySnapshot(OrderEntity order, AddressEntity address) {
+        order.setDeliveryStreet(address.getStreet());
+        order.setDeliveryStreetNumber(address.getStreetNumber());
+        order.setDeliveryFloor(address.getFloor());
+        order.setDeliveryApartmentNumber(address.getApartmentNumber());
+        order.setDeliveryCity(address.getCity());
+        order.setDeliveryZipCode(address.getZipCode());
+        order.setDeliveryProvince(address.getProvince());
+        order.setDeliveryCountryCode(address.getCountryCode());
+        order.setDeliveryLatitude(address.getLatitude());
+        order.setDeliveryLongitude(address.getLongitude());
+    }
 
+    /**
+     * El precio de cada linea sale de la cotizacion recibida (la MISMA que se comparo con expectedTotal): aca no se
+     * vuelve a calcular nada. subtotal es el importe final y autoritativo; unit_price es el unitario efectivo.
+     */
+    private void addPricedItems(OrderEntity order, List<CartItemEntity> cartItems, List<PriceQuote> quotes) {
         if (quotes == null || quotes.size() != cartItems.size()) {
             throw new IllegalStateException("Hace falta una cotizacion por cada linea del carrito.");
         }
@@ -220,10 +238,6 @@ public class OrderService implements IOrderService {
             promotionsDiscountTotal = promotionsDiscountTotal.add(quote.discountAmount());
         }
 
-        // =========================
-        // 5. TOTAL
-        // =========================
-
         BigDecimal total = items.stream()
                 .map(OrderItemEntity::getSubtotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -232,18 +246,10 @@ public class OrderService implements IOrderService {
         order.setItemsOriginalTotal(itemsOriginalTotal);
         order.setPromotionsDiscountTotal(promotionsDiscountTotal);
         order.setTotal(total);
+    }
 
-        // (NO seteamos status acá porque ya lo maneja el mapper)
-
-        // =========================
-        // 6. PERSISTENCIA + STOCK
-        // =========================
-
-        OrderEntity savedOrder = orderRepository.save(order);
-        orderRepository.flush();
-
-        // El pedido y sus items ya tienen ID: el descuento de stock queda
-        // trazado con orderId y orderItemId en la misma transaccion.
+    /** Con el pedido y sus items ya persistidos, cada descuento de stock queda trazado con orderId y orderItemId. */
+    private void discountStock(OrderEntity savedOrder) {
         for (OrderItemEntity item : savedOrder.getItems()) {
             ProductVariantEntity sold = stockService.registerSale(
                     item.getProductVariant().getExternalId(),
@@ -257,22 +263,13 @@ public class OrderService implements IOrderService {
             item.setUnitCost(sold.getAverageCost());
             item.setUnitCostSource(sold.getCostSource());
         }
-
-        OrderResponseDTO responseDTO = orderMapper.toResponseDTO(savedOrder);
-
-        emailService.sendOrderCreatedEmail(
-                cart.getUser().getEmail(),
-                cart.getUser().getName(),
-                responseDTO
-        );
-
-        return responseDTO;
     }
 
     @Override
-    public Page<OrderAdminResponseDTO> getAll(Pageable pageable) {
+    public Page<OrderAdminResponseDTO> getAll(OrderListingFilter filter, Pageable pageable) {
 
-        return orderRepository.findAll(PageRequests.of(pageable, NEWEST_FIRST))
+        return orderRepository.findAll(OrderListingSpecification.of(filter, null),
+                        PageRequests.of(pageable, OrderListingSpecification.sort(filter.order())))
                 .map(orderMapper::toAdminResponse);
     }
 
@@ -343,8 +340,18 @@ public class OrderService implements IOrderService {
     }
 
     @Override
-    @Transactional
+    // READ_COMMITTED: aca se lee antes de bloquear el pedido. Con el aislamiento por defecto de MySQL, lo leido despues
+    // del bloqueo seria la foto anterior y no veria un aviso de transferencia recien confirmado.
+    @org.springframework.transaction.annotation.Transactional(
+            isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void cancelOrder(UUID externalId, String username) {
+        cancelOrder(externalId, username, null);
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(
+            isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public void cancelOrder(UUID externalId, String username, String note) {
 
         // Se consulta solo el email del dueño para autorizar. El pedido se
         // carga con lock dentro de OrderLifecycleService, evitando reutilizar
@@ -376,15 +383,24 @@ public class OrderService implements IOrderService {
             throw new UnauthorizedException("You are not allowed to cancel orders");
         }
 
+        // Un cobro en proceso en Mercado Pago no se deja sin pedido: se espera a que se resuelva.
+        if (mercadoPagoGuard.paymentInFlight(externalId)) {
+            throw new BusinessRuleException(
+                    "El pago de este pedido está en proceso en Mercado Pago. Esperá a que se resuelva para cancelarlo.");
+        }
+
         CancellationReason reason = isAdminOrEmployee
                 ? CancellationReason.ADMIN_CANCELLED
                 : CancellationReason.USER_CANCELLED;
 
-        orderLifecycleService.cancelPendingOrder(
-                externalId,
-                reason,
-                resolveUserId(username)
-        );
+        Long actorUserId = resolveUserId(username);
+
+        if (isAdminOrEmployee && note != null && !note.isBlank()) {
+            orderLifecycleService.cancelPendingOrder(externalId, reason, actorUserId, note);
+            return;
+        }
+
+        orderLifecycleService.cancelPendingOrder(externalId, reason, actorUserId);
     }
 
     private UserEntity findUser(UUID externalId) {
@@ -403,14 +419,14 @@ public class OrderService implements IOrderService {
                 .orElse(null);
     }
     @Override
-    public Page<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId, Pageable pageable) {
+    public Page<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId, OrderListingFilter filter, Pageable pageable) {
 
         UserEntity user = userRepository.findByExternalId(userExternalId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found with ID: ", userExternalId));
 
-        return orderRepository
-                .findByUser_ExternalId(userExternalId, PageRequests.of(pageable, NEWEST_FIRST))
+        return orderRepository.findAll(OrderListingSpecification.of(filter, userExternalId),
+                        PageRequests.of(pageable, OrderListingSpecification.sort(filter.order())))
                 .map(orderMapper::toSummary);
     }
 

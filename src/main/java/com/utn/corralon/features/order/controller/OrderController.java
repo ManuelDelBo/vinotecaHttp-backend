@@ -1,5 +1,9 @@
 package com.utn.corralon.features.order.controller;
 
+import com.utn.corralon.features.order.dto.OrderListingFilter;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.RequestParam;
+import java.time.LocalDate;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Page;
@@ -29,15 +33,23 @@ import java.util.UUID;
 public class OrderController {
 
     private final IOrderService orderService;
+    private final com.utn.corralon.features.order.receipt.OrderReceiptService receiptService;
 
     @GetMapping("/admin")
     @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
-    @Operation(summary = "Listar todas las ordenes (Admin)", description = "Retorna todas las ordenes del sistema. Solo admin y empleado.")
-    public ResponseEntity<Page<OrderAdminResponseDTO>> getAll(@PageableDefault(size = 20) Pageable pageable) {
+    @Operation(summary = "Listar todas las ordenes (Admin)",
+            description = "Ordenes del sistema, con busqueda por numero o cliente, rango de fechas y orden "
+                    + "(newest, oldest, total_desc, total_asc). Solo admin y empleado.")
+    public ResponseEntity<Page<OrderAdminResponseDTO>> getAll(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String order,
+            @PageableDefault(size = 20) Pageable pageable) {
 
         return ResponseEntity
                 .status(HttpStatus.OK)
-                .body(orderService.getAll(pageable));
+                .body(orderService.getAll(new OrderListingFilter(search, from, to, order), pageable));
     }
 
     @GetMapping("/{externalId}")
@@ -56,6 +68,30 @@ public class OrderController {
         );
     }
 
+    @GetMapping("/{externalId}/receipt")
+    @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_READ_ALL')")
+    @Operation(summary = "Descargar comprobante de compra",
+            description = "PDF interno (no es una factura) de una compra confirmada. El cliente solo accede a las propias.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Comprobante en PDF"),
+            @ApiResponse(responseCode = "404", description = "Orden no encontrada"),
+            @ApiResponse(responseCode = "409", description = "La compra no esta confirmada")
+    })
+    public ResponseEntity<byte[]> getReceipt(@PathVariable UUID externalId, Authentication authentication) {
+
+        boolean canReadAll = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ORDER_READ_ALL".equals(authority.getAuthority()));
+        var receipt = receiptService.generate(externalId, authentication.getName(), canReadAll);
+
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename(receipt.filename()).build().toString())
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(receipt.content());
+    }
+
     @PostMapping("/{externalId}/cancel")
     @PreAuthorize("hasAnyAuthority('ORDER_CANCEL_OWN', 'ORDER_CANCEL_ANY')")
     @Operation(summary = "Cancelar orden", description = "Cancela una orden existente")
@@ -65,9 +101,11 @@ public class OrderController {
     })
     public ResponseEntity<Void> cancelOrder(
             @PathVariable UUID externalId,
-            Authentication authentication
+            Authentication authentication,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) @jakarta.validation.Valid
+            com.utn.corralon.features.order.dto.OrderCancellationDTO body
     ) {
-        orderService.cancelOrder(externalId, authentication.getName());
+        orderService.cancelOrder(externalId, authentication.getName(), body == null ? null : body.reason());
 
         return ResponseEntity.noContent().build();
     }
@@ -112,8 +150,13 @@ public class OrderController {
     @PreAuthorize("hasAuthority('ORDER_READ_ALL')")
     public ResponseEntity<Page<OrderSummaryDTO>> getOrdersByUser(
             @PathVariable UUID userExternalId,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String order,
             @PageableDefault(size = 20) Pageable pageable) {
 
-        return ResponseEntity.ok(orderService.getOrdersByUserId(userExternalId, pageable));
+        return ResponseEntity.ok(orderService.getOrdersByUserId(
+                userExternalId, new OrderListingFilter(search, from, to, order), pageable));
     }
 }

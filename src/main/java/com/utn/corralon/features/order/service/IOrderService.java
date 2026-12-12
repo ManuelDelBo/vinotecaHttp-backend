@@ -39,7 +39,7 @@ public interface IOrderService {
             List<com.utn.corralon.features.pricing.engine.PriceQuote> quotes
     );
 
-    Page<OrderAdminResponseDTO> getAll(Pageable pageable);
+    Page<OrderAdminResponseDTO> getAll(com.utn.corralon.features.order.dto.OrderListingFilter filter, Pageable pageable);
 
     OrderResponseDTO getByExternalId(UUID externalId, String username);
 
@@ -55,5 +55,8 @@ public interface IOrderService {
 
     void cancelOrder(UUID externalId, String username);
 
-    Page<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId, Pageable pageable);
+    void cancelOrder(UUID externalId, String username, String note);
+
+    Page<OrderSummaryDTO> getOrdersByUserId(UUID userExternalId,
+            com.utn.corralon.features.order.dto.OrderListingFilter filter, Pageable pageable);
 }

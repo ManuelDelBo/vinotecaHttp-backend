@@ -1,6 +1,7 @@
 package com.utn.corralon.features.notifications.entity;
 
 import com.utn.corralon.features.notifications.enums.NotificationType;
+import com.utn.corralon.features.order.entity.OrderEntity;
 import com.utn.corralon.features.user.entity.UserEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -15,7 +16,8 @@ import java.util.UUID;
 @NoArgsConstructor
 @Builder
 @Entity
-@Table(name = "notifications")
+@Table(name = "notifications", uniqueConstraints = @UniqueConstraint(
+        name = "uk_notifications_event", columnNames = {"user_id", "type", "order_id", "event_seq"}))
 public class NotificationEntity {
 
     @Id
@@ -30,8 +32,17 @@ public class NotificationEntity {
     @JoinColumn(name = "user_id", nullable = false)
     private UserEntity user;
 
-    @Column(name = "message", nullable = false)
+    /** Pedido al que se refiere. Con pedido, la combinacion usuario, tipo, pedido y secuencia es unica. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id")
+    private OrderEntity order;
+
+    @Column(name = "message", nullable = false, length = 600)
     private String message;
+
+    /** Distingue repeticiones legitimas del mismo evento sobre un pedido (un segundo rechazo). */
+    @Column(name = "event_seq", nullable = false)
+    private int eventSeq;
 
     @Column(name="created_at",nullable = false)
     private LocalDateTime createdAt;

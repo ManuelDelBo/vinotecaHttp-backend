@@ -1,5 +1,6 @@
 package com.utn.corralon.features.notifications.service;
 
+import com.utn.corralon.config.MoneyFormat;
 import com.utn.corralon.features.auth.PasswordResetTokenService;
 import com.utn.corralon.features.notifications.dto.CampaignEmailContent;
 import com.utn.corralon.features.offer.dto.OfferResponseDTO;
@@ -15,7 +16,6 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -334,7 +334,7 @@ public class EmailTemplateRenderer {
         if (amount == null) {
             return "";
         }
-        return NumberFormat.getCurrencyInstance(ES_AR).format(amount).replace(' ', ' ');
+        return MoneyFormat.ars(amount);
     }
 
     private static TemplateEngine engine(TemplateMode mode, String suffix) {

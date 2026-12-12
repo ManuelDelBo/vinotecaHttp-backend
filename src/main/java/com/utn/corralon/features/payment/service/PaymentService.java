@@ -1,33 +1,38 @@
 package com.utn.corralon.features.payment.service;
 
+import com.utn.corralon.features.notifications.service.CustomerNotifier;
+import com.utn.corralon.features.order.util.OrderExpirationPolicy;
+import com.utn.corralon.features.payment.entity.TransferAccount;
+import com.utn.corralon.features.payment.entity.TransferSettingsEntity;
+import com.utn.corralon.features.payment.dto.TransferInstructionsDTO;
+import com.utn.corralon.features.payment.entity.PaymentMethod;
+import lombok.extern.slf4j.Slf4j;
+import com.utn.corralon.features.payment.entity.PaymentResolution;
 import com.utn.corralon.config.AppTime;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.ResourceNotFoundException;
 import com.utn.corralon.exception.UnauthorizedException;
 import com.utn.corralon.features.notifications.service.IEmailService;
-import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.order.entity.OrderEntity;
-import com.utn.corralon.features.order.enums.CancellationReason;
 import com.utn.corralon.features.order.enums.OrderStatus;
 import com.utn.corralon.features.order.mapper.OrderMapper;
 import com.utn.corralon.features.order.repository.OrderRepository;
-import com.utn.corralon.features.order.service.IOrderLifecycleService;
 import com.utn.corralon.features.payment.dto.PaymentRequestDTO;
 import com.utn.corralon.features.payment.dto.PaymentResponseDTO;
 import com.utn.corralon.features.payment.entity.PaymentEntity;
 import com.utn.corralon.features.payment.entity.PaymentStatus;
 import com.utn.corralon.features.payment.mapper.PaymentMapper;
 import com.utn.corralon.features.payment.repository.PaymentRepository;
-import com.utn.corralon.features.user.entity.UserEntity;
-import com.utn.corralon.features.user.repository.UserRepository;
+import com.utn.corralon.features.payment.repository.PaymentReviewRepository;
+import com.utn.corralon.features.payment.entity.ReviewDecision;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -35,31 +40,31 @@ public class PaymentService implements IPaymentService {
 
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
-    private final UserRepository userRepository;
     private final PaymentMapper paymentMapper;
     private final OrderMapper orderMapper;
     private final IEmailService emailService;
-    private final IOrderLifecycleService orderLifecycleService;
+    private final TransferSettingsService transferSettings;
+    private final PurchaseNotifier purchaseNotifier;
+    private final PaymentReviewRepository reviewRepository;
+    private final CustomerNotifier customerNotifier;
 
-    // Solo para pruebas controladas: con "true" se rechazan todos los pagos.
-    // No se define en ningun archivo de configuracion; por defecto es "false".
-    @Value("${app.payments.simulation.force-rejection:false}")
-    private boolean forceRejection;
-
+    /**
+     * Registra con que medio quiere pagar el cliente. NUNCA aprueba: el pedido sigue pendiente hasta una confirmacion
+     * valida ({@link #approve}). Repetirlo, o cambiar de medio, reutiliza el mismo pago.
+     */
     @Override
     public PaymentResponseDTO pay(
             PaymentRequestDTO request,
             String username,
             boolean isAdmin) {
 
+        if (!request.getPaymentMethod().isAvailableForNewPayments()) {
+            throw new BusinessRuleException("Payment method is not available");
+        }
+
         // El lock serializa pago, cancelacion manual y vencimiento. La
         // revalidacion ocurre despues de obtenerlo.
-        OrderEntity order = orderRepository.findByExternalIdForUpdate(request.getOrderId())
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Order not found with ID: ",
-                                request.getOrderId()
-                        ));
+        OrderEntity order = lockOrder(request.getOrderId());
 
         // Verificar que la orden pertenezca al usuario autenticado
         if (!isAdmin && !order.getUser().getEmail().equals(username)) {
@@ -77,84 +82,256 @@ public class PaymentService implements IPaymentService {
             throw new BusinessRuleException("Order has expired");
         }
 
-        // Crear payment en estado PENDING
-        PaymentEntity payment = PaymentEntity.builder()
-                .order(order)
-                .amount(order.getTotal())
-                .paymentMethod(request.getPaymentMethod())
-                .paymentStatus(PaymentStatus.PENDING)
-                .createdAt(AppTime.now())
-                .build();
+        boolean transfer = request.getPaymentMethod() == PaymentMethod.TRANSFER;
 
-        payment = paymentRepository.save(payment);
+        PaymentEntity payment = paymentRepository.findByOrder_ExternalId(order.getExternalId())
+                .orElseGet(() -> PaymentEntity.builder()
+                        .order(order)
+                        .createdAt(AppTime.now())
+                        .build());
 
-        // Simular pago
-        PaymentStatus result = simulatePayment(request);
-
-        // CASO APPROVED
-        if (result == PaymentStatus.APPROVED) {
-
-            payment.approve(AppTime.now());
-            order.setStatus(OrderStatus.PAID);
-
-            orderRepository.save(order);
-            paymentRepository.save(payment);
-
-            OrderResponseDTO orderDTO = orderMapper.toResponseDTO(order);
-
-            // Compra confirmada: un solo correo, despues del commit (AfterCommitEmailService), con los datos
-            // guardados del pedido y del pago. Como el pedido pasa a PAID una unica vez (con el lock de arriba),
-            // un pago repetido falla antes de llegar aca y no genera otro correo.
-            emailService.sendPurchaseConfirmationEmail(
-                    order.getUser().getEmail(),
-                    order.getUser().getName(),
-                    orderDTO,
-                    payment.getCreatedAt()
-            );
-
-            return paymentMapper.toDTO(payment);
+        if (payment.getPaymentStatus() == PaymentStatus.APPROVED) {
+            throw new BusinessRuleException("Order is already paid");
         }
 
-        // CASO REJECTED: la cancelacion (motivo + restauracion de stock)
-        // queda centralizada en OrderLifecycleService y dentro de esta misma
-        // transaccion.
-        payment.setPaymentStatus(PaymentStatus.REJECTED);
+        // Quien ya declaro la transferencia no cambia de medio: puede haber dinero en camino.
+        if (!transfer && payment.getTransferDeclaredAt() != null) {
+            throw transferAlreadyDeclared();
+        }
 
-        orderLifecycleService.cancelLockedOrder(
-                order,
-                CancellationReason.PAYMENT_REJECTED,
-                resolveUserId(username)
+        if (!transfer && payment.getPaymentMethod() == PaymentMethod.TRANSFER
+                && payment.getPaymentStatus() == PaymentStatus.PENDING) {
+            payment.setTransferCancelledAt(AppTime.now());
+        }
+
+        // La cuenta se copia una sola vez: repetir la eleccion despues de un cambio de datos no la reemplaza.
+        if (transfer && payment.getTransferAccount() == null) {
+            TransferSettingsEntity settings = transferSettings.current().orElseThrow(PaymentService::transferUnavailable);
+            payment.setTransferAccount(new TransferAccount(
+                    settings.getHolder(), settings.getBank(), settings.getCbu(), settings.getAlias()));
+        }
+
+        payment.setAmount(order.getTotal());
+        payment.setPaymentMethod(request.getPaymentMethod());
+        payment.setPaymentStatus(PaymentStatus.PENDING);
+
+        // El plazo de la transferencia se cuenta desde que se creo el pedido: repetir la eleccion o cambiar de medio no
+        // lo estira. Nunca se acorta.
+        if (transfer) {
+            LocalDateTime deadline = OrderExpirationPolicy.calculateTransferExpiresAt(order.getCreatedAt());
+
+            if (order.getExpiresAt() != null && order.getExpiresAt().isBefore(deadline)) {
+                order.setExpiresAt(deadline);
+                orderRepository.save(order);
+            }
+        }
+
+        return paymentMapper.toDTO(paymentRepository.save(payment));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TransferInstructionsDTO getTransferInstructions(UUID orderId, String username, boolean canReadAny) {
+
+        PaymentEntity payment = findPayment(orderId);
+        OrderEntity order = payment.getOrder();
+
+        if (!canReadAny && !order.getUser().getEmail().equals(username)) {
+            throw new UnauthorizedException("You are not authorized to access this payment");
+        }
+
+        if (payment.getPaymentMethod() != PaymentMethod.TRANSFER
+                || payment.getPaymentStatus() != PaymentStatus.PENDING
+                || order.getStatus() != OrderStatus.PENDING_PAYMENT
+                || (isExpired(order, AppTime.now()) && !payment.isAwaitingReview())) {
+            throw new BusinessRuleException("Order has no pending bank transfer");
+        }
+
+        TransferAccount account = payment.getTransferAccount();
+        // El WhatsApp es el vigente: los comprobantes tienen que llegar al numero que se atiende hoy.
+        TransferSettingsEntity settings = transferSettings.current().orElse(null);
+
+        if (account == null || settings == null) {
+            throw transferUnavailable();
+        }
+
+        return new TransferInstructionsDTO(
+                order.getExternalId(),
+                TransferMessage.orderNumber(order.getExternalId()),
+                payment.getAmount(),
+                account.getHolder(),
+                account.getBank(),
+                account.getCbu(),
+                account.getAlias(),
+                order.getExpiresAt(),
+                TransferMessage.whatsappUrl(
+                        settings.getWhatsapp(), order.getExternalId(), payment.getAmount()),
+                payment.getTransferDeclaredAt()
         );
+    }
 
-        paymentRepository.save(payment);
+    @Override
+    public PaymentResponseDTO declareTransfer(UUID orderId, String username, boolean isAdmin) {
+
+        PaymentEntity payment = lockTransfer(orderId, username, isAdmin);
+
+        if (payment.getPaymentStatus() != PaymentStatus.PENDING) {
+            throw new BusinessRuleException("Order has no pending bank transfer");
+        }
+
+        // Repetirlo (doble clic, reintento) conserva la primera fecha. El pedido y su plazo no cambian.
+        if (payment.getTransferDeclaredAt() == null) {
+            payment.setTransferDeclaredAt(AppTime.now());
+            paymentRepository.save(payment);
+            customerNotifier.transferDeclared(payment.getOrder(), (int) reviewRepository
+                    .countByPayment_IdAndDecision(payment.getId(), ReviewDecision.REJECTED));
+        }
 
         return paymentMapper.toDTO(payment);
+    }
+
+    @Override
+    public PaymentResponseDTO cancelTransfer(UUID orderId, String username, boolean isAdmin) {
+
+        PaymentEntity payment = lockTransfer(orderId, username, isAdmin);
+
+        if (payment.getTransferDeclaredAt() != null) {
+            throw transferAlreadyDeclared();
+        }
+
+        if (payment.getPaymentStatus() == PaymentStatus.APPROVED) {
+            throw new BusinessRuleException("Order is already paid");
+        }
+
+        // Solo cae el intento de pago: el pedido sigue pendiente, con su stock reservado y el mismo plazo.
+        if (payment.getPaymentStatus() == PaymentStatus.PENDING) {
+            payment.setPaymentStatus(PaymentStatus.REJECTED);
+            payment.setTransferCancelledAt(AppTime.now());
+            paymentRepository.save(payment);
+        }
+
+        return paymentMapper.toDTO(payment);
+    }
+
+    /** Bloquea el pedido y devuelve su pago por transferencia, si quien pide es el dueño y el pedido sigue vigente. */
+    private PaymentEntity lockTransfer(UUID orderId, String username, boolean isAdmin) {
+
+        OrderEntity order = lockOrder(orderId);
+
+        if (!isAdmin && !order.getUser().getEmail().equals(username)) {
+            throw new UnauthorizedException("You are not authorized to pay this order");
+        }
+
+        if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
+            throw new BusinessRuleException("Order is not pending payment");
+        }
+
+        PaymentEntity payment = findPayment(orderId);
+
+        if (isExpired(order, AppTime.now()) && !payment.isAwaitingReview()) {
+            throw new BusinessRuleException("Order has expired");
+        }
+
+        if (payment.getPaymentMethod() != PaymentMethod.TRANSFER) {
+            throw new BusinessRuleException("Order has no pending bank transfer");
+        }
+
+        return payment;
+    }
+
+    @Override
+    public PaymentResolution approve(UUID orderId) {
+
+        OrderEntity order = lockOrder(orderId);
+        PaymentEntity payment = findPayment(orderId);
+
+        if (payment.getPaymentStatus() == PaymentStatus.APPROVED && order.getStatus() == OrderStatus.PAID) {
+            return PaymentResolution.ALREADY_APPLIED;
+        }
+
+        // Un pedido cancelado o vencido no revive: su stock ya se devolvio o esta por devolverse.
+        if (order.getStatus() != OrderStatus.PENDING_PAYMENT
+                || (isExpired(order, AppTime.now()) && !payment.isAwaitingReview())) {
+            log.warn("Aprobacion tardia del pago del pedido {}: no se aplica", orderId);
+            return PaymentResolution.TOO_LATE;
+        }
+
+        // Un intento rechazado o dado de baja no se aprueba: el cliente tiene que volver a elegir como pagar.
+        if (payment.getPaymentStatus() != PaymentStatus.PENDING) {
+            log.warn("Aprobacion de un pago no pendiente del pedido {}: no se aplica", orderId);
+            return PaymentResolution.TOO_LATE;
+        }
+
+        payment.approve(AppTime.now());
+        order.setStatus(OrderStatus.PAID);
+        orderRepository.save(order);
+        paymentRepository.save(payment);
+        purchaseNotifier.purchaseConfirmed(order);
+        customerNotifier.purchaseConfirmed(order);
+
+        // Compra confirmada: un solo correo, despues del commit (AfterCommitEmailService). Como el pedido pasa a
+        // PAID una unica vez (con el lock de arriba), una aprobacion repetida no genera otro correo.
+        emailService.sendPurchaseConfirmationEmail(
+                order.getUser().getEmail(),
+                order.getUser().getName(),
+                orderMapper.toResponseDTO(order),
+                payment.getApprovedAt()
+        );
+
+        return PaymentResolution.APPLIED;
+    }
+
+    @Override
+    public PaymentResolution reject(UUID orderId) {
+
+        OrderEntity order = lockOrder(orderId);
+        PaymentEntity payment = findPayment(orderId);
+
+        if (payment.getPaymentStatus() == PaymentStatus.REJECTED) {
+            return PaymentResolution.ALREADY_APPLIED;
+        }
+
+        if (payment.getPaymentStatus() == PaymentStatus.APPROVED || order.getStatus() != OrderStatus.PENDING_PAYMENT) {
+            return PaymentResolution.TOO_LATE;
+        }
+
+        // El pedido sigue pendiente y conserva el stock: el cliente puede reintentar hasta que venza.
+        payment.setPaymentStatus(PaymentStatus.REJECTED);
+        paymentRepository.save(payment);
+
+        return PaymentResolution.APPLIED;
+    }
+
+    private static BusinessRuleException transferUnavailable() {
+        return new BusinessRuleException("La transferencia bancaria no está disponible en este momento.");
+    }
+
+    private static BusinessRuleException transferAlreadyDeclared() {
+        return new BusinessRuleException(
+                "Ya informaste la transferencia. No cambies el medio de pago: comunicate con la vinoteca.");
+    }
+
+    private OrderEntity lockOrder(UUID orderId) {
+        return orderRepository.findByExternalIdForUpdate(orderId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Order not found with ID: ",
+                                orderId
+                        ));
+    }
+
+    private PaymentEntity findPayment(UUID orderId) {
+        return paymentRepository.findByOrder_ExternalId(orderId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Payment not found for order ID: ",
+                                orderId
+                        ));
     }
 
     private boolean isExpired(OrderEntity order, LocalDateTime referenceTime) {
         return order.getExpiresAt() != null
                 && !referenceTime.isBefore(order.getExpiresAt());
-    }
-
-    private Long resolveUserId(String username) {
-        if (username == null) {
-            return null;
-        }
-        return userRepository.findByEmail(username)
-                .map(UserEntity::getId)
-                .orElse(null);
-    }
-
-    // SIMULACIÓN DE PAGO
-    // No hay una pasarela real: todo pago se aprueba, sea cual sea el metodo.
-    // El rechazo queda unicamente para pruebas controladas, activando
-    // app.payments.simulation.force-rejection o fijando el resultado en un
-    // test (por eso el metodo es package-private).
-    PaymentStatus simulatePayment(PaymentRequestDTO request) {
-
-        return forceRejection
-                ? PaymentStatus.REJECTED
-                : PaymentStatus.APPROVED;
     }
 
     @Override
@@ -177,6 +354,17 @@ public class PaymentService implements IPaymentService {
             );
         }
 
-        return paymentMapper.toDTO(payment);
+        PaymentResponseDTO dto = paymentMapper.toDTO(payment);
+
+        // Si el personal rechazo la transferencia, el cliente ve el motivo hasta que vuelva a elegir como pagar.
+        if (payment.getPaymentStatus() != PaymentStatus.REJECTED || payment.getTransferCancelledAt() != null) {
+            return dto;
+        }
+
+        return reviewRepository.findByPaymentIdOrderByIdDesc(payment.getId()).stream()
+                .findFirst()
+                .filter(review -> review.getDecision() == ReviewDecision.REJECTED)
+                .map(review -> dto.withRejectionReason(review.getReason()))
+                .orElse(dto);
     }
 }

@@ -59,6 +59,18 @@ class OrderLifecycleServiceTest {
     @Mock
     private OrderMapper orderMapper;
 
+    @Mock
+    private com.utn.corralon.features.payment.repository.PaymentRepository paymentRepository;
+
+    @Mock
+    private com.utn.corralon.features.payment.repository.PaymentReviewRepository reviewRepository;
+
+    @Mock
+    private com.utn.corralon.features.user.repository.UserRepository userRepository;
+
+    @Mock
+    private com.utn.corralon.features.notifications.service.CustomerNotifier customerNotifier;
+
     @InjectMocks
     private OrderLifecycleService lifecycleService;
 

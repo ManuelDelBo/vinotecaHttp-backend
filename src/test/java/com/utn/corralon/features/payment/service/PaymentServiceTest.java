@@ -1,24 +1,23 @@
 package com.utn.corralon.features.payment.service;
 
+import com.utn.corralon.features.payment.entity.PaymentResolution;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.UnauthorizedException;
 import com.utn.corralon.features.notifications.service.IEmailService;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.order.entity.OrderEntity;
-import com.utn.corralon.features.order.enums.CancellationReason;
 import com.utn.corralon.features.order.enums.OrderStatus;
 import com.utn.corralon.features.order.mapper.OrderMapper;
 import com.utn.corralon.features.order.repository.OrderRepository;
-import com.utn.corralon.features.order.service.IOrderLifecycleService;
 import com.utn.corralon.features.payment.dto.PaymentRequestDTO;
 import com.utn.corralon.features.payment.dto.PaymentResponseDTO;
 import com.utn.corralon.features.payment.entity.PaymentEntity;
 import com.utn.corralon.features.payment.entity.PaymentMethod;
 import com.utn.corralon.features.payment.entity.PaymentStatus;
+import com.utn.corralon.features.payment.entity.TransferSettingsEntity;
 import com.utn.corralon.features.payment.mapper.PaymentMapper;
 import com.utn.corralon.features.payment.repository.PaymentRepository;
 import com.utn.corralon.features.user.entity.UserEntity;
-import com.utn.corralon.features.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,9 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -39,7 +36,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -59,9 +55,6 @@ class PaymentServiceTest {
     private OrderRepository orderRepository;
 
     @Mock
-    private UserRepository userRepository;
-
-    @Mock
     private PaymentMapper paymentMapper;
 
     @Mock
@@ -71,9 +64,17 @@ class PaymentServiceTest {
     private IEmailService emailService;
 
     @Mock
-    private IOrderLifecycleService orderLifecycleService;
+    private TransferSettingsService transferSettings;
 
-    @Spy
+    @Mock
+    private com.utn.corralon.features.payment.service.PurchaseNotifier purchaseNotifier;
+
+    @Mock
+    private com.utn.corralon.features.payment.repository.PaymentReviewRepository reviewRepository;
+
+    @Mock
+    private com.utn.corralon.features.notifications.service.CustomerNotifier customerNotifier;
+
     @InjectMocks
     private PaymentService paymentService;
 
@@ -100,7 +101,7 @@ class PaymentServiceTest {
                             payment.getPaymentMethod(),
                             payment.getAmount(),
                             payment.getPaymentStatus(),
-                            payment.getCreatedAt()
+                            payment.getCreatedAt(), null, null
                     );
                 });
     }
@@ -119,7 +120,6 @@ class PaymentServiceTest {
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
         verify(paymentRepository, never()).save(any(PaymentEntity.class));
-        verifyNoInteractions(orderLifecycleService);
     }
 
     @Test
@@ -134,7 +134,6 @@ class PaymentServiceTest {
                 .hasMessage("Order is not pending payment");
 
         verify(paymentRepository, never()).save(any(PaymentEntity.class));
-        verifyNoInteractions(orderLifecycleService);
     }
 
     @Test
@@ -150,63 +149,6 @@ class PaymentServiceTest {
                 .hasMessage("Order is not pending payment");
 
         verify(paymentRepository, never()).save(any(PaymentEntity.class));
-        verifyNoInteractions(orderLifecycleService);
-    }
-
-    @Test
-    void pay_whenRejected_shouldDelegateCancellationWithPaymentRejectedReason() {
-        OrderEntity order = order(OrderStatus.PENDING_PAYMENT,
-                LocalDateTime.now().plusMinutes(10));
-        PaymentRequestDTO request = requestFor(order);
-
-        when(orderRepository.findByExternalIdForUpdate(order.getExternalId()))
-                .thenReturn(Optional.of(order));
-        when(paymentRepository.save(any(PaymentEntity.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-        when(userRepository.findByEmail(USERNAME)).thenReturn(Optional.of(user));
-        doReturn(PaymentStatus.REJECTED).when(paymentService).simulatePayment(any());
-
-        PaymentResponseDTO response = paymentService.pay(request, USERNAME, false);
-
-        assertThat(response.status()).isEqualTo(PaymentStatus.REJECTED);
-        verify(orderLifecycleService).cancelLockedOrder(
-                order,
-                CancellationReason.PAYMENT_REJECTED,
-                USER_ID
-        );
-        verify(orderRepository, never()).save(any(OrderEntity.class));
-        // Un pago rechazado nunca confirma la compra.
-        verify(emailService, never()).sendPurchaseConfirmationEmail(any(), any(), any(), any());
-        verify(paymentRepository, org.mockito.Mockito.times(2))
-                .save(any(PaymentEntity.class));
-    }
-
-    @Test
-    void pay_whenApproved_shouldMarkOrderPaidWithoutCancelling() {
-        OrderEntity order = order(OrderStatus.PENDING_PAYMENT,
-                LocalDateTime.now().plusMinutes(10));
-        PaymentRequestDTO request = requestFor(order);
-
-        when(orderRepository.findByExternalIdForUpdate(order.getExternalId()))
-                .thenReturn(Optional.of(order));
-        when(paymentRepository.save(any(PaymentEntity.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-        doReturn(PaymentStatus.APPROVED).when(paymentService).simulatePayment(any());
-
-        PaymentResponseDTO response = paymentService.pay(request, USERNAME, false);
-
-        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
-        assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
-        verify(orderRepository).save(order);
-        verifyNoInteractions(orderLifecycleService);
-        // Un solo correo de compra confirmada, con la fecha de aprobacion guardada en el pago.
-        verify(emailService, org.mockito.Mockito.times(1)).sendPurchaseConfirmationEmail(
-                eq(USERNAME),
-                eq("Ana"),
-                any(OrderResponseDTO.class),
-                any(LocalDateTime.class)
-        );
-        verify(emailService, never()).sendOrderStatusChangedEmail(any(), any(), any(), any());
     }
 
     @Test
@@ -228,61 +170,115 @@ class PaymentServiceTest {
                 .hasMessage("You are not authorized to pay this order");
 
         verify(paymentRepository, never()).save(any(PaymentEntity.class));
-        verifyNoInteractions(orderLifecycleService);
     }
 
-    // Sin fijar el resultado: comportamiento real de la simulacion.
     @ParameterizedTest
-    @EnumSource(PaymentMethod.class)
-    void pay_byDefault_shouldApproveEveryPaymentMethod(PaymentMethod method) {
-        OrderEntity order = order(OrderStatus.PENDING_PAYMENT,
-                LocalDateTime.now().plusMinutes(10));
-        PaymentRequestDTO request = PaymentRequestDTO.builder()
-                .orderId(order.getExternalId())
-                .paymentMethod(method)
-                .build();
+    @EnumSource(value = PaymentMethod.class, names = {"TRANSFER"})
+    void pay_neverApproves_theOrderStaysPending(PaymentMethod method) {
+        OrderEntity order = pendingOrder();
+        when(paymentRepository.save(any(PaymentEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        // Elegir transferencia copia los datos de cobro: sin ellos el medio no esta disponible (ver el test siguiente).
+        when(transferSettings.current()).thenReturn(Optional.of(transferData()));
 
-        when(orderRepository.findByExternalIdForUpdate(order.getExternalId()))
-                .thenReturn(Optional.of(order));
-        when(paymentRepository.save(any(PaymentEntity.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        PaymentResponseDTO response = paymentService.pay(request(order, method), USERNAME, false);
 
-        // Varias corridas: antes el 30 % se rechazaba al azar.
-        for (int attempt = 0; attempt < 50; attempt++) {
-            order.setStatus(OrderStatus.PENDING_PAYMENT);
-
-            PaymentResponseDTO response = paymentService.pay(request, USERNAME, false);
-
-            assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
-            assertThat(response.paymentMethod()).isEqualTo(method);
-            assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
-        }
-
-        verifyNoInteractions(orderLifecycleService);
+        assertThat(response.paymentMethod()).isEqualTo(method);
+        assertThat(response.status()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+        verifyNoInteractions(emailService, purchaseNotifier, customerNotifier);
     }
 
     @Test
-    void pay_whenRejectionIsForcedForControlledTests_shouldRejectAndCancelTheOrder() {
-        ReflectionTestUtils.setField(paymentService, "forceRejection", true);
+    void pay_withTransferAndNoCollectionData_isRejectedWithoutCreatingThePayment() {
+        OrderEntity order = pendingOrder();
+        when(transferSettings.current()).thenReturn(Optional.empty());
 
-        OrderEntity order = order(OrderStatus.PENDING_PAYMENT,
-                LocalDateTime.now().plusMinutes(10));
-        PaymentRequestDTO request = requestFor(order);
+        assertThatThrownBy(() -> paymentService.pay(request(order, PaymentMethod.TRANSFER), USERNAME, false))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("no está disponible");
 
-        when(orderRepository.findByExternalIdForUpdate(order.getExternalId()))
-                .thenReturn(Optional.of(order));
-        when(paymentRepository.save(any(PaymentEntity.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-        when(userRepository.findByEmail(USERNAME)).thenReturn(Optional.of(user));
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+        verify(paymentRepository, never()).save(any(PaymentEntity.class));
+    }
 
-        PaymentResponseDTO response = paymentService.pay(request, USERNAME, false);
+    private static TransferSettingsEntity transferData() {
+        TransferSettingsEntity data = new TransferSettingsEntity();
+        data.setHolder("Vinoteca HTTP");
+        data.setBank("Banco de prueba");
+        data.setCbu("0000000000000000000000");
+        data.setAlias("vinoteca.prueba");
+        data.setWhatsapp("5492230000000");
+        return data;
+    }
 
-        assertThat(response.status()).isEqualTo(PaymentStatus.REJECTED);
-        verify(orderLifecycleService).cancelLockedOrder(
-                order,
-                CancellationReason.PAYMENT_REJECTED,
-                USER_ID
-        );
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"CASH", "CREDIT_CARD", "DEBIT_CARD", "MERCADO_PAGO"})
+    void pay_withASimulatedMethod_isRejectedWithoutTouchingTheOrder(PaymentMethod method) {
+        OrderEntity order = order(OrderStatus.PENDING_PAYMENT, LocalDateTime.now().plusMinutes(10));
+
+        assertThatThrownBy(() -> paymentService.pay(request(order, method), USERNAME, false))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessage("Payment method is not available");
+
+        verifyNoInteractions(paymentRepository, orderRepository);
+    }
+
+    @Test
+    void approve_marksTheOrderPaid_andSendsOneConfirmation() {
+        OrderEntity order = pendingOrder();
+        PaymentEntity payment = paymentOf(order, PaymentStatus.PENDING);
+
+        assertThat(paymentService.approve(order.getExternalId())).isEqualTo(PaymentResolution.APPLIED);
+        assertThat(paymentService.approve(order.getExternalId())).isEqualTo(PaymentResolution.ALREADY_APPLIED);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.APPROVED);
+        verify(emailService).sendPurchaseConfirmationEmail(
+                eq(USERNAME), eq("Ana"), any(OrderResponseDTO.class), eq(payment.getApprovedAt()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = {"CANCELLED", "PENDING_PAYMENT"})
+    void approve_onACancelledOrExpiredOrder_changesNothing(OrderStatus status) {
+        OrderEntity order = order(status, LocalDateTime.now().minusDays(1));
+        when(orderRepository.findByExternalIdForUpdate(order.getExternalId())).thenReturn(Optional.of(order));
+        PaymentEntity payment = paymentOf(order, PaymentStatus.PENDING);
+
+        assertThat(paymentService.approve(order.getExternalId())).isEqualTo(PaymentResolution.TOO_LATE);
+
+        assertThat(order.getStatus()).isEqualTo(status);
+        assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
+        verifyNoInteractions(emailService);
+    }
+
+    @Test
+    void reject_keepsTheOrderPending_andNeverUndoesAnApproval() {
+        OrderEntity order = pendingOrder();
+        PaymentEntity payment = paymentOf(order, PaymentStatus.PENDING);
+
+        assertThat(paymentService.reject(order.getExternalId())).isEqualTo(PaymentResolution.APPLIED);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+
+        payment.setPaymentStatus(PaymentStatus.APPROVED);
+        order.setStatus(OrderStatus.PAID);
+        assertThat(paymentService.reject(order.getExternalId())).isEqualTo(PaymentResolution.TOO_LATE);
+        assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.APPROVED);
+    }
+
+    private OrderEntity pendingOrder() {
+        OrderEntity order = order(OrderStatus.PENDING_PAYMENT, LocalDateTime.now().plusMinutes(10));
+        when(orderRepository.findByExternalIdForUpdate(order.getExternalId())).thenReturn(Optional.of(order));
+        return order;
+    }
+
+    private PaymentEntity paymentOf(OrderEntity order, PaymentStatus status) {
+        PaymentEntity payment = PaymentEntity.builder().order(order).paymentStatus(status).build();
+        when(paymentRepository.findByOrder_ExternalId(order.getExternalId())).thenReturn(Optional.of(payment));
+        return payment;
+    }
+
+    private PaymentRequestDTO request(OrderEntity order, PaymentMethod method) {
+        return PaymentRequestDTO.builder().orderId(order.getExternalId()).paymentMethod(method).build();
     }
 
     private OrderEntity order(OrderStatus status, LocalDateTime expiresAt) {
@@ -290,6 +286,7 @@ class PaymentServiceTest {
                 .id(1L)
                 .externalId(UUID.randomUUID())
                 .status(status)
+                .createdAt(expiresAt.minusMinutes(60))
                 .expiresAt(expiresAt)
                 .total(new BigDecimal("100.00"))
                 .user(user)
@@ -299,7 +296,7 @@ class PaymentServiceTest {
     private PaymentRequestDTO requestFor(OrderEntity order) {
         return PaymentRequestDTO.builder()
                 .orderId(order.getExternalId())
-                .paymentMethod(PaymentMethod.CREDIT_CARD)
+                .paymentMethod(PaymentMethod.TRANSFER)
                 .build();
     }
 }

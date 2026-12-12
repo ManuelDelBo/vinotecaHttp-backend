@@ -1,6 +1,8 @@
 # Pendientes de notificaciones y correo
 
-Estado actualizado tras la tarea «Configurar el servicio de correo electrónico» (Sprint 2). Configuración y funcionamiento: [`configuracion-correo.md`](configuracion-correo.md).
+> **Documento histórico** (Sprint 2, corte previo a la verificación de correo en Angular, a las notificaciones internas y a Mercado Pago). Se conserva como registro y **no describe el estado actual**: ver [`../../README.md`](../../README.md) y [`../guia-final.md`](../guia-final.md#8-estado-y-pendientes).
+
+Estado actualizado tras la tarea «Configurar el servicio de correo electrónico» (Sprint 2). Configuración y funcionamiento: [`configuracion-correo.md`](../configuracion-correo.md).
 
 ## Resuelto
 
@@ -14,14 +16,14 @@ Estado actualizado tras la tarea «Configurar el servicio de correo electrónico
 
 ### Recuperación de contraseña por correo
 
-**Implementada** (ver [`recuperacion-contrasena.md`](recuperacion-contrasena.md)): correo con el enlace, límite de 3 pedidos por hora por cuenta, interruptor `app.password-recovery.enabled` (apagado por defecto) alineado con el frontend, y las cuentas pendientes reciben la verificación en lugar de la recuperación. Queda:
+**Implementada** (ver [`recuperacion-contrasena.md`](../recuperacion-contrasena.md)): correo con el enlace, límite de 3 pedidos por hora por cuenta, interruptor `app.password-recovery.enabled` (apagado por defecto) alineado con el frontend, y las cuentas pendientes reciben la verificación en lugar de la recuperación. Queda:
 
 - **Prueba manual de punta a punta** con MailHog o Brevo y `PASSWORD_RECOVERY_ENABLED=true`.
 - **Cerrar las sesiones abiertas al cambiar la contraseña** (mejora de seguridad pendiente): hoy siguen vigentes.
 
 ### Verificación de correo en el registro
 
-**Backend resuelto** (ver [`verificacion-correo.md`](verificacion-correo.md)): la cuenta queda pendiente hasta confirmar el correo; la verificación activa la cuenta e inicia la sesión; reenvío con límites; cambio de correo pendiente de confirmación. Falta:
+**Backend resuelto** (ver [`verificacion-correo.md`](../verificacion-correo.md)): la cuenta queda pendiente hasta confirmar el correo; la verificación activa la cuenta e inicia la sesión; reenvío con límites; cambio de correo pendiente de confirmación. Falta:
 
 - **Frontend (Angular):** pantalla «Revisá tu correo» con reenvío, página pública `/verify-email`, manejo de `EMAIL_NOT_VERIFIED` en el login y del cambio de correo pendiente en el perfil.
 - **Aplicar `db/manual/etapa3` en la base de desarrollo** (con autorización y backup), antes de desplegar esta versión.

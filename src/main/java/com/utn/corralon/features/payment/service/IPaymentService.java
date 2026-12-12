@@ -1,6 +1,8 @@
 package com.utn.corralon.features.payment.service;
 
 
+import com.utn.corralon.features.payment.dto.TransferInstructionsDTO;
+import com.utn.corralon.features.payment.entity.PaymentResolution;
 import com.utn.corralon.features.payment.dto.PaymentRequestDTO;
 import com.utn.corralon.features.payment.dto.PaymentResponseDTO;
 
@@ -19,4 +21,21 @@ public interface IPaymentService {
             String username,
             boolean isAdmin
     );
+
+    /**
+     * Confirma que el dinero ingreso. Unico camino para que un pedido quede PAID. Sin endpoint todavia: lo van a usar
+     * la confirmacion manual y el webhook, que son los que validan quien confirma.
+     */
+    PaymentResolution approve(UUID orderId);
+
+    /** El cliente avisa que transfirio. No aprueba ni cambia plazos; repetirlo no hace nada. */
+    PaymentResponseDTO declareTransfer(UUID orderId, String username, boolean isAdmin);
+
+    /** Da de baja el intento de transferencia pendiente, sin tocar el pedido. No se puede si ya se declaro. */
+    PaymentResponseDTO cancelTransfer(UUID orderId, String username, boolean isAdmin);
+
+    /** Datos para transferir, solo mientras el pedido tiene una transferencia pendiente y vigente. */
+    TransferInstructionsDTO getTransferInstructions(UUID orderId, String username, boolean canReadAny);
+
+    PaymentResolution reject(UUID orderId);
 }

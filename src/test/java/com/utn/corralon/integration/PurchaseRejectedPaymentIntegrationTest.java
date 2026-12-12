@@ -1,5 +1,9 @@
 package com.utn.corralon.integration;
 
+import com.utn.corralon.features.payment.entity.PaymentResolution;
+import com.utn.corralon.features.payment.service.IPaymentService;
+import com.utn.corralon.features.order.service.IOrderLifecycleService;
+import com.utn.corralon.features.order.enums.CancellationReason;
 import com.jayway.jsonpath.JsonPath;
 import com.utn.corralon.features.order.entity.OrderEntity;
 import com.utn.corralon.features.order.enums.OrderStatus;
@@ -11,24 +15,20 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * Un pago rechazado NO confirma la compra: no sale el correo de compra confirmada; el pedido se cancela y
- * el cliente recibe el aviso de cancelacion. El rechazo se fuerza con la propiedad de pruebas controladas
- * de la simulacion de pagos (por eso esta clase tiene su propio contexto).
+ * Un pago rechazado NO confirma la compra ni cancela el pedido: conserva el stock y admite reintentar. Y una
+ * confirmacion que llega despues de cancelado no revive el pedido ni vuelve a mover el stock.
  */
-@TestPropertySource(properties = "app.payments.simulation.force-rejection=true")
 class PurchaseRejectedPaymentIntegrationTest extends AbstractHttpIntegrationTest {
 
     @Autowired
@@ -37,8 +37,14 @@ class PurchaseRejectedPaymentIntegrationTest extends AbstractHttpIntegrationTest
     @Autowired
     private PaymentRepository paymentRepository;
 
+    @Autowired
+    private IPaymentService paymentService;
+
+    @Autowired
+    private IOrderLifecycleService lifecycleService;
+
     @Test
-    void aRejectedPayment_neverSendsAPurchaseConfirmation() throws Exception {
+    void aRejectedPayment_keepsTheOrderPending_andALateApprovalChangesNothing() throws Exception {
         String token = registerCustomer();
         ProductVariantEntity variant = createVariant(10);
         mockMvc.perform(post("/api/carts/items")
@@ -50,21 +56,44 @@ class PurchaseRejectedPaymentIntegrationTest extends AbstractHttpIntegrationTest
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .param("deliveryType", "PICKUP"))
                 .andReturn().getResponse().getContentAsString(), "$.externalId");
+        UUID id = UUID.fromString(orderId);
+        pay(token, orderId, "TRANSFER");
 
+        assertThat(paymentService.reject(id)).isEqualTo(PaymentResolution.APPLIED);
+        assertThat(paymentService.reject(id)).isEqualTo(PaymentResolution.ALREADY_APPLIED);
+
+        assertThat(statusOf(id)).isEqualTo(OrderStatus.PENDING_PAYMENT);
+        assertThat(paymentStatusOf(id)).isEqualTo(PaymentStatus.REJECTED);
+        assertThat(currentStock(variant)).isEqualTo(8);
+
+        // Se puede reintentar con otro medio, sobre el mismo pago.
+        pay(token, orderId, "TRANSFER");
+        assertThat(paymentStatusOf(id)).isEqualTo(PaymentStatus.PENDING);
+
+        lifecycleService.cancelPendingOrder(id, CancellationReason.USER_CANCELLED, null);
+        assertThat(paymentStatusOf(id)).isEqualTo(PaymentStatus.REJECTED);
+
+        assertThat(paymentService.approve(id)).isEqualTo(PaymentResolution.TOO_LATE);
+        assertThat(statusOf(id)).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(paymentStatusOf(id)).isEqualTo(PaymentStatus.REJECTED);
+        assertThat(currentStock(variant)).isEqualTo(10);   // volvio una sola vez
+
+        verify(emailService, never()).sendPurchaseConfirmationEmail(any(), any(), any(), any());
+        verify(emailService, times(1)).sendOrderCancelledEmail(any(), any(), any(), any());
+    }
+
+    private void pay(String token, String orderId, String method) throws Exception {
         mockMvc.perform(post("/api/payments/pay")
                 .header(HttpHeaders.AUTHORIZATION, bearer(token))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"orderId\": \"" + orderId + "\", \"paymentMethod\": \"CREDIT_CARD\"}"));
+                .content("{\"orderId\": \"" + orderId + "\", \"paymentMethod\": \"" + method + "\"}"));
+    }
 
-        OrderEntity order = transaction().execute(status ->
-                orderRepository.findByExternalId(UUID.fromString(orderId)).orElseThrow());
-        assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
-        assertThat(paymentRepository.findByOrder_ExternalId(UUID.fromString(orderId)).orElseThrow().getPaymentStatus())
-                .isEqualTo(PaymentStatus.REJECTED);
-        assertThat(currentStock(variant)).isEqualTo(10);   // el stock reservado volvio
+    private OrderStatus statusOf(UUID orderId) {
+        return transaction().execute(status -> orderRepository.findByExternalId(orderId).orElseThrow().getStatus());
+    }
 
-        verify(emailService, never()).sendPurchaseConfirmationEmail(any(), any(), any(), any());
-        verify(emailService, never()).sendOrderStatusChangedEmail(any(), any(), any(), eq("PAID"));
-        verify(emailService, times(1)).sendOrderCancelledEmail(any(), any(), any(), any());
+    private PaymentStatus paymentStatusOf(UUID orderId) {
+        return paymentRepository.findByOrder_ExternalId(orderId).orElseThrow().getPaymentStatus();
     }
 }

@@ -488,8 +488,9 @@ class StatsEndpointsIntegrationTest extends AbstractPromotionIntegrationTest {
 
     private String sale(String customer, ProductVariantEntity variant, int quantity) throws Exception {
         String order = order(customer, variant, quantity);
-        postJson(customer, "/api/payments/pay", "{\"orderId\":\"" + order + "\",\"paymentMethod\":\"CASH\"}")
+        postJson(customer, "/api/payments/pay", "{\"orderId\":\"" + order + "\",\"paymentMethod\":\"TRANSFER\"}")
                 .andExpect(status().is2xxSuccessful());
+        confirmPayment(order);
         return order;
     }
 

@@ -110,7 +110,7 @@ No hay una herramienta que restaure en bloque desde la descarga de Cloudinary.
 
 Comprueba que cada `secure_url` guardada responda (`VERIFIED` o `VERIFY_FAILED`). Es el control recomendado de forma periódica.
 
-Los modos `dry-run` y `execute` migran filas **sin** `public_id` a partir de archivos (`-UploadDir`, por defecto `uploads`). Hoy no hay filas así; sirven si se restaura una base anterior a la migración junto con su copia de `uploads/`. `execute` exige `-Confirm MIGRAR` y exactamente uno de `-Limit N` o `-All`; sube con un identificador determinista sin sobrescribir, verifica la URL antes de guardar y es seguro repetirlo. La primera prueba está documentada en [prueba-migracion-cloudinary.md](prueba-migracion-cloudinary.md) (histórico).
+Los modos `dry-run` y `execute` migran filas **sin** `public_id` a partir de archivos (`-UploadDir`, por defecto `uploads`). Hoy no hay filas así; sirven si se restaura una base anterior a la migración junto con su copia de `uploads/`. `execute` exige `-Confirm MIGRAR` y exactamente uno de `-Limit N` o `-All`; sube con un identificador determinista sin sobrescribir, verifica la URL antes de guardar y es seguro repetirlo. La primera prueba está documentada en [prueba-migracion-cloudinary.md](historico/prueba-migracion-cloudinary.md) (histórico).
 
 ## Limitaciones conocidas
 

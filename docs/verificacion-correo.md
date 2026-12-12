@@ -2,7 +2,7 @@
 
 Una cuenta nueva **no puede ingresar hasta confirmar su dirección de correo**. Confirmarla activa la cuenta e inicia la sesión.
 
-> **Estado:** backend y frontend (Angular) implementados y probados; falta la prueba manual de punta a punta. Los scripts SQL **no se aplicaron en la base de desarrollo**: ver [Despliegue](#despliegue).
+> **Estado:** backend y frontend (Angular) implementados y probados; falta la prueba manual de punta a punta. Los scripts SQL existen en la base de desarrollo (verificado el 2026-12-11; ver [Despliegue](#despliegue)).
 
 ## Flujo
 
@@ -78,7 +78,7 @@ Vigencia, intervalos y límites tienen sus valores por defecto en `EmailVerifica
 3. Recién entonces, desplegar esta versión: arranca con `ddl-auto=validate` y no inicia sin estos objetos.
 4. Correo operativo y `APP_FRONTEND_URL` con la URL pública.
 
-Los scripts se verificaron **solo en una base descartable** (`scripts/verify-schema.ps1`: línea base + etapa 2 + etapa 3, control negativo sin etapa 3, backfill, rollback y reaplicación). **No se aplicaron en la base de desarrollo.**
+Los scripts se verificaron **solo en una base descartable** (`scripts/verify-schema.ps1`: línea base + etapa 2 + etapa 3, control negativo sin etapa 3, backfill, rollback y reaplicación). Estado en la base de desarrollo, verificado el 2026-12-11 en solo lectura: la columna `users.email_verified_at` y la tabla `email_verification_tokens` **existen**; la fecha de aplicación no está registrada aquí.
 
 ## Frontend (Angular)
 
