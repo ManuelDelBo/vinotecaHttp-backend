@@ -26,9 +26,4 @@ public interface PromotionVariantRepository extends JpaRepository<PromotionVaria
             + "AND (c IS NULL OR (c.active = true AND c.startAt <= :now AND c.endAt > :now))")
     List<PromotionVariantEntity> findCurrentForVariants(@Param("variantIds") Collection<Long> variantIds,
                                                         @Param("now") LocalDateTime now);
-
-    /** Variantes (con su producto) de un conjunto de promociones, para los listados publicos. */
-    @Query("SELECT pv FROM PromotionVariantEntity pv JOIN FETCH pv.variant v JOIN FETCH v.product pr "
-            + "WHERE pv.promotion.id IN :promotionIds ORDER BY pv.promotion.id, pv.id")
-    List<PromotionVariantEntity> findByPromotionIds(@Param("promotionIds") Collection<Long> promotionIds);
 }

@@ -1,5 +1,6 @@
 package com.utn.corralon.features.payment.service;
 
+import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.payment.entity.PaymentResolution;
 import com.utn.corralon.exception.BusinessRuleException;
 import com.utn.corralon.exception.UnauthorizedException;
@@ -109,7 +110,7 @@ class PaymentServiceTest {
     @Test
     void pay_whenOrderIsExpired_shouldRejectWithoutCreatingPaymentOrCancelling() {
         OrderEntity order = order(OrderStatus.PENDING_PAYMENT,
-                LocalDateTime.now().minusMinutes(1));
+                AppTime.now().minusMinutes(1));
         PaymentRequestDTO request = requestFor(order);
         when(orderRepository.findByExternalIdForUpdate(order.getExternalId()))
                 .thenReturn(Optional.of(order));
@@ -124,7 +125,7 @@ class PaymentServiceTest {
 
     @Test
     void pay_whenOrderIsAlreadyPaid_shouldRejectWithoutRestoringStock() {
-        OrderEntity order = order(OrderStatus.PAID, LocalDateTime.now().plusMinutes(10));
+        OrderEntity order = order(OrderStatus.PAID, AppTime.now().plusMinutes(10));
         PaymentRequestDTO request = requestFor(order);
         when(orderRepository.findByExternalIdForUpdate(order.getExternalId()))
                 .thenReturn(Optional.of(order));
@@ -139,7 +140,7 @@ class PaymentServiceTest {
     @Test
     void pay_whenExpirationWonTheRace_shouldRejectPaymentOnCancelledOrder() {
         OrderEntity order = order(OrderStatus.CANCELLED,
-                LocalDateTime.now().minusMinutes(1));
+                AppTime.now().minusMinutes(1));
         PaymentRequestDTO request = requestFor(order);
         when(orderRepository.findByExternalIdForUpdate(order.getExternalId()))
                 .thenReturn(Optional.of(order));
@@ -154,7 +155,7 @@ class PaymentServiceTest {
     @Test
     void pay_whenOrderBelongsToAnotherUser_shouldRejectBeforePayment() {
         OrderEntity order = order(OrderStatus.PENDING_PAYMENT,
-                LocalDateTime.now().plusMinutes(10));
+                AppTime.now().plusMinutes(10));
         order.setUser(UserEntity.builder()
                 .id(99L)
                 .email("other@test.com")
@@ -214,7 +215,7 @@ class PaymentServiceTest {
     @ParameterizedTest
     @EnumSource(value = PaymentMethod.class, names = {"CASH", "CREDIT_CARD", "DEBIT_CARD", "MERCADO_PAGO"})
     void pay_withASimulatedMethod_isRejectedWithoutTouchingTheOrder(PaymentMethod method) {
-        OrderEntity order = order(OrderStatus.PENDING_PAYMENT, LocalDateTime.now().plusMinutes(10));
+        OrderEntity order = order(OrderStatus.PENDING_PAYMENT, AppTime.now().plusMinutes(10));
 
         assertThatThrownBy(() -> paymentService.pay(request(order, method), USERNAME, false))
                 .isInstanceOf(BusinessRuleException.class)
@@ -240,7 +241,7 @@ class PaymentServiceTest {
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = {"CANCELLED", "PENDING_PAYMENT"})
     void approve_onACancelledOrExpiredOrder_changesNothing(OrderStatus status) {
-        OrderEntity order = order(status, LocalDateTime.now().minusDays(1));
+        OrderEntity order = order(status, AppTime.now().minusDays(1));
         when(orderRepository.findByExternalIdForUpdate(order.getExternalId())).thenReturn(Optional.of(order));
         PaymentEntity payment = paymentOf(order, PaymentStatus.PENDING);
 
@@ -266,7 +267,7 @@ class PaymentServiceTest {
     }
 
     private OrderEntity pendingOrder() {
-        OrderEntity order = order(OrderStatus.PENDING_PAYMENT, LocalDateTime.now().plusMinutes(10));
+        OrderEntity order = order(OrderStatus.PENDING_PAYMENT, AppTime.now().plusMinutes(10));
         when(orderRepository.findByExternalIdForUpdate(order.getExternalId())).thenReturn(Optional.of(order));
         return order;
     }

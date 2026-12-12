@@ -48,10 +48,4 @@ public interface ImageMigrationRepository extends Repository<ProductImageEntity,
             """)
     int linkCampaignCover(@Param("id") Long id, @Param("imagePath") String imagePath, @Param("publicId") String publicId,
                           @Param("secureUrl") String secureUrl);
-
-    @Query("SELECT COUNT(i) FROM ProductImageEntity i WHERE i.publicId = :publicId")
-    long productImagesUsing(@Param("publicId") String publicId);
-
-    @Query("SELECT COUNT(c) FROM CampaignEntity c WHERE c.coverPublicId = :publicId")
-    long campaignsUsing(@Param("publicId") String publicId);
 }

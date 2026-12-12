@@ -403,13 +403,6 @@ public class OrderService implements IOrderService {
         orderLifecycleService.cancelPendingOrder(externalId, reason, actorUserId);
     }
 
-    private UserEntity findUser(UUID externalId) {
-
-        return userRepository
-                .findByExternalId(externalId)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found with ID: ", externalId));
-    }
-
     private Long resolveUserId(String username) {
         if (username == null) {
             return null;

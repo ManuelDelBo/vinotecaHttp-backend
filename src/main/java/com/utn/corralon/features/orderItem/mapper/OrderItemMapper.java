@@ -2,7 +2,6 @@ package com.utn.corralon.features.orderItem.mapper;
 
 
 import com.utn.corralon.features.order.entity.OrderEntity;
-import com.utn.corralon.features.orderItem.dto.OrderItemRequestDTO;
 import com.utn.corralon.features.orderItem.dto.OrderItemResponseDTO;
 import com.utn.corralon.features.orderItem.entity.OrderItemEntity;
 import com.utn.corralon.features.productVariant.entity.ProductVariantEntity;

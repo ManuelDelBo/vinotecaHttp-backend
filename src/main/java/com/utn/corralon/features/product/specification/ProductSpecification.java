@@ -42,17 +42,6 @@ public class ProductSpecification {
         };
     }
 
-    public static Specification<ProductEntity> hasSupplier(UUID supplierId) {
-        return (root, query, criteriaBuilder) -> {
-            if (supplierId == null) {
-                return null;
-            }
-            return criteriaBuilder.equal(
-                    root.get("supplier").get("externalId"),supplierId
-            );
-        };
-    }
-
     public static Specification<ProductEntity> hasBrand(UUID brandId) {
         return (root, query, criteriaBuilder) -> {
             if (brandId == null) {

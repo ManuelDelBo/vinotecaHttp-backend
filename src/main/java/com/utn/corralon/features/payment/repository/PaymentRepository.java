@@ -17,9 +17,6 @@ import java.util.UUID;
 
 @Repository
 public interface PaymentRepository extends JpaRepository<PaymentEntity, Long> {
-    @Query("SELECT p FROM PaymentEntity p JOIN FETCH p.order WHERE p.externalId = :id")
-    Optional<PaymentEntity> findByExternalIdWithOrder(UUID id);
-
     Optional<PaymentEntity> findByOrder_ExternalId(UUID orderExternalId);
 
     /** Transferencias sin resolver: primero las avisadas por el cliente, de la mas antigua a la mas nueva. */

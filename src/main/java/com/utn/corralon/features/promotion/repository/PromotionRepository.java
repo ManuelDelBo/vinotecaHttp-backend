@@ -20,8 +20,6 @@ public interface PromotionRepository extends JpaRepository<PromotionEntity, Long
 
     long countByCampaignId(Long campaignId);
 
-    List<PromotionEntity> findByCampaignIdOrderByIdAsc(Long campaignId);
-
     /** Promociones de la campana cuya vigencia se sale de la ventana indicada. */
     @Query("SELECT p FROM PromotionEntity p WHERE p.campaign.id = :campaignId AND (p.startAt < :start OR p.endAt > :end)")
     List<PromotionEntity> findOutsideWindow(@Param("campaignId") Long campaignId,

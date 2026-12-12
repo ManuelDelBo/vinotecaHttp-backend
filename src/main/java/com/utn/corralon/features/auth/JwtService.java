@@ -50,13 +50,6 @@ public class JwtService {
                 .parseSignedClaims(token)
                 .getPayload();
     }
-    public boolean isTokenValid(String token, UserDetails userDetails) {
-        final String username = extractUsername(token);
-        return (username.equals(userDetails.getUsername()))
-                && !isTokenExpired(token)
-                && userDetails.isAccountNonLocked()
-                && userDetails.isEnabled();
-    }
     private String buildToken(
             Map<String, Object> extraClaims,
             UserDetails userDetails,
@@ -75,10 +68,6 @@ public class JwtService {
         byte[] keyBytes =
                 this.jwtSecretKey.getBytes(StandardCharsets.UTF_8);
         return Keys.hmacShaKeyFor(keyBytes);
-    }
-    private boolean isTokenExpired(String token) {
-        Date expiration = extractClaim(token, Claims::getExpiration);
-        return expiration.before(new Date());
     }
 
 }

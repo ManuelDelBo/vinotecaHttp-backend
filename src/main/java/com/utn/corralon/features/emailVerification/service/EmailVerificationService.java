@@ -28,7 +28,6 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -344,10 +343,5 @@ public class EmailVerificationService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is not available", e);
         }
-    }
-
-    /** Usado por las pruebas: tokens vigentes de un usuario. */
-    List<EmailVerificationTokenEntity> activeTokens(UserEntity user) {
-        return tokens.findActiveByUser(user, AppTime.now());
     }
 }
