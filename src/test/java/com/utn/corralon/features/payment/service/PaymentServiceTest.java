@@ -14,6 +14,7 @@ import com.utn.corralon.features.payment.dto.PaymentResponseDTO;
 import com.utn.corralon.features.payment.entity.PaymentEntity;
 import com.utn.corralon.features.payment.entity.PaymentMethod;
 import com.utn.corralon.features.payment.entity.PaymentStatus;
+import com.utn.corralon.features.payment.entity.TransferSettingsEntity;
 import com.utn.corralon.features.payment.mapper.PaymentMapper;
 import com.utn.corralon.features.payment.repository.PaymentRepository;
 import com.utn.corralon.features.user.entity.UserEntity;
@@ -176,12 +177,38 @@ class PaymentServiceTest {
     void pay_neverApproves_theOrderStaysPending(PaymentMethod method) {
         OrderEntity order = pendingOrder();
         when(paymentRepository.save(any(PaymentEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        // Elegir transferencia copia los datos de cobro: sin ellos el medio no esta disponible (ver el test siguiente).
+        when(transferSettings.current()).thenReturn(Optional.of(transferData()));
 
         PaymentResponseDTO response = paymentService.pay(request(order, method), USERNAME, false);
 
+        assertThat(response.paymentMethod()).isEqualTo(method);
         assertThat(response.status()).isEqualTo(PaymentStatus.PENDING);
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
-        verifyNoInteractions(emailService);
+        verifyNoInteractions(emailService, purchaseNotifier, customerNotifier);
+    }
+
+    @Test
+    void pay_withTransferAndNoCollectionData_isRejectedWithoutCreatingThePayment() {
+        OrderEntity order = pendingOrder();
+        when(transferSettings.current()).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> paymentService.pay(request(order, PaymentMethod.TRANSFER), USERNAME, false))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("no está disponible");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+        verify(paymentRepository, never()).save(any(PaymentEntity.class));
+    }
+
+    private static TransferSettingsEntity transferData() {
+        TransferSettingsEntity data = new TransferSettingsEntity();
+        data.setHolder("Vinoteca HTTP");
+        data.setBank("Banco de prueba");
+        data.setCbu("0000000000000000000000");
+        data.setAlias("vinoteca.prueba");
+        data.setWhatsapp("5492230000000");
+        return data;
     }
 
     @ParameterizedTest

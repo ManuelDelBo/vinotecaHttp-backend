@@ -219,7 +219,7 @@ Nada de esto usa Docker ni red externa, salvo las pruebas manuales: la de Brevo 
 
 Quedan fuera de esta tarea, por decisión del proyecto:
 
-- **Frontend de la verificación de correo** (ver [`verificacion-correo.md`](verificacion-correo.md)).
+- ~~Frontend de la verificación de correo~~: implementado (ver [`verificacion-correo.md`](verificacion-correo.md)).
 - **Recuperación de contraseña por correo:** implementada y apagada por defecto; ver [`recuperacion-contrasena.md`](recuperacion-contrasena.md).
 - **Ofertas:** definir a qué usuarios, cuándo y bajo qué condiciones se envían los avisos; después, habilitar `MAIL_PROMOTIONS_ENABLED`.
 - **Dominio propio** con SPF, DKIM y DMARC (sección 5).

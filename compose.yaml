@@ -2,13 +2,16 @@ services:
   mysql:
     image: mysql:8.0
     container_name: corralon-mysql
+    # Solo el equipo local (IntelliJ, Workbench) llega al puerto; la app en Docker usa la red interna (mysql:3306).
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
+    # Las contrasenas son obligatorias: sin .env, compose se detiene en vez de crear un MySQL con root/password.
+    # Solo se aplican al crear el volumen por primera vez; un volumen existente conserva las suyas.
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
-      MYSQL_DATABASE: ${DB_NAME:-corralon_db}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Definir MYSQL_ROOT_PASSWORD en el .env}
+      MYSQL_DATABASE: ${DB_NAME:-vinoteca_bd}
       MYSQL_USER: ${DB_USER:-user}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-password}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en el .env}
     # Verifica que MySQL esté listo antes de arrancar la app
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
@@ -23,9 +26,10 @@ services:
   mailhog:
     image: mailhog/mailhog
     container_name: corralon-mailhog
+    # Bandeja de desarrollo: sin autenticacion, por eso solo el equipo local.
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
     networks:
       - corralon-network
 
@@ -41,9 +45,9 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       DB_HOST: mysql
       DB_PORT: 3306
-      DB_NAME: ${DB_NAME:-corralon_db}
+      DB_NAME: ${DB_NAME:-vinoteca_bd}
       DB_USER: ${DB_USER:-user}
-      DB_PASSWORD: ${DB_PASSWORD:-password}
+      DB_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en el .env}
       # Correo: por defecto MailHog (servicio "mailhog" de este compose; bandeja en
       # http://localhost:8025). Para usar Brevo, definir en el .env MAIL_HOST,
       # MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD y MAIL_FROM (ver docs/configuracion-correo.md).
@@ -62,7 +66,21 @@ services:
       # Recuperacion de contrasena por correo (requiere el correo funcionando).
       PASSWORD_RECOVERY_ENABLED: ${PASSWORD_RECOVERY_ENABLED:-false}
       APP_FRONTEND_URL: ${APP_FRONTEND_URL:-http://localhost:4200}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:4200}
       APP_BASE_URL: http://localhost:8080
+      # "none" ignora X-Forwarded-For (no se puede falsificar). "framework" solo detras de un proxy de confianza.
+      FORWARD_HEADERS_STRATEGY: ${FORWARD_HEADERS_STRATEGY:-none}
+      # Mercado Pago: solo Sandbox. El modo queda fijo en "test" y no se pasan las variables *_PRODUCTION, asi que
+      # este compose no puede cobrar de verdad. Apagado por defecto. Los nombres sin sufijo (COLLECTOR_ID,
+      # RETURN_URL) son los anteriores: se aceptan porque el .env de algunos equipos todavia los usa.
+      MERCADOPAGO_ENABLED: ${MERCADOPAGO_ENABLED:-false}
+      MERCADOPAGO_MODE: test
+      MERCADOPAGO_ACCESS_TOKEN_TEST: ${MERCADOPAGO_ACCESS_TOKEN_TEST:-}
+      MERCADOPAGO_WEBHOOK_SECRET_TEST: ${MERCADOPAGO_WEBHOOK_SECRET_TEST:-}
+      MERCADOPAGO_COLLECTOR_ID_TEST: ${MERCADOPAGO_COLLECTOR_ID_TEST:-${MERCADOPAGO_COLLECTOR_ID:-}}
+      MERCADOPAGO_APPLICATION_ID_TEST: ${MERCADOPAGO_APPLICATION_ID_TEST:-}
+      MERCADOPAGO_RETURN_URL_TEST: ${MERCADOPAGO_RETURN_URL_TEST:-${MERCADOPAGO_RETURN_URL:-}}
+      MERCADOPAGO_PAYER_EMAIL_TEST: ${MERCADOPAGO_PAYER_EMAIL_TEST:-}
       # Imagenes: solo Cloudinary. Sin las tres credenciales el backend no arranca (ver docs/imagenes-cloudinary.md).
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}

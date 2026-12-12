@@ -1,5 +1,7 @@
 # Retiro del almacenamiento local: auditoría y plan (3/12/2026)
 
+> **Documento histórico** de la auditoría y el retiro del almacenamiento local de imágenes (3/12/2026). Vigente: [`../imagenes-cloudinary.md`](../imagenes-cloudinary.md).
+
 Estado: **ejecutado el 3/12/2026**, sin commit. El inventario y el plan de abajo describen la situación previa.
 
 Resultado: `uploads/` retirada con `git rm` (copia en `backups-db`), almacenamiento local y `/uploads/**` eliminados, credenciales de Cloudinary obligatorias, herramienta de migración conservada. Pruebas: 523 unitarias y 426 de integración sin fallos, esquema verificado, 38 comprobaciones extremo a extremo y 58 imágenes `VERIFIED`. Las pantallas de administración se revisaron en modo lectura.

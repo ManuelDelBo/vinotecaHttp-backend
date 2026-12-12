@@ -66,4 +66,15 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().get("currentTotal")).isEqualTo(new java.math.BigDecimal("20000.00"));
         assertThat((String) response.getBody().get("message")).contains("precios cambiaron");
     }
+
+    // 403 y no 401: la persona tiene sesion, pero no puede operar sobre un recurso ajeno. Un 401 haria que Angular
+    // cierre la sesion (auth-interceptor), que no corresponde aca.
+    @Test
+    void handleUnauthorized_shouldMapAForeignResourceTo403NotTo401() {
+        ResponseEntity<String> response = handler.handleUnauthorized(
+                new UnauthorizedException("You can only access your own orders"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).contains("your own orders");
+    }
 }

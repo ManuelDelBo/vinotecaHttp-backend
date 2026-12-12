@@ -10,8 +10,13 @@ RUN mvn clean package -DskipTests -B
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
+# El proceso no corre como root: usuario sin shell ni directorio propio. La app no escribe en disco
+# (las imagenes van a Cloudinary), asi que no necesita permisos de escritura en /app.
+RUN groupadd --system app && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app
+USER app
 # La imagen arranca con el perfil de produccion (sin Swagger). compose.yaml lo
 # sobrescribe con "dev" para el entorno local.
 ENV SPRING_PROFILES_ACTIVE=prod
-EXPOSE 8080
+# Puerto de Spring Boot (server.port en application.yaml). compose.yaml lo publica como 8080 en el equipo.
+EXPOSE 8081
 ENTRYPOINT ["java", "-jar", "app.jar"]

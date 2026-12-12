@@ -1,182 +1,173 @@
-# Vinoteca API
+# Vinoteca HTTP — backend
 
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0.6-green)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-blue)
 
-API REST de un ecommerce de vinoteca: catálogo con variantes y stock, carrito, pedidos con vencimiento, pagos simulados y gestión interna por roles. Proyecto académico de la UTN. El frontend (Angular) vive en un repositorio aparte (`vinoteca-api`).
+API REST de **Vinoteca HTTP**, una tienda online de vinos: catálogo con variantes y stock, carrito, pedidos con plazo de pago, cobro por transferencia o por Mercado Pago (**solo Sandbox**) y una gestión interna para el personal de la vinoteca. Es un proyecto académico de la UTN.
 
-> **Guía completa de instalación, configuración, ejecución y pruebas:** [`docs/guia-final.md`](docs/guia-final.md)
+El frontend es una aplicación Angular que vive en otro repositorio (carpeta local `vinoteca-api`). Este repositorio conserva su nombre original, `corralon-api-utn`, y el paquete Java `com.utn.corralon`: son nombres heredados, no una referencia al negocio.
 
----
+## Qué resuelve
 
-## Qué incluye
+Una vinoteca necesita vender por internet sin perder el control del stock ni de los cobros. El backend:
 
-| Área | Estado |
-|---|---|
-| Autenticación JWT, roles y permisos (ADMIN, EMPLOYEE, CUSTOMER), límite de intentos de login | Implementado |
-| **Verificación de correo**: una cuenta nueva no ingresa hasta confirmar su correo (enlace de un solo uso, 24 h); la verificación activa la cuenta e inicia la sesión — ver [`docs/verificacion-correo.md`](docs/verificacion-correo.md) | Backend implementado; **frontend pendiente** |
-| Usuarios: registro, perfil, cambio de contraseña, edición por administradores, protección del último administrador | Implementado |
-| Catálogo público, productos con variantes (alta atómica), imágenes, categorías, marcas, proveedores | Implementado |
-| Stock con movimientos trazables y control de concurrencia | Implementado |
-| Carrito, checkout idempotente, pedidos con vencimiento (60 min) y máximo 2 pendientes por cliente | Implementado |
-| Pagos **simulados** (aprobados por defecto) y cancelaciones con devolución de stock | Implementado |
-| Correo electrónico por SMTP (Brevo en producción, MailHog en local), en español y enviado **solo después de confirmar la operación**: bienvenida, cambio de contraseña, pedido recibido, compra confirmada y pedido cancelado — ver [`docs/configuracion-correo.md`](docs/configuracion-correo.md) | Implementado (desactivado por defecto) |
-| Recuperación de contraseña por email | **Implementada**, apagada por defecto (`PASSWORD_RECOVERY_ENABLED`) — ver [`docs/recuperacion-contrasena.md`](docs/recuperacion-contrasena.md) |
-| Verificación de correo | **Implementada** — ver [`docs/verificacion-correo.md`](docs/verificacion-correo.md) |
-| Notificaciones internas | **Pendiente** — ver [`docs/pendientes-notificaciones.md`](docs/pendientes-notificaciones.md) |
-| Ofertas, precios promocionales, pasarelas de pago reales | **Fuera de alcance** (el backend de ofertas y notificaciones existe, sin frontend) |
+- publica el catálogo (productos, variantes por presentación, categorías, marcas, imágenes) a visitantes y clientes;
+- reserva el stock al crear el pedido y lo devuelve si el pedido se cancela o vence;
+- registra cómo se cobró cada pedido y deja que el personal confirme o rechace las transferencias;
+- calcula precios con promociones, mayorista y costos, y ofrece estadísticas operativas y financieras;
+- avisa al cliente por correo y por notificaciones internas, y al personal por una campanita de gestión.
 
----
+## Funcionalidades
 
-## Stack
+Estado verificado contra el código el 2026-12-11. La referencia detallada de cada una está en [`docs/`](docs/README.md).
 
-Spring Boot 4.0.6 · Spring Security + JWT (jjwt) · JPA/Hibernate 7 · MySQL 8.0 · ModelMapper · SpringDoc OpenAPI · Lombok · Maven · Java 21 (declarado en `pom.xml`).
-
----
-
-## Inicio rápido (sin Docker)
-
-Requisitos: **JDK 21 o superior**, **MySQL 8.0** local con una base y un usuario propios, y una cuenta de **Cloudinary** (las imágenes se guardan ahí).
-
-1. Crear el archivo de configuración a partir del ejemplo y completarlo:
-
-   ```bash
-   cp .env.example .env
-   ```
-
-2. Preparar el esquema de la base. **El esquema no lo crea la aplicación** (`ddl-auto: validate`): se administra con los scripts de `db/manual/`, en orden desde [`etapa2`](db/manual/etapa2/README.md) hasta [`etapa9`](db/manual/etapa9/README.md), que hay que revisar y aprobar antes de ejecutarlos.
-
-   Completar además en el `.env` las tres credenciales `CLOUDINARY_*`: sin ellas la aplicación no arranca.
-
-3. Arrancar:
-
-   ```bash
-   ./mvnw spring-boot:run
-   ```
-
-   La API queda en `http://localhost:8081`. En desarrollo, la documentación está en `http://localhost:8081/swagger-ui.html`.
-
-También hay un `compose.yaml` (Docker Compose) como alternativa opcional, con MailHog para el correo local; las pruebas **no** lo usan.
-
-**Correo:** por seguridad no se envía nada hasta poner `MAIL_ENABLED=true`. Elegir Brevo o MailHog es cambiar variables del `.env` (hay dos bloques listos en `.env.example`); ver [`docs/configuracion-correo.md`](docs/configuracion-correo.md).
-
----
-
-## Configuración
-
-Las variables se leen del `.env` de la raíz (ignorado por Git) o del entorno. Tabla completa y notas de producción en la [guía](docs/guia-final.md#3-configuración).
-
-| Variable | Descripción | Por defecto |
+| Área | Qué hay | Documento |
 |---|---|---|
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Conexión a MySQL | `localhost`, `3306`, `corralon_db`, `user`, — |
-| `JWT_SECRET` | Clave de firma de los tokens (larga y aleatoria) | **requerida** |
-| `JWT_EXPIRATION` | Vida del token en milisegundos | **requerida** (ej. `3600000` = 1 h) |
-| `SPRING_PROFILES_ACTIVE` | `prod` desactiva Swagger/OpenAPI | sin perfil = desarrollo |
-| `APP_CORS_ALLOWED_ORIGINS` | Orígenes del frontend permitidos | `http://localhost:4200` |
-| `APP_FRONTEND_URL` | URL base del frontend (botones de los correos) | `http://localhost:4200` |
-| `MAIL_ENABLED` | Activa el envío de correos (**desactivado por defecto**) | `false` |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP: Brevo (`smtp-relay.brevo.com:587`) o MailHog (`localhost:1025`) | `localhost`, `1025` |
-| `MAIL_FROM`, `MAIL_FROM_NAME` | Remitente (verificado en el proveedor) y nombre visible | —, `Vinoteca` |
-| `FORWARD_HEADERS_STRATEGY` | `framework` si hay un proxy inverso de confianza | `none` |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Almacenamiento de imágenes (único) | **requeridas** |
-| `CLOUDINARY_FOLDER` | Carpeta raíz en Cloudinary; una distinta por cada base | `vinoteca` |
-| `GEOAPIFY_API_KEY` | Búsqueda de direcciones (opcional): [`docs/geocodificacion.md`](docs/geocodificacion.md) | vacía |
+| Autenticación | Registro (mayores de 18), verificación de correo, login con JWT, bloqueo por intentos fallidos, recuperación de contraseña (apagada por defecto) | [verificación](docs/verificacion-correo.md), [recuperación](docs/recuperacion-contrasena.md), [registro](docs/registro-fecha-nacimiento.md) |
+| Usuarios y roles | Administradores, empleados y clientes; permisos finos por rol; protección del último administrador | [arquitectura](docs/arquitectura.md#seguridad-y-autenticación) |
+| Catálogo | Productos con variantes, imágenes en Cloudinary, categorías, marcas, proveedores, baja lógica | [imágenes](docs/imagenes-cloudinary.md) |
+| Stock y costos | Movimientos trazables (`ENTRY`, `SALE`, `CANCELLATION`, `ADJUSTMENT`), costo promedio ponderado, umbral de stock bajo, captura diaria del inventario | [estadísticas](docs/estadisticas.md) |
+| Precios | Un único motor de precios (minorista, mayorista, promociones) para carrito, checkout y catálogo | [precios](docs/precios-en-pedidos.md), [campañas y promociones](docs/campanas-y-promociones.md) |
+| Carrito y pedidos | Carrito de invitado con vista previa y fusión al ingresar, checkout idempotente, vencimiento, cancelación, comprobante PDF | [carrito de invitado](docs/carrito-invitado.md) |
+| Pagos | **Transferencia bancaria** (aviso del cliente y confirmación o rechazo del personal) y **Mercado Pago Checkout Pro en Sandbox** | [Mercado Pago](docs/configuracion-mercadopago.md) |
+| Notificaciones | Avisos internos para clientes y para el personal; correos transaccionales por SMTP | [correo](docs/configuracion-correo.md) |
+| Direcciones | Direcciones con ubicación y búsqueda asistida por Geoapify (opcional) | [geocodificación](docs/geocodificacion.md) |
+| Estadísticas | Panel operativo (administradores y empleados) y financiero (solo administradores) | [estadísticas](docs/estadisticas.md) |
 
-Imágenes, respaldo y recuperación: [`docs/imagenes-cloudinary.md`](docs/imagenes-cloudinary.md).
+Limitaciones y pendientes vigentes: [guía final, sección 8](docs/guia-final.md#8-estado-y-pendientes).
 
----
+> **Mercado Pago es solo Sandbox.** La configuración de producción existe pero está vacía, y este proyecto no cobra dinero real. No habilitarlo para clientes reales sin completar lo que pide [`docs/configuracion-mercadopago.md`](docs/configuracion-mercadopago.md#pasar-a-produccion).
 
-## Pruebas
+## Tecnologías
 
-| Tipo | Comando | Requiere |
-|---|---|---|
-| Unitarias y de configuración | `./mvnw test` | nada (sin base de datos) |
-| Integración y concurrencia | `.\scripts\it-db.ps1 maven -B verify -Pintegration` | instancia MySQL exclusiva de pruebas (`.\scripts\it-db.ps1 start`) |
-| Esquema SQL (línea base + scripts V2 a V9 + `validate`) | `.\scripts\verify-schema.ps1` | la misma instancia |
-
-Las pruebas de integración usan una instancia MySQL **independiente** (`127.0.0.1:3316`, esquema `*_test`) y se niegan a conectarse a cualquier otra base. Detalles en [`docs/pruebas-integracion.md`](docs/pruebas-integracion.md).
-
----
-
-## Autenticación y roles
-
-1. `POST /api/auth/register` (con `birthDate` obligatoria, de una persona de al menos 18 años: ver [`docs/registro-fecha-nacimiento.md`](docs/registro-fecha-nacimiento.md)) crea un cliente (siempre `ROLE_CUSTOMER`) **pendiente de verificación**: no devuelve token ni inicia sesión. El usuario confirma su correo con el enlace que recibe (`POST /api/auth/verify-email`), lo que activa la cuenta y devuelve el token de sesión.
-2. `POST /api/auth/login` devuelve el JWT. Cinco intentos fallidos en 15 minutos bloquean temporalmente al par usuario+IP.
-3. Se envía como `Authorization: Bearer <token>`. El backend revalida al usuario en cada petición: una cuenta deshabilitada o con permisos cambiados deja de funcionar enseguida.
-
-| Rol | Alcance |
+| | |
 |---|---|
-| **Visitante** | Catálogo público (`/api/catalog/**`, búsqueda y detalle de productos) |
-| **CUSTOMER** | Carrito, checkout, pedidos propios, pagos, direcciones, perfil |
-| **EMPLOYEE** | Gestión de catálogo, variantes, stock y consulta de pedidos |
-| **ADMIN** | Todo lo anterior más usuarios y pagos |
-
-**Limitaciones conocidas:** cambiar la contraseña no cierra otras sesiones abiertas; el token vive en `localStorage` del navegador; no hay refresh token (al vencer se vuelve a iniciar sesión).
-
----
-
-## Endpoints principales
-
-Detalle con esquemas en Swagger UI (solo desarrollo).
-
-| Dominio | Rutas |
-|---|---|
-| Auth | `POST /api/auth/{register,login,verify-email,resend-verification,forgot-password,reset-password}`, `GET /api/auth/password-recovery` |
-| Usuarios | `GET/POST /api/users`, `GET/PUT /api/users/{id}`, `DELETE /api/users/{id}` (baja lógica), `PATCH /api/users/{id}/activate`, `GET/PUT /api/users/me`, `PUT /api/users/me/password`, `POST /api/users/me/email-verification` |
-| Catálogo público | `GET /api/catalog/{categories,brands,suppliers,products}`, `GET /api/catalog/products/{id}/variants` |
-| Productos | `GET /api/products/search`, `GET /api/products/{id}`, `POST /api/products`, `POST /api/products/with-variants`, `PUT/DELETE /api/products/{id}`, `PATCH /api/products/{id}/activate` |
-| Imágenes | `POST/GET /api/products/{id}/images`, `DELETE /{imageId}`, `PATCH /{imageId}/principal`; portada de campaña: `POST/DELETE /api/campaigns/{id}/cover` |
-| Variantes y stock | `/api/product-variants/**`, `GET /api/stock-movements/variant/{id}` |
-| Categorías, marcas, proveedores | `/api/categories`, `/api/brands`, `/api/suppliers` (CRUD con baja lógica) |
-| Carrito | `GET/POST/DELETE /api/carts`, `POST /api/carts/items`, `PATCH/DELETE /api/carts/items/{variantId}`, `POST /api/carts/checkout` (header `Idempotency-Key`; `deliveryType`, `addressId`) |
-| Pedidos | `GET /api/orders/user`, `GET /api/orders/user/pending`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel`, `GET /api/orders/admin/**` |
-| Pagos | `POST /api/payments/pay`, `GET /api/payments/order/{orderId}` |
-| Direcciones | `/api/addresses/**` (cada cliente solo ve y modifica las suyas) |
-| Geocodificación | `GET /api/geocoding/search`, `GET /api/geocoding/reverse` (con sesión) |
-
----
-
-## Reglas de negocio clave
-
-- Nunca hay stock negativo; toda variación de stock deja un movimiento (`ENTRY`, `SALE`, `CANCELLATION`, `ADJUSTMENT`).
-- El checkout descuenta el stock y crea un pedido `PENDING_PAYMENT` que vence a los **60 minutos**: si no se paga, se cancela y se devuelve el stock una sola vez.
-- Máximo **2 pedidos pendientes** por cliente. Un pedido pagado no se puede cancelar.
-- El pago simulado se **aprueba por defecto**; solo se rechaza con `app.payments.simulation.force-rejection=true` (pruebas).
-- Los datos de las bajas son lógicos: nada se borra físicamente.
-- El último administrador activo no puede deshabilitarse ni perder el rol; nadie modifica su propio rol.
-
----
-
-## Errores
-
-| HTTP | Situación |
-|---|---|
-| 400 | Datos inválidos, JSON mal formado, parámetro o encabezado faltante |
-| 401 | Token ausente, inválido o vencido |
-| 403 | Sin permiso, o recurso de otro usuario |
-| 404 | Recurso inexistente |
-| 409 | Regla de negocio, duplicado o stock insuficiente |
-| 429 | Demasiados intentos (login o recuperación) |
-| 500 | Error inesperado (mensaje genérico; el detalle va al log) |
-| 502 | Cloudinary no pudo guardar la imagen; no se modificó nada |
-
----
+| Lenguaje y framework | Java 21, Spring Boot 4.0.6 (Web MVC, Data JPA, Security, Validation, Mail) |
+| Base de datos | MySQL 8.0; el esquema lo administran scripts SQL, no Hibernate |
+| Seguridad | Spring Security, JWT con jjwt 0.13.0, BCrypt |
+| Otras bibliotecas | ModelMapper 3.2.1, SpringDoc OpenAPI 2.8.10 (Swagger UI), Thymeleaf (plantillas de correo), OpenPDF 3.0.6 (comprobantes), Lombok |
+| Servicios externos | Cloudinary (imágenes, obligatorio), Mercado Pago (Sandbox), Geoapify (opcional), un servidor SMTP (Brevo o MailHog) |
+| Pruebas | JUnit 5, Mockito, Spring Test, GreenMail |
 
 ## Estructura
 
 ```
 src/main/java/com/utn/corralon/
-├── config/            # Web, OpenAPI, ModelMapper, async
-├── exception/         # Excepciones y GlobalExceptionHandler
-├── validation/        # Validadores propios (enteros estrictos, bytes UTF-8)
-└── features/<área>/   # controller, dto, entity, mapper, repository, service
-db/manual/             # Scripts SQL de esquema por etapa (2 a 9) + línea base reconstruida
-docs/                  # Guía final, pruebas de integración, pendientes
-scripts/               # it-db.ps1 (instancia de pruebas), verify-schema.ps1, migrate-images.ps1 (verificar imágenes)
+├── config/        # OpenAPI, ModelMapper, hora de Argentina, ejecución asíncrona, paginación
+├── exception/     # excepciones de negocio y GlobalExceptionHandler
+├── validation/    # validadores propios
+└── features/<área>/   # una carpeta por funcionalidad (controller, service, repository, entity, dto, mapper)
+src/main/resources/    # application.yaml, application-prod.yaml, plantillas de correo
+src/test/              # unit/, integration/ (MySQL de pruebas), schemacheck/, smoke/
+db/manual/etapaN/      # scripts SQL de cada etapa + README con su estado
+docs/                  # documentación vigente; docs/historico/ guarda los registros de trabajos terminados
+scripts/               # PowerShell: instancia MySQL de pruebas, verificación del esquema, correo, imágenes
 ```
 
----
+Cómo se organiza el código y cómo viaja una compra: [`docs/arquitectura.md`](docs/arquitectura.md).
+
+## Puesta en marcha
+
+### Requisitos
+
+- **JDK 21 o superior** (el `pom.xml` declara Java 21).
+- **Maven 3.9+** instalado, o el Maven que trae IntelliJ. *El `mvnw` del repositorio no funciona hoy: falta la carpeta `.mvn/wrapper`; usá `mvn`.*
+- **MySQL 8.0** con una base y un usuario propios. Con Docker, `docker compose up -d mysql mailhog` levanta el MySQL y el MailHog del proyecto (MySQL queda en `localhost:3307`).
+- Una cuenta gratuita de **Cloudinary**: sin sus tres credenciales el backend no arranca.
+
+### 1. Configurar el entorno
+
+Copiá el ejemplo y completalo. El `.env` está ignorado por Git: no subas valores reales.
+
+```powershell
+copy .env.example .env
+```
+
+| Variable | Obligatoria | Para qué |
+|---|---|---|
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | sí | Conexión a MySQL. Por defecto `localhost:3306`, base `vinoteca_bd` (la anterior, `corralon_db`, se conserva como respaldo) |
+| `JWT_SECRET`, `JWT_EXPIRATION` | sí | Clave de firma (larga y aleatoria) y vida del token en milisegundos (`3600000` = 1 h) |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | sí | Almacenamiento de imágenes. `CLOUDINARY_FOLDER` separa los recursos de cada entorno |
+| `APP_CORS_ALLOWED_ORIGINS`, `APP_FRONTEND_URL` | no | Dirección del frontend (`http://localhost:4200` por defecto) |
+| `MAIL_*` | no | Correo SMTP. Con `MAIL_ENABLED=false` (por defecto) no se envía nada |
+| `PASSWORD_RECOVERY_ENABLED` | no | Recuperación de contraseña; necesita el correo activo |
+| `MERCADOPAGO_*` | no | Mercado Pago Sandbox. Apagado por defecto |
+| `GEOAPIFY_API_KEY` | no | Búsqueda de direcciones; sin ella se cargan a mano |
+
+Cada variable, sus valores por defecto, la configuración de cada integración y las notas de producción están en la [guía final](docs/guia-final.md#3-configuración). **No pongas credenciales en ningún documento ni en el código.**
+
+### 2. Preparar la base de datos
+
+La aplicación **no crea ni modifica el esquema** (`ddl-auto=validate`): si la base no coincide con las entidades, no arranca. El esquema se arma con los scripts de [`db/manual/`](db/manual); el orden, el estado de cada etapa y los respaldos están en [`docs/base-de-datos.md`](docs/base-de-datos.md). No hay todavía un instalador único desde cero: ver la sección de limitaciones de ese documento.
+
+### 3. Ejecutar
+
+**Desde IntelliJ:** abrí el proyecto como proyecto Maven, ejecutá la clase `CorralonApplication` y dejá el directorio de trabajo en la raíz del repositorio (ahí se lee el `.env`).
+
+**Desde Maven:**
+
+```powershell
+mvn spring-boot:run
+```
+
+La API queda en `http://localhost:8081`. En desarrollo, Swagger UI está en `http://localhost:8081/swagger-ui.html` (con `SPRING_PROFILES_ACTIVE=prod` no existe).
+
+Al primer arranque se cargan los permisos y los roles. **No se crea ningún administrador:** hay que asignarlo en la base (pendiente de documentar como procedimiento; ver la guía final).
+
+## Pruebas
+
+| Tipo | Comando | Requiere |
+|---|---|---|
+| Unitarias y de configuración | `mvn test` | nada (sin base de datos) |
+| Integración y concurrencia | `.\scripts\it-db.ps1 start` y luego `.\scripts\it-db.ps1 maven -B -ntp verify -Pintegration` | una instancia MySQL **exclusiva** en `127.0.0.1:3316` |
+| Verificación del esquema SQL | `.\scripts\verify-schema.ps1` | la misma instancia |
+
+Las pruebas de integración se niegan a usar cualquier otra base (nunca la de desarrollo). Cómo crear esa instancia y qué cubre cada tipo: [`docs/pruebas-integracion.md`](docs/pruebas-integracion.md).
+
+## Roles y permisos
+
+El token JWT lleva el rol y los permisos de la cuenta, y el backend vuelve a validar al usuario en cada petición. Los permisos se cargan al arrancar (`SecurityDataInitializer`).
+
+| Rol | Qué puede hacer |
+|---|---|
+| Visitante (sin sesión) | Catálogo público, ofertas y campañas vigentes, vista previa del carrito de invitado, registro y login |
+| `ROLE_CUSTOMER` | Carrito, checkout, sus pedidos y pagos, sus direcciones, perfil, sus notificaciones |
+| `ROLE_EMPLOYEE` | Gestión de catálogo, variantes, stock y costos; campañas y promociones; ver y cancelar pedidos; revisar transferencias; estadísticas operativas (sin importes de rentabilidad) |
+| `ROLE_ADMIN` | Todos los permisos: además, usuarios, rentabilidad y estadísticas financieras, modificar los datos de cobro por transferencia y el umbral de stock bajo, y el envío de correo al publicar campañas |
+
+La tabla exacta de permisos por rol está en el código, en [`SecurityDataInitializer`](src/main/java/com/utn/corralon/features/auth/SecurityDataInitializer.java). Limitaciones conocidas: cambiar la contraseña no cierra otras sesiones, el token vive en `localStorage` del navegador y no hay refresh token.
+
+## Reglas de negocio clave
+
+- Nunca hay stock negativo; toda variación deja un movimiento.
+- El checkout descuenta el stock y crea un pedido `PENDING_PAYMENT` que vence a los **60 minutos**; si el cliente elige transferencia, el plazo se extiende a **24 horas desde la creación**. Al vencer o cancelarse, el stock vuelve una sola vez.
+- Máximo **2 pedidos pendientes** por cliente. Un pedido pagado no se cancela desde la tienda.
+- Un pedido solo pasa a `PAID` con una confirmación válida: la transferencia la confirma el personal y Mercado Pago, un aviso firmado verificado contra su API. Elegir un medio nunca aprueba un pago.
+- Las bajas son lógicas: nada se borra físicamente.
+- El último administrador activo no puede deshabilitarse ni perder el rol.
+
+## Errores HTTP
+
+| Código | Situación |
+|---|---|
+| 400 | Datos inválidos o parámetros faltantes |
+| 401 | Token ausente, inválido o vencido |
+| 403 | Sin permiso, o recurso de otro usuario |
+| 404 | Recurso inexistente |
+| 409 | Regla de negocio, duplicado o stock insuficiente |
+| 429 | Demasiados intentos (login, recuperación, verificación) |
+| 500 | Error inesperado (el detalle queda en el log) |
+| 502 | Cloudinary no pudo guardar la imagen |
+
+## Documentación
+
+| Para… | Leé |
+|---|---|
+| Instalar, configurar y operar | [`docs/guia-final.md`](docs/guia-final.md) |
+| Entender el código | [`docs/arquitectura.md`](docs/arquitectura.md) |
+| Trabajar con la base de datos | [`docs/base-de-datos.md`](docs/base-de-datos.md) |
+| Ver todo lo demás, vigente e histórico | [`docs/README.md`](docs/README.md) |
 
 ## Licencia
 

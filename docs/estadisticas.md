@@ -1,6 +1,6 @@
 # Estadisticas
 
-Datos (etapa V12) y endpoints del backend (V13.1). **Todavia no hay pantallas, graficos ni exportaciones.**
+Datos (etapa V12) y endpoints del backend (V13.1). Los consumen dos paneles del frontend, con graficos: el del empleado (`/management/panel`, permiso `STATS_READ`) y el del administrador (`/management/finance-panel`, `PROFITABILITY_READ`). **No hay exportaciones.**
 
 ## Ventas
 

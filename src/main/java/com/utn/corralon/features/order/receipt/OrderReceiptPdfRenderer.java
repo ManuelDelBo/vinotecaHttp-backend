@@ -1,5 +1,6 @@
 package com.utn.corralon.features.order.receipt;
 
+import com.utn.corralon.config.MoneyFormat;
 import org.openpdf.text.Document;
 import org.openpdf.text.Element;
 import org.openpdf.text.Font;
@@ -14,7 +15,6 @@ import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
-import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -174,8 +174,7 @@ public class OrderReceiptPdfRenderer {
     }
 
     private static String money(BigDecimal amount) {
-        // El espacio que usa es-AR es "no separable"; se reemplaza por uno comun, igual que en los correos.
-        return amount == null ? UNAVAILABLE : NumberFormat.getCurrencyInstance(ES_AR).format(amount).replace(' ', ' ');
+        return amount == null ? UNAVAILABLE : MoneyFormat.ars(amount);
     }
 
     private static String discount(BigDecimal amount) {
