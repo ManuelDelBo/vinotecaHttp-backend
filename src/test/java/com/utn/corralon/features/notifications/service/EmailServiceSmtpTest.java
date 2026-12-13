@@ -9,7 +9,7 @@ import com.icegreen.greenmail.util.ServerSetup;
 import com.icegreen.greenmail.util.ServerSetupTest;
 import com.utn.corralon.features.notifications.config.MailProperties;
 import com.utn.corralon.features.notifications.config.MailSetup;
-import com.utn.corralon.features.offer.dto.OfferResponseDTO;
+import com.utn.corralon.features.notifications.dto.CampaignEmailContent;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.order.enums.DeliveryType;
 import com.utn.corralon.features.order.enums.OrderStatus;
@@ -333,15 +333,14 @@ class EmailServiceSmtpTest {
 
     @Test
     void promotions_areBlockedByDefault_butTheFeatureIsKept() {
-        OfferResponseDTO offer = new OfferResponseDTO(UUID.randomUUID(), "Vendimia", new BigDecimal("15"),
-                LocalDateTime.of(2026, 12, 1, 0, 0), LocalDateTime.of(2026, 12, 15, 0, 0), true, List.of());
+        CampaignEmailContent campaign = new CampaignEmailContent("Vendimia", "Descuentos de temporada", "vendimia");
 
         serviceWith(properties(true, false), sender(port(), null, null), true)
-                .sendNewPromotionEmail("cliente@test.com", "Ana", offer);
+                .sendCampaignEmail("cliente@test.com", "Ana", campaign);
         assertThat(GREEN_MAIL.getReceivedMessages()).isEmpty();
 
         serviceWith(properties(true, true), sender(port(), null, null), true)
-                .sendNewPromotionEmail("cliente@test.com", "Ana", offer);
+                .sendCampaignEmail("cliente@test.com", "Ana", campaign);
         assertThat(GREEN_MAIL.getReceivedMessages()).hasSize(1);
     }
 

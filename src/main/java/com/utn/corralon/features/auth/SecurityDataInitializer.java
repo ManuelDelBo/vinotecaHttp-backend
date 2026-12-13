@@ -60,9 +60,7 @@ public class SecurityDataInitializer {
                             Permits.CATEGORY_READ,
                             Permits.CATEGORY_LIST,
                             Permits.BRAND_READ,
-                            Permits.BRAND_LIST,
-                            Permits.OFFER_READ,
-                            Permits.OFFER_LIST
+                            Permits.BRAND_LIST
                     )
             );
 
@@ -78,8 +76,6 @@ public class SecurityDataInitializer {
                             Permits.CATEGORY_LIST,
                             Permits.BRAND_READ,
                             Permits.BRAND_LIST,
-                            Permits.OFFER_READ,
-                            Permits.OFFER_LIST,
 
                             Permits.ADDRESS_CREATE,
                             Permits.ADDRESS_READ,
@@ -160,12 +156,6 @@ public class SecurityDataInitializer {
                             Permits.SUPPLIER_UPDATE,
                             Permits.SUPPLIER_DELETE,
                             Permits.SUPPLIER_ACTIVATE,
-
-                            Permits.OFFER_CREATE,
-                            Permits.OFFER_ADD_PRODUCT,
-                            Permits.OFFER_REMOVE_PRODUCT,
-                            Permits.OFFER_ACTIVATE,
-                            Permits.OFFER_DEACTIVATE,
 
                             // Campanas y promociones (el envio masivo de correo queda solo para ADMIN)
                             Permits.CAMPAIGN_CREATE,

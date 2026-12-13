@@ -4,7 +4,6 @@ import com.utn.corralon.config.AppTime;
 import com.utn.corralon.features.notifications.config.MailProperties;
 import com.utn.corralon.features.notifications.dto.CampaignEmailContent;
 import com.utn.corralon.features.notifications.service.EmailTemplateRenderer.RenderedEmail;
-import com.utn.corralon.features.offer.dto.OfferResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
@@ -90,21 +89,6 @@ public class EmailService {
     @Async("emailTaskExecutor")
     public void sendOrderCancelledEmail(String to, String name, OrderResponseDTO order, String reason) {
         deliver("pedido-cancelado", to, () -> renderer.orderCancelled(name, order, reason));
-    }
-
-    /**
-     * Aviso de promocion. BLOQUEADO mientras app.mail.promotions-enabled sea false
-     * (MAIL_PROMOTIONS_ENABLED): se conserva para la tarea de ofertas, donde hay
-     * que definir a quien, cuando y con que condiciones se envia.
-     */
-    @Async("emailTaskExecutor")
-    public void sendNewPromotionEmail(String to, String name, OfferResponseDTO offer) {
-        if (!properties.promotionsEnabled()) {
-            log.info("Correo omitido (promociones bloqueadas): tipo=promocion destinatario={}",
-                    MailMasking.maskEmail(to));
-            return;
-        }
-        deliver("promocion", to, () -> renderer.promotion(name, offer));
     }
 
     // ------------------------------------------------------------------ interno

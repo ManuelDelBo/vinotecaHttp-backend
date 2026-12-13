@@ -1,8 +1,6 @@
 package com.utn.corralon.features.notifications.service;
 
 import com.utn.corralon.features.notifications.service.EmailTemplateRenderer.RenderedEmail;
-import com.utn.corralon.features.offer.dto.OfferResponseDTO;
-import com.utn.corralon.features.offer_product.dto.OfferProductResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.order.enums.DeliveryType;
 import com.utn.corralon.features.order.enums.OrderStatus;
@@ -261,19 +259,6 @@ class EmailTemplateRendererTest {
 
         assertCleanRender(email);
         assertThat(email.html()).contains("Cancelado").doesNotContain("CANCELLED");
-    }
-
-    @Test
-    void promotion_isAvailableForALaterTask() {
-        OfferResponseDTO offer = new OfferResponseDTO(UUID.randomUUID(), "Vendimia", new BigDecimal("15.00"),
-                LocalDateTime.of(2026, 12, 1, 0, 0), LocalDateTime.of(2026, 12, 15, 0, 0), true,
-                List.of(new OfferProductResponseDTO(UUID.randomUUID(), UUID.randomUUID(), new BigDecimal("900"))));
-
-        RenderedEmail email = renderer.promotion("Ana", offer);
-
-        assertCleanRender(email);
-        assertThat(email.subject()).isEqualTo("Nueva promoción: Vendimia");
-        assertThat(email.html()).contains("15</span>% de descuento").contains("01/12/2026 00:00");
     }
 
     // ------------------------------------------------------------- seguridad

@@ -1,7 +1,6 @@
 package com.utn.corralon.features.notifications.service;
 
 import com.utn.corralon.features.notifications.dto.CampaignEmailContent;
-import com.utn.corralon.features.offer.dto.OfferResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -79,11 +78,6 @@ public class AfterCommitEmailService implements IEmailService {
     @Override
     public void sendOrderCancelledEmail(String to, String name, OrderResponseDTO order, String reason) {
         afterCommit(() -> delegate.sendOrderCancelledEmail(to, name, order, reason));
-    }
-
-    @Override
-    public void sendNewPromotionEmail(String to, String name, OfferResponseDTO offer) {
-        afterCommit(() -> delegate.sendNewPromotionEmail(to, name, offer));
     }
 
     private void afterCommit(Runnable send) {

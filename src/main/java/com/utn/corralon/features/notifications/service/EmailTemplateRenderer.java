@@ -3,8 +3,6 @@ package com.utn.corralon.features.notifications.service;
 import com.utn.corralon.config.MoneyFormat;
 import com.utn.corralon.features.auth.PasswordResetTokenService;
 import com.utn.corralon.features.notifications.dto.CampaignEmailContent;
-import com.utn.corralon.features.offer.dto.OfferResponseDTO;
-import com.utn.corralon.features.offer_product.dto.OfferProductResponseDTO;
 import com.utn.corralon.features.order.dto.OrderResponseDTO;
 import com.utn.corralon.features.orderItem.dto.OrderItemResponseDTO;
 import org.springframework.beans.factory.annotation.Value;
@@ -160,26 +158,6 @@ public class EmailTemplateRenderer {
 
         return render("pedido-cancelado", "Tu pedido " + view.number() + " fue cancelado",
                 "El stock reservado se liberó.", ctx);
-    }
-
-    public RenderedEmail promotion(String name, OfferResponseDTO offer) {
-        Context ctx = base(name);
-        ctx.setVariable("offerName", offer.name());
-        ctx.setVariable("discount", offer.discountPercentage() == null
-                ? "" : offer.discountPercentage().stripTrailingZeros().toPlainString());
-        ctx.setVariable("validFrom", offer.startDate() == null ? "" : DATE_TIME.format(offer.startDate()));
-        ctx.setVariable("validUntil", offer.endDate() == null ? "" : DATE_TIME.format(offer.endDate()));
-
-        List<String> prices = new ArrayList<>();
-        if (offer.offerProducts() != null) {
-            for (OfferProductResponseDTO product : offer.offerProducts()) {
-                prices.add(money(product.discountedPrice()));
-            }
-        }
-        ctx.setVariable("discountedPrices", prices);
-        ctx.setVariable("catalogUrl", frontendUrl + "/products");
-
-        return render("promocion", "Nueva promoción: " + offer.name(), "Tenemos una promoción para vos.", ctx);
     }
 
     public RenderedEmail campaign(String name, CampaignEmailContent campaign) {

@@ -113,16 +113,6 @@ class AfterCommitEmailServiceTest {
     }
 
     @Test
-    void promotionsAreAlsoDeferredUntilTheCommit() {
-        transaction.executeWithoutResult(status -> {
-            service.sendNewPromotionEmail("ana@test.com", "Ana", null);
-            verifyNoInteractions(delegate);
-        });
-
-        verify(delegate).sendNewPromotionEmail("ana@test.com", "Ana", null);
-    }
-
-    @Test
     void verificationEmails_areAlsoDeferredUntilTheCommit_andNeverSentOnRollback() {
         transaction.executeWithoutResult(status -> {
             service.sendEmailVerificationEmail("ana@test.com", "Ana", "http://localhost:4200/verify-email?token=t");

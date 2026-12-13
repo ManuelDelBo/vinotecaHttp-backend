@@ -67,7 +67,7 @@ public enum Permits {
     SUPPLIER_UPDATE,
     SUPPLIER_DELETE,
     SUPPLIER_ACTIVATE,
-    //OFFERS
+    //OFFERS: el modulo /api/offers se retiro. Los nombres se conservan porque la base ya los tiene guardados.
     OFFER_CREATE,
     OFFER_READ,
     OFFER_LIST,
