@@ -71,6 +71,9 @@ class OrderLifecycleServiceTest {
     @Mock
     private com.utn.vinoteca.features.notifications.service.CustomerNotifier customerNotifier;
 
+    @Mock
+    private com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAttemptGate mercadoPagoGate;
+
     @InjectMocks
     private OrderLifecycleService lifecycleService;
 
@@ -91,6 +94,7 @@ class OrderLifecycleServiceTest {
 
         lenient().when(orderMapper.toResponseDTO(any(OrderEntity.class)))
                 .thenReturn(new OrderResponseDTO());
+        lenient().when(mercadoPagoGate.isResolved(any(UUID.class))).thenReturn(true);
     }
 
     @Test
@@ -248,7 +252,7 @@ class OrderLifecycleServiceTest {
                 CancellationReason.USER_CANCELLED,
                 ACTOR_USER_ID))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessage("Paid orders cannot be cancelled");
+                .hasMessage("Un pedido pagado no se puede cancelar.");
 
         verifyNoInteractions(stockService);
         verify(orderRepository, never()).save(any(OrderEntity.class));
@@ -266,7 +270,7 @@ class OrderLifecycleServiceTest {
                 CancellationReason.USER_CANCELLED,
                 ACTOR_USER_ID))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessage("Order is already cancelled");
+                .hasMessage("El pedido ya está cancelado.");
 
         verifyNoInteractions(stockService);
         verify(orderRepository, never()).save(any(OrderEntity.class));
@@ -317,7 +321,7 @@ class OrderLifecycleServiceTest {
                 CancellationReason.PAYMENT_REJECTED,
                 ACTOR_USER_ID))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessage("Paid orders cannot be cancelled");
+                .hasMessage("Un pedido pagado no se puede cancelar.");
 
         verifyNoInteractions(stockService);
         verify(orderRepository, never()).save(any(OrderEntity.class));

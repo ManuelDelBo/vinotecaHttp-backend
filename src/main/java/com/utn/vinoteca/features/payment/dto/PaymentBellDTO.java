@@ -10,7 +10,9 @@ public record PaymentBellDTO(
         long pendingCount,
         List<PendingTransfer> pending,
         long unreadCount,
-        List<Purchase> purchases
+        List<Purchase> purchases,
+        long caseCount,
+        List<MercadoPagoCaseDTO> cases
 ) {
     public record PendingTransfer(UUID orderId, String orderNumber, String customer, BigDecimal amount,
                                   LocalDateTime declaredAt, LocalDateTime expiresAt) {

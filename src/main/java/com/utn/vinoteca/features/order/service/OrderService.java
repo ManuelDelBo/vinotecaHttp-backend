@@ -1,5 +1,7 @@
 package com.utn.vinoteca.features.order.service;
 
+import com.utn.vinoteca.features.order.dto.PaymentReviewState;
+import java.util.Map;
 import com.utn.vinoteca.features.order.dto.OrderListingFilter;
 import com.utn.vinoteca.features.order.specification.OrderListingSpecification;
 import com.utn.vinoteca.features.notifications.service.CustomerNotifier;
@@ -58,8 +60,8 @@ public class OrderService implements IOrderService {
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
     private final OrderRepository orderRepository;
-    private final com.utn.vinoteca.features.payment.mercadopago.MercadoPagoExpiryGuard mercadoPagoGuard;
     private final OrderMapper orderMapper;
+    private final com.utn.vinoteca.features.payment.mercadopago.MercadoPagoReviewStatus paymentReviews;
     private final OrderItemMapper orderItemMapper;
     private final UserRepository userRepository;
     private final CredentialsRepository credentialsRepository;
@@ -140,19 +142,19 @@ public class OrderService implements IOrderService {
 
     private void validateCheckoutInput(CartEntity cart, UUID addressId, DeliveryType deliveryType) {
         if (deliveryType == null) {
-            throw new BusinessRuleException("Delivery type is required");
+            throw new BusinessRuleException("Elegí cómo querés recibir el pedido.");
         }
 
         if (cart.getCartItems().isEmpty()) {
-            throw new BusinessRuleException("Cart is empty");
+            throw new BusinessRuleException("El carrito está vacío.");
         }
 
         if (deliveryType == DeliveryType.DELIVERY && addressId == null) {
-            throw new BusinessRuleException("Address is required for DELIVERY orders");
+            throw new BusinessRuleException("Elegí una dirección para el envío.");
         }
 
         if (deliveryType == DeliveryType.PICKUP && addressId != null) {
-            throw new BusinessRuleException("Address must be null for PICKUP orders");
+            throw new BusinessRuleException("El retiro en tienda no lleva dirección.");
         }
     }
 
@@ -164,7 +166,7 @@ public class OrderService implements IOrderService {
 
         if (!address.getUser().getExternalId()
                 .equals(cart.getUser().getExternalId())) {
-            throw new BusinessRuleException("Address does not belong to user");
+            throw new BusinessRuleException("La dirección elegida no pertenece a tu cuenta.");
         }
 
         if (!AddressLocationRules.isDeliverable(address)) {
@@ -208,7 +210,7 @@ public class OrderService implements IOrderService {
             ProductVariantEntity variant = cartItem.getProductVariant();
 
             if (!Boolean.TRUE.equals(variant.getActive())) {
-                throw new BusinessRuleException("Product variant is inactive");
+                throw new BusinessRuleException("Uno de los productos ya no está disponible.");
             }
 
             OrderItemEntity orderItem = orderItemMapper.toEntity(
@@ -268,9 +270,12 @@ public class OrderService implements IOrderService {
     @Override
     public Page<OrderAdminResponseDTO> getAll(OrderListingFilter filter, Pageable pageable) {
 
-        return orderRepository.findAll(OrderListingSpecification.of(filter, null),
+        Page<OrderAdminResponseDTO> page = orderRepository.findAll(OrderListingSpecification.of(filter, null),
                         PageRequests.of(pageable, OrderListingSpecification.sort(filter.order())))
                 .map(orderMapper::toAdminResponse);
+        withPaymentReview(page.getContent(), OrderAdminResponseDTO::getExternalId,
+                OrderAdminResponseDTO::setPaymentReview);
+        return page;
     }
 
     @Override
@@ -279,7 +284,7 @@ public class OrderService implements IOrderService {
         OrderEntity order = orderRepository
                 .findByExternalId(externalId)
                 .orElseThrow(() ->
-                        new ResourceNotFoundException("Order not found with ID: ", externalId));
+                        new ResourceNotFoundException("No encontramos el pedido: ", externalId));
 
         CredentialsEntity credentials = credentialsRepository
                 .findByUsername(username)
@@ -292,10 +297,12 @@ public class OrderService implements IOrderService {
 
         if (!isAdminOrEmployee &&
                 !order.getUser().getEmail().equals(username)) {
-            throw new UnauthorizedException("You can only access your own orders");
+            throw new UnauthorizedException("Solo podés ver tus propios pedidos.");
         }
 
-        return orderMapper.toResponseDTO(order);
+        OrderResponseDTO dto = orderMapper.toResponseDTO(order);
+        withPaymentReview(List.of(dto), OrderResponseDTO::getExternalId, OrderResponseDTO::setPaymentReview);
+        return dto;
     }
 
     @Override
@@ -305,9 +312,11 @@ public class OrderService implements IOrderService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found", username));
 
-        return orderRepository
+        Page<OrderSummaryDTO> page = orderRepository
                 .findByUser_ExternalId(user.getExternalId(), PageRequests.of(pageable, NEWEST_FIRST))
                 .map(orderMapper::toSummary);
+        withPaymentReview(page.getContent(), OrderSummaryDTO::getExternalId, OrderSummaryDTO::setPaymentReview);
+        return page;
     }
 
     @Override
@@ -317,11 +326,13 @@ public class OrderService implements IOrderService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found", username));
 
-        return orderRepository
+        List<OrderResponseDTO> pending = orderRepository
                 .findPayableByUser(user, OrderStatus.PENDING_PAYMENT, AppTime.now())
                 .stream()
                 .map(orderMapper::toResponseDTO)
                 .toList();
+        withPaymentReview(pending, OrderResponseDTO::getExternalId, OrderResponseDTO::setPaymentReview);
+        return pending;
     }
 
     @Override
@@ -329,14 +340,23 @@ public class OrderService implements IOrderService {
 
         OrderEntity order = findOrder(externalId);
 
-        return orderMapper.toAdminResponse(order);
+        OrderAdminResponseDTO dto = orderMapper.toAdminResponse(order);
+        withPaymentReview(List.of(dto), OrderAdminResponseDTO::getExternalId, OrderAdminResponseDTO::setPaymentReview);
+        return dto;
+    }
+
+    /** Marca los pedidos con un cobro en revision: una sola consulta para toda la pagina. */
+    private <T> void withPaymentReview(List<T> orders, java.util.function.Function<T, UUID> id,
+                                       java.util.function.BiConsumer<T, PaymentReviewState> mark) {
+        Map<UUID, PaymentReviewState> states = paymentReviews.of(orders.stream().map(id).toList());
+        orders.forEach(order -> mark.accept(order, states.get(id.apply(order))));
     }
 
     private OrderEntity findOrder(UUID externalId) {
 
         return orderRepository
                 .findByExternalId(externalId)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found with ID: ", externalId));
+                .orElseThrow(() -> new ResourceNotFoundException("No encontramos el pedido: ", externalId));
     }
 
     @Override
@@ -359,7 +379,7 @@ public class OrderService implements IOrderService {
         String ownerEmail = orderRepository
                 .findOwnerEmailByExternalId(externalId)
                 .orElseThrow(() ->
-                        new ResourceNotFoundException("Order not found with ID: ", externalId));
+                        new ResourceNotFoundException("No encontramos el pedido: ", externalId));
 
         CredentialsEntity credentials = credentialsRepository
                 .findByUsername(username)
@@ -375,18 +395,12 @@ public class OrderService implements IOrderService {
 
         if (isCustomer && !isAdminOrEmployee) {
             if (!ownerEmail.equals(username)) {
-                throw new UnauthorizedException("You can only cancel your own orders");
+                throw new UnauthorizedException("Solo podés cancelar tus propios pedidos.");
             }
         }
 
         if (!isCustomer && !isAdminOrEmployee) {
-            throw new UnauthorizedException("You are not allowed to cancel orders");
-        }
-
-        // Un cobro en proceso en Mercado Pago no se deja sin pedido: se espera a que se resuelva.
-        if (mercadoPagoGuard.paymentInFlight(externalId)) {
-            throw new BusinessRuleException(
-                    "El pago de este pedido está en proceso en Mercado Pago. Esperá a que se resuelva para cancelarlo.");
+            throw new UnauthorizedException("No tenés permiso para cancelar pedidos.");
         }
 
         CancellationReason reason = isAdminOrEmployee
@@ -418,9 +432,11 @@ public class OrderService implements IOrderService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found with ID: ", userExternalId));
 
-        return orderRepository.findAll(OrderListingSpecification.of(filter, userExternalId),
+        Page<OrderSummaryDTO> page = orderRepository.findAll(OrderListingSpecification.of(filter, userExternalId),
                         PageRequests.of(pageable, OrderListingSpecification.sort(filter.order())))
                 .map(orderMapper::toSummary);
+        withPaymentReview(page.getContent(), OrderSummaryDTO::getExternalId, OrderSummaryDTO::setPaymentReview);
+        return page;
     }
 
 }

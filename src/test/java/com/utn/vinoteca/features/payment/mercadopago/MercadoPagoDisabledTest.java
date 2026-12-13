@@ -38,7 +38,8 @@ class MercadoPagoDisabledTest {
             MercadoPagoClient client = mock(MercadoPagoClient.class);
             MercadoPagoCheckoutService service = new MercadoPagoCheckoutService(incomplete, client,
                     mock(MercadoPagoOrderRepository.class), orders, payments, mock(PlatformTransactionManager.class),
-                    mock(jakarta.persistence.EntityManager.class));
+                    mock(jakarta.persistence.EntityManager.class), mock(MercadoPagoAttemptResolver.class),
+                    mock(MercadoPagoAttemptGate.class));
 
             assertThatThrownBy(() -> service.checkout(UUID.randomUUID(), "alguien@test.com"))
                     .isInstanceOf(MercadoPagoUnavailableException.class);

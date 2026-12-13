@@ -33,6 +33,7 @@ import java.util.UUID;
 public class OrderController {
 
     private final IOrderService orderService;
+    private final com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAttemptResolver mercadoPagoAttempts;
     private final com.utn.vinoteca.features.order.receipt.OrderReceiptService receiptService;
 
     @GetMapping("/admin")
@@ -105,6 +106,13 @@ public class OrderController {
             @org.springframework.web.bind.annotation.RequestBody(required = false) @jakarta.validation.Valid
             com.utn.vinoteca.features.order.dto.OrderCancellationDTO body
     ) {
+        boolean isStaff = authentication.getAuthorities().stream()
+                .map(authority -> authority.getAuthority())
+                .anyMatch(authority -> authority.equals("ROLE_ADMIN") || authority.equals("ROLE_EMPLOYEE"));
+
+        // Fuera de la transaccion de la cancelacion: se cierra en Mercado Pago lo que todavia se pueda cobrar.
+        mercadoPagoAttempts.beforeCancel(externalId, authentication.getName(), isStaff);
+
         orderService.cancelOrder(externalId, authentication.getName(), body == null ? null : body.reason());
 
         return ResponseEntity.noContent().build();

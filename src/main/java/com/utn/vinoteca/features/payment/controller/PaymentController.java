@@ -25,6 +25,7 @@ import java.util.UUID;
 public class PaymentController {
 
     private final IPaymentService paymentService;
+    private final com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAttemptResolver mercadoPagoAttempts;
 
     @PostMapping("/pay")
     @PreAuthorize("hasAuthority('PAYMENT_CREATE')")
@@ -39,6 +40,11 @@ public class PaymentController {
 
         boolean isAdmin = authentication.getAuthorities().stream()
                 .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));
+
+        // Fuera de la transaccion del pago: se confirma en Mercado Pago que no queda nada por cobrar.
+        if (request.getPaymentMethod() == com.utn.vinoteca.features.payment.entity.PaymentMethod.TRANSFER) {
+            mercadoPagoAttempts.beforeTransfer(request.getOrderId(), authentication.getName(), isAdmin);
+        }
 
         return ResponseEntity.ok(
                 paymentService.pay(request, authentication.getName(), isAdmin)

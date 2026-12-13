@@ -1,5 +1,7 @@
 package com.utn.vinoteca.features.payment.service;
 
+import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAttemptGate;
+import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoCaseService;
 import com.utn.vinoteca.features.notifications.service.CustomerNotifier;
 import com.utn.vinoteca.config.AppTime;
 import com.utn.vinoteca.exception.BusinessRuleException;
@@ -46,6 +48,8 @@ public class PaymentManagementService {
     private final UserRepository userRepository;
     private final IPaymentService paymentService;
     private final CustomerNotifier customerNotifier;
+    private final MercadoPagoAttemptGate mercadoPagoGate;
+    private final MercadoPagoCaseService mercadoPagoCases;
 
     @Transactional(readOnly = true)
     public PaymentBellDTO bell(String email) {
@@ -65,10 +69,12 @@ public class PaymentManagementService {
                 })
                 .toList();
 
+        var cases = mercadoPagoCases.open();
+
         return new PaymentBellDTO(paymentRepository.countDeclaredTransfers(), pending,
                 notificationRepository.countByUser_EmailAndTypeAndReadFalseAndOrderNotNull(
                         email, NotificationType.ORDER_CONFIRMED),
-                purchases);
+                purchases, cases.size(), cases.stream().limit(BELL_SIZE).toList());
     }
 
     public void markRead(UUID notificationId, String email) {
@@ -118,6 +124,7 @@ public class PaymentManagementService {
     public PaymentOperationDTO confirm(UUID orderId, String reviewerEmail) {
         PaymentEntity payment = lockResolvable(orderId);
         LocalDateTime declaredAt = payment.getTransferDeclaredAt();
+        mercadoPagoGate.requireNoCharge(orderId);
 
         if (paymentService.approve(orderId) != PaymentResolution.APPLIED) {
             throw new BusinessRuleException("El pedido ya no admite la confirmación.");
@@ -149,7 +156,7 @@ public class PaymentManagementService {
     /** Bloquea el pedido: dos personas (o el vencimiento) no pueden resolver a la vez. */
     private PaymentEntity lockResolvable(UUID orderId) {
         orderRepository.findByExternalIdForUpdate(orderId)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found with ID: ", orderId));
+                .orElseThrow(() -> new ResourceNotFoundException("No encontramos el pedido: ", orderId));
         PaymentEntity payment = findPayment(orderId);
 
         if (!resolvable(payment)) {
@@ -187,7 +194,7 @@ public class PaymentManagementService {
 
     private PaymentEntity findPayment(UUID orderId) {
         return paymentRepository.findByOrder_ExternalId(orderId)
-                .orElseThrow(() -> new ResourceNotFoundException("Payment not found for order ID: ", orderId));
+                .orElseThrow(() -> new ResourceNotFoundException("No encontramos el pago del pedido: ", orderId));
     }
 
     private PaymentPageDTO toPage(Page<PaymentEntity> page) {

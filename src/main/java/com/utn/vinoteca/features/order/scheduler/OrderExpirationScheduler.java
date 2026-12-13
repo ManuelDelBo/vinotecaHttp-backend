@@ -4,7 +4,7 @@ import com.utn.vinoteca.config.AppTime;
 import com.utn.vinoteca.features.order.enums.OrderStatus;
 import com.utn.vinoteca.features.order.repository.OrderRepository;
 import com.utn.vinoteca.features.order.service.IOrderLifecycleService;
-import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoExpiryGuard;
+import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAttemptResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -28,7 +28,7 @@ public class OrderExpirationScheduler {
 
     private final OrderRepository orderRepository;
     private final IOrderLifecycleService orderLifecycleService;
-    private final MercadoPagoExpiryGuard mercadoPagoGuard;
+    private final MercadoPagoAttemptResolver mercadoPagoAttempts;
 
     @Scheduled(
             fixedDelayString = "${app.orders.expiration.interval-ms:60000}",
@@ -48,8 +48,8 @@ public class OrderExpirationScheduler {
 
         for (UUID orderId : expiredOrderIds) {
             try {
-                // Con un pago de Mercado Pago en proceso, o sin poder confirmarlo, el pedido y su stock se conservan.
-                if (!mercadoPagoGuard.mayCancel(orderId)) {
+                // Con un pago de Mercado Pago cobrado, en proceso o sin confirmar, el pedido y su stock se conservan.
+                if (!mercadoPagoAttempts.mayCancel(orderId)) {
                     continue;
                 }
                 // Cada llamada abre su propia transaccion. Un fallo aislado

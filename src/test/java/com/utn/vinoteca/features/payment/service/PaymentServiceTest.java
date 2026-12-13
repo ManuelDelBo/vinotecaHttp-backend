@@ -76,6 +76,9 @@ class PaymentServiceTest {
     @Mock
     private com.utn.vinoteca.features.notifications.service.CustomerNotifier customerNotifier;
 
+    @Mock
+    private com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAttemptGate mercadoPagoGate;
+
     @InjectMocks
     private PaymentService paymentService;
 
@@ -117,7 +120,7 @@ class PaymentServiceTest {
 
         assertThatThrownBy(() -> paymentService.pay(request, USERNAME, false))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("expired");
+                .hasMessageContaining("venció");
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
         verify(paymentRepository, never()).save(any(PaymentEntity.class));
@@ -132,7 +135,7 @@ class PaymentServiceTest {
 
         assertThatThrownBy(() -> paymentService.pay(request, USERNAME, false))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessage("Order is not pending payment");
+                .hasMessage("Este pedido ya no está pendiente de pago.");
 
         verify(paymentRepository, never()).save(any(PaymentEntity.class));
     }
@@ -147,7 +150,7 @@ class PaymentServiceTest {
 
         assertThatThrownBy(() -> paymentService.pay(request, USERNAME, false))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessage("Order is not pending payment");
+                .hasMessage("Este pedido ya no está pendiente de pago.");
 
         verify(paymentRepository, never()).save(any(PaymentEntity.class));
     }
@@ -168,7 +171,7 @@ class PaymentServiceTest {
 
         assertThatThrownBy(() -> paymentService.pay(request, USERNAME, false))
                 .isInstanceOf(UnauthorizedException.class)
-                .hasMessage("You are not authorized to pay this order");
+                .hasMessage("No tenés permiso para pagar este pedido.");
 
         verify(paymentRepository, never()).save(any(PaymentEntity.class));
     }
@@ -219,7 +222,7 @@ class PaymentServiceTest {
 
         assertThatThrownBy(() -> paymentService.pay(request(order, method), USERNAME, false))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessage("Payment method is not available");
+                .hasMessage("Ese medio de pago no está disponible.");
 
         verifyNoInteractions(paymentRepository, orderRepository);
     }

@@ -63,11 +63,16 @@ public class MercadoPagoCheckoutService {
     private final PaymentRepository payments;
     private final TransactionTemplate transaction;
     private final EntityManager entityManager;
+    private final MercadoPagoAttemptResolver attempts;
+    private final MercadoPagoAttemptGate gate;
 
     public MercadoPagoCheckoutService(MercadoPagoProperties properties, MercadoPagoClient client,
                                       MercadoPagoOrderRepository checkouts, OrderRepository orders,
                                       PaymentRepository payments, PlatformTransactionManager transactionManager,
-                                      EntityManager entityManager) {
+                                      EntityManager entityManager, MercadoPagoAttemptResolver attempts,
+                                      MercadoPagoAttemptGate gate) {
+        this.attempts = attempts;
+        this.gate = gate;
         this.entityManager = entityManager;
         this.properties = properties;
         this.client = client;
@@ -89,6 +94,10 @@ public class MercadoPagoCheckoutService {
             log.debug("Mercado Pago sin disponibilidad: revisar {}", problem);
             throw new MercadoPagoUnavailableException(Reason.NOT_AVAILABLE);
         }
+
+        // Antes de reservar, y sin transaccion: lo que no se vaya a reutilizar se cierra en Mercado Pago.
+        orders.findByExternalId(orderId).ifPresent(order ->
+                attempts.beforeCheckout(orderId, username, checkout -> isReusable(checkout, order, AppTime.now())));
 
         Reservation reservation = transaction.execute(status -> reserve(orderId, username));
         if (reservation.ready() != null) {
@@ -120,24 +129,26 @@ public class MercadoPagoCheckoutService {
         OrderEntity order = lock(orderId);
 
         if (!order.getUser().getEmail().equals(username)) {
-            throw new UnauthorizedException("You are not authorized to pay this order");
+            throw new UnauthorizedException("No tenés permiso para pagar este pedido.");
         }
         if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
-            throw new BusinessRuleException("Order is not pending payment");
+            throw new BusinessRuleException("Este pedido ya no está pendiente de pago.");
         }
         LocalDateTime now = AppTime.now();
         if (order.getExpiresAt() == null || !now.isBefore(order.getExpiresAt())) {
-            throw new BusinessRuleException("Order has expired");
+            throw new BusinessRuleException("El plazo para pagar este pedido venció.");
         }
+
+        // Con el pedido bloqueado: entre la consulta y el bloqueo pudo aparecer otro intento.
+        gate.requireResolved(orderId, checkout -> isReusable(checkout, order, now));
 
         PaymentEntity payment = mercadoPagoPayment(order, now);
 
         for (MercadoPagoOrderEntity checkout :
                 checkouts.findByPayment_IdAndStatusIn(payment.getId(), List.of(CREATING, READY, UNCONFIRMED))) {
-            boolean same = checkout.getExpiresAt().equals(order.getExpiresAt())
-                    && checkout.getAmount().compareTo(order.getTotal()) == 0;
+            boolean same = sameTerms(checkout, order);
 
-            if (checkout.getStatus() == READY && same && now.isBefore(checkout.getMpExpiresAt())) {
+            if (isReusable(checkout, order, now)) {
                 return new Reservation(dto(checkout), null, null);
             }
             if (checkout.getStatus() == CREATING && now.isBefore(checkout.getUpdatedAt().plus(ABANDONED_AFTER))) {
@@ -174,6 +185,16 @@ public class MercadoPagoCheckoutService {
         return new Reservation(null, checkout.getId(), request(order, checkout));
     }
 
+    private static boolean sameTerms(MercadoPagoOrderEntity checkout, OrderEntity order) {
+        return checkout.getExpiresAt().equals(order.getExpiresAt())
+                && checkout.getAmount().compareTo(order.getTotal()) == 0;
+    }
+
+    /** La unica order abierta que no hace falta cancelar: se le vuelve a entregar al cliente el mismo enlace. */
+    private static boolean isReusable(MercadoPagoOrderEntity checkout, OrderEntity order, LocalDateTime now) {
+        return checkout.getStatus() == READY && sameTerms(checkout, order) && now.isBefore(checkout.getMpExpiresAt());
+    }
+
     /** En minutos enteros y siempre antes que el pedido. */
     static Duration validity(LocalDateTime now, LocalDateTime deadline) {
         return Duration.between(now, deadline).minus(SAFETY_MARGIN).truncatedTo(ChronoUnit.MINUTES);
@@ -193,7 +214,7 @@ public class MercadoPagoCheckoutService {
                 .orElseGet(() -> PaymentEntity.builder().order(order).createdAt(now).build());
 
         if (payment.getPaymentStatus() == PaymentStatus.APPROVED) {
-            throw new BusinessRuleException("Order is already paid");
+            throw new BusinessRuleException("Este pedido ya está pagado. No hace falta que vuelvas a pagarlo.");
         }
         if (payment.getTransferDeclaredAt() != null) {
             throw new BusinessRuleException(
@@ -265,7 +286,7 @@ public class MercadoPagoCheckoutService {
 
     private OrderEntity lock(UUID orderId) {
         return orders.findByExternalIdForUpdate(orderId)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found with ID: ", orderId));
+                .orElseThrow(() -> new ResourceNotFoundException("No encontramos el pedido: ", orderId));
     }
 
     private static void close(MercadoPagoOrderEntity checkout, MercadoPagoOrderStatus status) {

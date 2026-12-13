@@ -15,7 +15,7 @@ import com.utn.vinoteca.features.payment.entity.PaymentEntity;
 import com.utn.vinoteca.features.payment.entity.PaymentMethod;
 import com.utn.vinoteca.features.payment.entity.PaymentStatus;
 import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAdjustmentRepository;
-import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoExpiryGuard;
+import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAttemptResolver;
 import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoOrderEntity;
 import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoOrderProcessor;
 import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoOrderRepository;
@@ -65,7 +65,9 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -238,6 +240,7 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
     }
 
     @Autowired private OrderRepository orderRepository;
+    @Autowired private com.utn.vinoteca.features.productVariant.repository.ProductVariantRepository variants;
     @Autowired private PaymentRepository paymentRepository;
     @Autowired private MercadoPagoOrderRepository checkouts;
     @Autowired private MercadoPagoTransactionRepository transactions;
@@ -245,7 +248,7 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
     @Autowired private MercadoPagoWebhookEventRepository events;
     @Autowired private NotificationRepository notifications;
     @Autowired private MercadoPagoOrderProcessor processor;
-    @Autowired private MercadoPagoExpiryGuard guard;
+    @Autowired private MercadoPagoAttemptResolver guard;
     @Autowired private MercadoPagoProperties properties;
     @Autowired private IOrderLifecycleService lifecycle;
     @Autowired private com.utn.vinoteca.features.payment.service.TransferSettingsService settingsService;
@@ -268,12 +271,19 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
     }
 
     private Case prepare() throws Exception {
+        return prepare(createVariant(10));
+    }
+
+    /** Dos unidades de cada presentacion; el caso guarda la primera. */
+    private Case prepare(ProductVariantEntity... items) throws Exception {
         String token = registerCustomer();
-        ProductVariantEntity variant = createVariant(10);
-        mockMvc.perform(post("/api/carts/items").header(HttpHeaders.AUTHORIZATION, bearer(token))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"productVariantId\": \"" + variant.getExternalId() + "\", \"quantity\": 2}"))
-                .andExpect(status().is2xxSuccessful());
+        ProductVariantEntity variant = items[0];
+        for (ProductVariantEntity item : items) {
+            mockMvc.perform(post("/api/carts/items").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"productVariantId\": \"" + item.getExternalId() + "\", \"quantity\": 2}"))
+                    .andExpect(status().is2xxSuccessful());
+        }
         UUID order = UUID.fromString(JsonPath.read(mockMvc.perform(post("/api/carts/checkout")
                         .header(HttpHeaders.AUTHORIZATION, bearer(token))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -660,9 +670,10 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
     void aLateApproval_ofACancelledOrder_doesNotRevive_andAlertsStaff() throws Exception {
         Case c = prepare();
         int stock = currentStock(c.variant());
-        lifecycle.cancelPendingOrder(c.order(), com.utn.vinoteca.features.order.enums.CancellationReason.USER_CANCELLED, null);
+        // Cancelado antes de este control: hoy no se puede cancelar con la order abierta.
+        update(c.order(), o -> o.setStatus(OrderStatus.CANCELLED));
         int afterCancel = currentStock(c.variant());
-        assertThat(afterCancel).isEqualTo(stock + 2);
+        assertThat(afterCancel).isEqualTo(stock);
         publish(c, paid(c));
 
         notifyOrder(c.mpId()).andExpect(status().isOk());
@@ -677,24 +688,32 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
     }
 
     @Test
-    void aLateApproval_ofAnExpiredOrder_isNotApplied() throws Exception {
+    void aLateApproval_ofAnExpiredButStillPendingOrder_isApplied_once() throws Exception {
         Case c = prepare();
         update(c.order(), o -> o.setExpiresAt(AppTime.now().minusMinutes(1)));
+        int stock = currentStock(c.variant());
         publish(c, paid(c));
 
         notifyOrder(c.mpId()).andExpect(status().isOk());
+        long confirmations = purchaseNotifications(c.order());
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+        notifyOrder(c.mpId()).andExpect(status().isOk());
 
-        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
-        assertThat(payment(c.order()).getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
-        assertThat(alerts(c.order())).hasSize(1);
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(payment(c.order()).getPaymentStatus()).isEqualTo(PaymentStatus.APPROVED);
+        assertThat(lifecycle.expireIfDue(c.order(), AppTime.now())).isFalse();
+        assertThat(currentStock(c.variant())).isEqualTo(stock);
+        assertThat(purchaseNotifications(c.order())).isEqualTo(confirmations).isPositive();
+        assertThat(alerts(c.order())).isEmpty();
+        assertThat(casesOf(c.order())).isEmpty();
     }
 
     @Test
     void ifTheCustomerSwitchedToTransfer_aMercadoPagoChargeIsNotApplied_butReviewed() throws Exception {
         Case c = prepare();
-        mockMvc.perform(post("/api/payments/pay").header(HttpHeaders.AUTHORIZATION, bearer(c.token()))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"orderId\": \"" + c.order() + "\", \"paymentMethod\": \"TRANSFER\"}")).andExpect(status().isOk());
+        // Cambiado antes de este control: hoy no se puede pasar a transferencia con la order abierta.
+        transaction().executeWithoutResult(s -> paymentRepository.findByOrder_ExternalId(c.order()).orElseThrow()
+                .setPaymentMethod(PaymentMethod.TRANSFER));
         assertThat(payment(c.order()).getPaymentMethod()).isEqualTo(PaymentMethod.TRANSFER);
         publish(c, paid(c));
 
@@ -703,6 +722,15 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
         assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
         assertThat(payment(c.order()).getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
         assertThat(alerts(c.order())).hasSize(1);
+
+        // La transferencia no se puede confirmar encima de ese cobro; el personal lo acepta como el pago.
+        mockMvc.perform(post("/api/payment-management/orders/" + c.order() + "/confirm")
+                .header(HttpHeaders.AUTHORIZATION, bearer(adminToken()))).andExpect(status().isConflict());
+        int stock = currentStock(c.variant());
+        accept(c, adminToken()).andExpect(status().isNoContent());
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(payment(c.order()).getPaymentMethod()).isEqualTo(PaymentMethod.MERCADO_PAGO);
+        assertThat(currentStock(c.variant())).isEqualTo(stock);
     }
 
     // ------------------------------------------------------------ reembolsos y contracargos
@@ -807,15 +835,16 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
     }
 
     @Test
-    void aPaidAndExpiredOrder_whoseApprovalCameLate_isAlertedAndThenMayBeCancelled() throws Exception {
+    void theExpiration_findingALateApproval_appliesItInsteadOfCancelling() throws Exception {
         Case c = prepare();
         update(c.order(), o -> o.setExpiresAt(AppTime.now().minusMinutes(1)));
         publish(c, paid(c));
 
-        assertThat(guard.mayCancel(c.order())).isTrue();
+        assertThat(guard.mayCancel(c.order())).isFalse();
+        assertThat(lifecycle.expireIfDue(c.order(), AppTime.now())).isFalse();
 
-        assertThat(alerts(c.order())).hasSize(1);
-        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+        assertThat(alerts(c.order())).isEmpty();
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PAID);
     }
 
     @Test
@@ -829,6 +858,523 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(status().isConflict());
 
         assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+    }
+
+    // ------------------------------------------------------------ cobros despues del vencimiento o la cancelacion
+
+    @Test
+    void aChargeAfterTheCancellation_isRecorded_shownToStaff_andNeverRevivesTheOrderByItself() throws Exception {
+        Case c = prepare();
+        int reserved = currentStock(c.variant());
+        expireAsClosedAtMercadoPago(c);
+        assertThat(currentStock(c.variant())).isEqualTo(reserved + 2);
+        publish(c, paid(c));
+
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(currentStock(c.variant())).isEqualTo(reserved + 2);
+        assertThat(alerts(c.order())).hasSize(1);
+        assertThat(casesOf(c.order())).singleElement().satisfies(found -> {
+            assertThat(found.get("paymentId")).isEqualTo("PAY" + c.mpId());
+            assertThat(found.get("canAccept")).isEqualTo(true);
+            assertThat(found.get("stockAvailable")).isEqualTo(true);
+            assertThat((String) found.get("reason")).contains("cancelado");
+        });
+        mockMvc.perform(get("/api/payment-management/bell").header(HttpHeaders.AUTHORIZATION, bearer(adminToken())))
+                .andExpect(jsonPath("$.cases[?(@.orderId=='" + c.order() + "')]").isNotEmpty());
+
+        // Nada mas se puede hacer con el pedido, y el cliente no ve ni resuelve casos.
+        mockMvc.perform(post("/api/payments/order/" + c.order() + "/mercadopago/checkout")
+                .header(HttpHeaders.AUTHORIZATION, bearer(c.token()))).andExpect(status().isConflict());
+        mockMvc.perform(post("/api/payments/pay").header(HttpHeaders.AUTHORIZATION, bearer(c.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"orderId\": \"" + c.order() + "\", \"paymentMethod\": \"TRANSFER\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/payment-management/mercadopago-cases")
+                .header(HttpHeaders.AUTHORIZATION, bearer(c.token()))).andExpect(status().isForbidden());
+        accept(c, c.token()).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void staffAcceptsALateCharge_reservingTheStockAgain_onlyOnce() throws Exception {
+        Case c = prepare();
+        int reserved = currentStock(c.variant());
+        expireAsClosedAtMercadoPago(c);
+        publish(c, paid(c));
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+
+        accept(c, adminToken()).andExpect(status().isNoContent());
+
+        OrderEntity order = stored(c.order());
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(order.getCancellationReason()).isNull();
+        assertThat(order.getCancelledAt()).isNull();
+        assertThat(payment(c.order()).getPaymentStatus()).isEqualTo(PaymentStatus.APPROVED);
+        assertThat(currentStock(c.variant())).isEqualTo(reserved);
+        assertThat(casesOf(c.order())).isEmpty();
+        mockMvc.perform(get("/api/payment-management/orders/" + c.order())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken())))
+                .andExpect(jsonPath("$.reviews[0].decision").value("CONFIRMED"));
+
+        // Ni un segundo clic ni el mismo aviso otra vez cambian algo.
+        accept(c, adminToken()).andExpect(status().isConflict());
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+        assertThat(currentStock(c.variant())).isEqualTo(reserved);
+        assertThat(casesOf(c.order())).isEmpty();
+    }
+
+    @Test
+    void withoutStock_theCaseStaysInReview_andNothingIsReserved() throws Exception {
+        ProductVariantEntity plenty = createVariant(10);
+        ProductVariantEntity scarce = createVariant(10);
+        Case c = prepare(plenty, scarce);
+        expireAsClosedAtMercadoPago(c);
+        setStock(scarce, 1);
+        publish(c, paid(c));
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+
+        assertThat(casesOf(c.order())).singleElement()
+                .satisfies(found -> assertThat(found.get("stockAvailable")).isEqualTo(false));
+        accept(c, adminToken()).andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("stock")));
+
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(payment(c.order()).getPaymentStatus()).isNotEqualTo(PaymentStatus.APPROVED);
+        assertThat(currentStock(plenty)).isEqualTo(10);
+        assertThat(currentStock(scarce)).isEqualTo(1);
+        assertThat(casesOf(c.order())).hasSize(1);
+
+        setStock(scarce, 2);
+        accept(c, adminToken()).andExpect(status().isNoContent());
+        assertThat(currentStock(scarce)).isZero();
+        assertThat(currentStock(plenty)).isEqualTo(8);
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    @Test
+    void aRefundAtMercadoPago_closesTheCase_onlyWhenMercadoPagoConfirmsIt() throws Exception {
+        Case c = prepare();
+        expireAsClosedAtMercadoPago(c);
+        publish(c, paid(c));
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+
+        verify(c).andExpect(status().isNoContent());
+        assertThat(casesOf(c.order())).hasSize(1);
+
+        getStatus = 500;
+        verify(c).andExpect(status().isBadGateway());
+        accept(c, adminToken()).andExpect(status().isBadGateway());
+        assertThat(casesOf(c.order())).hasSize(1);
+
+        getStatus = 200;
+        publish(c, remote(c).state("refunded", "refunded")
+                .payment("PAY" + c.mpId(), "refunded", "refunded", c.total()));
+        accept(c, adminToken()).andExpect(status().isConflict());
+
+        assertThat(casesOf(c.order())).isEmpty();
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void aDuplicateCharge_isListedToBeReturned_andNeverAccepted() throws Exception {
+        Case c = prepare();
+        publish(c, paid(c));
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+        publish(c, paid(c).payment("PAYSEGUNDO" + c.mpId(), "processed", "accredited", c.total()));
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+
+        assertThat(casesOf(c.order())).singleElement().satisfies(found -> {
+            assertThat(found.get("paymentId")).isEqualTo("PAYSEGUNDO" + c.mpId());
+            assertThat(found.get("canAccept")).isEqualTo(false);
+        });
+        assertThat(transactions.findByMpPaymentId("PAY" + c.mpId()).orElseThrow().isRequiresReview()).isFalse();
+        accept(c, "PAYSEGUNDO" + c.mpId(), adminToken()).andExpect(status().isConflict());
+
+        publish(c, paid(c).payment("PAYSEGUNDO" + c.mpId(), "refunded", "refunded", c.total()));
+        verify(c, "PAYSEGUNDO" + c.mpId()).andExpect(status().isNoContent());
+
+        assertThat(casesOf(c.order())).isEmpty();
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    @Test
+    void aWrongAmountOrCurrency_isNeverApplied_isListed_andARefundReleasesTheOrder() throws Exception {
+        for (String problem : List.of("moneda", "importe", "cobrado")) {
+            Case c = prepare();
+            update(c.order(), o -> o.setExpiresAt(AppTime.now().minusMinutes(1)));
+            publish(c, wrong(c, problem, "processed", "accredited"));
+
+            notifyOrder(c.mpId()).andExpect(status().isOk());
+            notifyOrder(c.mpId()).andExpect(status().isOk());
+
+            assertThat(stored(c.order()).getStatus()).as(problem).isEqualTo(OrderStatus.PENDING_PAYMENT);
+            assertThat(payment(c.order()).getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
+            assertThat(alerts(c.order())).hasSize(1);
+            assertThat(casesOf(c.order())).as(problem).singleElement()
+                    .satisfies(found -> assertThat(found.get("canAccept")).isEqualTo(false));
+            accept(c, adminToken()).andExpect(status().isConflict());
+            assertThat(guard.mayCancel(c.order())).isFalse();
+
+            publish(c, wrong(c, problem, "refunded", "refunded"));
+            verify(c).andExpect(status().isNoContent());
+
+            assertThat(casesOf(c.order())).as(problem).isEmpty();
+            assertThat(guard.mayCancel(c.order())).as(problem).isTrue();
+            assertThat(lifecycle.expireIfDue(c.order(), AppTime.now())).isTrue();
+        }
+    }
+
+    @Test
+    void theExpirationAndTheApproval_atTheSameTime_alwaysEndInAPaidOrder() throws Exception {
+        for (int round = 0; round < 6; round++) {
+            Case c = prepare();
+            update(c.order(), o -> o.setExpiresAt(AppTime.now().minusMinutes(1)));
+            int stock = currentStock(c.variant());
+            publish(c, paid(c));
+
+            var approval = java.util.concurrent.CompletableFuture.supplyAsync(() -> processor.process(c.mpId()));
+            var expiration = java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> guard.mayCancel(c.order()) && lifecycle.expireIfDue(c.order(), AppTime.now()));
+            var lockedExpiration = java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> lifecycle.expireIfDue(c.order(), AppTime.now()));
+
+            assertThat(approval.get(30, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(MercadoPagoVerdict.PAID);
+            assertThat(expiration.get(30, java.util.concurrent.TimeUnit.SECONDS)).isFalse();
+            assertThat(lockedExpiration.get(30, java.util.concurrent.TimeUnit.SECONDS)).isFalse();
+            assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PAID);
+            assertThat(currentStock(c.variant())).isEqualTo(stock);
+        }
+    }
+
+    @Test
+    void twoPeopleAcceptingAtOnce_reserveTheStockOnce() throws Exception {
+        Case c = prepare();
+        int reserved = currentStock(c.variant());
+        expireAsClosedAtMercadoPago(c);
+        publish(c, paid(c));
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+        String admin = adminToken();
+
+        var calls = java.util.stream.IntStream.range(0, 2)
+                .mapToObj(i -> java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return accept(c, admin).andReturn().getResponse().getStatus();
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                })).toList();
+        for (var call : calls) {
+            assertThat(call.get(30, java.util.concurrent.TimeUnit.SECONDS)).isIn(204, 409);
+        }
+
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(currentStock(c.variant())).isEqualTo(reserved);
+    }
+
+    // ------------------------------------------------------------ lo que ve el cliente con un cobro en revision
+
+    @Test
+    void theCustomerIsTold_thatTheChargeIsUnderReview_untilItIsResolved() throws Exception {
+        Case c = prepare();
+        assertThat(review(c)).isNull();
+        expireAsClosedAtMercadoPago(c);
+        publish(c, paid(c));
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+
+        assertThat(review(c)).isEqualTo("RECEIVED");
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        mockMvc.perform(get("/api/orders/user").header(HttpHeaders.AUTHORIZATION, bearer(c.token())))
+                .andExpect(jsonPath("$.content[0].paymentReview").value("RECEIVED"));
+        mockMvc.perform(get("/api/orders/admin/" + c.order()).header(HttpHeaders.AUTHORIZATION, bearer(adminToken())))
+                .andExpect(jsonPath("$.paymentReview").value("RECEIVED"));
+        // Un solo aviso, aunque el webhook llegue varias veces.
+        assertThat(reviewNotifications(c.order())).singleElement().asString()
+                .contains("Recibimos un pago").contains("No vuelvas a pagarlo");
+
+        accept(c, adminToken()).andExpect(status().isNoContent());
+
+        assertThat(review(c)).isNull();
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    @Test
+    void aWrongReferenceOrAccount_isListedForStaff_neverAccepted_andBlocksAnotherPayment() throws Exception {
+        java.util.Map<String, Consumer<Remote>> problems = java.util.Map.of(
+                "referencia", r -> r.reference = UUID.randomUUID().toString(),
+                "cuenta", r -> r.user = "999999");
+
+        for (var problem : problems.entrySet()) {
+            Case c = prepare();
+            Remote remote = paid(c);
+            problem.getValue().accept(remote);
+            publish(c, remote);
+
+            notifyOrder(c.mpId()).andExpect(status().isOk());
+            notifyOrder(c.mpId()).andExpect(status().isOk());
+
+            assertThat(casesOf(c.order())).as(problem.getKey()).singleElement().satisfies(found -> {
+                assertThat(found.get("canAccept")).isEqualTo(false);
+                assertThat((String) found.get("reason")).contains(problem.getKey());
+                assertThat((String) found.get("resolution")).contains("no está validado");
+                assertThat(found.get("customerEmail")).isNotNull();
+                assertThat(new BigDecimal(found.get("chargedAmount").toString())).isEqualByComparingTo(c.total());
+                assertThat(new BigDecimal(found.get("orderTotal").toString())).isEqualByComparingTo(c.total());
+            });
+            assertThat(review(c)).as(problem.getKey()).isEqualTo("VERIFYING");
+            assertThat(reviewNotifications(c.order())).singleElement().asString().contains("verificando");
+            assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+            assertThat(payment(c.order()).getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
+            accept(c, adminToken()).andExpect(status().isConflict());
+            mockMvc.perform(post("/api/payments/order/" + c.order() + "/mercadopago/checkout")
+                    .header(HttpHeaders.AUTHORIZATION, bearer(c.token()))).andExpect(status().isConflict());
+            mockMvc.perform(post("/api/payments/pay").header(HttpHeaders.AUTHORIZATION, bearer(c.token()))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"orderId\": \"" + c.order() + "\", \"paymentMethod\": \"TRANSFER\"}"))
+                    .andExpect(status().isConflict());
+
+            // Devuelto desde Mercado Pago: la consulta lo confirma y el pedido queda libre.
+            Remote refunded = remote(c).state("refunded", "refunded")
+                    .payment("PAY" + c.mpId(), "refunded", "refunded", c.total());
+            problem.getValue().accept(refunded);
+            publish(c, refunded);
+            verify(c).andExpect(status().isNoContent());
+
+            assertThat(casesOf(c.order())).as(problem.getKey()).isEmpty();
+            assertThat(review(c)).isNull();
+            assertThat(guard.mayCancel(c.order())).isTrue();
+        }
+    }
+
+    @Test
+    void aMismatchThatLaterMatches_isAppliedAndLeavesNoCaseBehind() throws Exception {
+        Case c = prepare();
+        Remote wrong = paid(c);
+        wrong.user = "999999";
+        publish(c, wrong);
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+        assertThat(casesOf(c.order())).hasSize(1);
+
+        publish(c, paid(c));
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(casesOf(c.order())).isEmpty();
+        assertThat(review(c)).isNull();
+    }
+
+    @Test
+    void aPartiallyRefundedCharge_cannotBeAccepted_andNeedsTheRestReturned() throws Exception {
+        for (boolean detailOnly : new boolean[] {false, true}) {
+            Case c = prepare();
+            expireAsClosedAtMercadoPago(c);
+            int released = currentStock(c.variant());
+            publish(c, paid(c));
+            notifyOrder(c.mpId()).andExpect(status().isOk());
+
+            Remote partial = remote(c).state("processed", "partially_refunded")
+                    .payment("PAY" + c.mpId(), "processed", "partially_refunded", c.total());
+            if (!detailOnly) {
+                partial.refund("REF" + c.mpId(), "PAY" + c.mpId(), "1.00", "processed");
+            }
+            publish(c, partial);
+            verify(c).andExpect(status().isNoContent());
+
+            assertThat(casesOf(c.order())).singleElement().satisfies(found -> {
+                assertThat(found.get("canAccept")).isEqualTo(false);
+                assertThat((String) found.get("reason")).contains("devolución");
+                assertThat((String) found.get("resolution")).contains("Devolvé el resto");
+            });
+            accept(c, adminToken()).andExpect(status().isConflict());
+            assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.CANCELLED);
+            assertThat(currentStock(c.variant())).isEqualTo(released);
+
+            publish(c, remote(c).state("refunded", "refunded")
+                    .payment("PAY" + c.mpId(), "refunded", "refunded", c.total()));
+            verify(c).andExpect(status().isNoContent());
+            assertThat(casesOf(c.order())).isEmpty();
+        }
+    }
+
+    @Test
+    void aPendingOrderWhoseChargeArrivesPartiallyRefunded_isNotPaidAutomatically() throws Exception {
+        Case c = prepare();
+        publish(c, paid(c).refund("REF" + c.mpId(), "PAY" + c.mpId(), "1.00", "processed"));
+
+        notifyOrder(c.mpId()).andExpect(status().isOk());
+
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+        assertThat(review(c)).isEqualTo("RECEIVED");
+        assertThat(casesOf(c.order())).singleElement()
+                .satisfies(found -> assertThat(found.get("canAccept")).isEqualTo(false));
+        accept(c, adminToken()).andExpect(status().isConflict());
+    }
+
+    @Test
+    void aChargeback_cannotBeAccepted_andAFailedRefundChangesNothing() throws Exception {
+        Case disputed = prepare();
+        expireAsClosedAtMercadoPago(disputed);
+        publish(disputed, paid(disputed).chargeback("CBK" + disputed.mpId(), "PAY" + disputed.mpId(), "in_process"));
+        notifyOrder(disputed.mpId()).andExpect(status().isOk());
+
+        assertThat(casesOf(disputed.order())).singleElement().satisfies(found -> {
+            assertThat(found.get("canAccept")).isEqualTo(false);
+            assertThat((String) found.get("resolution")).contains("contracargo");
+        });
+        accept(disputed, adminToken()).andExpect(status().isConflict());
+
+        Case failed = prepare();
+        expireAsClosedAtMercadoPago(failed);
+        publish(failed, paid(failed).refund("REF" + failed.mpId(), "PAY" + failed.mpId(), "1.00", "failed"));
+        notifyOrder(failed.mpId()).andExpect(status().isOk());
+
+        assertThat(casesOf(failed.order())).singleElement()
+                .satisfies(found -> assertThat(found.get("canAccept")).isEqualTo(true));
+        accept(failed, adminToken()).andExpect(status().isNoContent());
+        assertThat(stored(failed.order()).getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    // ------------------------------------------------------------ actualizacion pedida desde la pantalla
+
+    @Test
+    void withoutTheWebhook_theCustomerWaiting_getsTheOrderPaidOnce() throws Exception {
+        Case c = prepare();
+        int stock = currentStock(c.variant());
+        publish(c, paid(c));
+        age(c);
+
+        sync(c, c.token()).andExpect(status().isOk()).andExpect(jsonPath("$.inProgress").value(false));
+        long confirmations = purchaseNotifications(c.order());
+        age(c);
+        sync(c, c.token()).andExpect(status().isOk());
+
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(payment(c.order()).getPaymentStatus()).isEqualTo(PaymentStatus.APPROVED);
+        assertThat(currentStock(c.variant())).isEqualTo(stock);
+        assertThat(purchaseNotifications(c.order())).isEqualTo(confirmations).isPositive();
+
+        // Intentar pagar de nuevo responde en castellano.
+        mockMvc.perform(post("/api/payments/order/" + c.order() + "/mercadopago/checkout")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(c.token())))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("pedido")));
+    }
+
+    @Test
+    void askingForTheStatus_neverApprovesOrCancels_whatMercadoPagoDoesNotConfirm() throws Exception {
+        Case c = prepare();
+        publish(c, remote(c).state("created", "created"));
+        age(c);
+        sync(c, c.token()).andExpect(jsonPath("$.inProgress").value(false));
+
+        publish(c, remote(c).state("processing", "in_process"));
+        age(c);
+        sync(c, c.token()).andExpect(jsonPath("$.inProgress").value(true));
+
+        publish(c, paid(c));
+        getStatus = 500;
+        age(c);
+        sync(c, c.token()).andExpect(status().isOk());
+
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+        assertThat(payment(c.order()).getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(CANCELS).isEmpty();
+    }
+
+    @Test
+    void onlyTheOwner_canAskForTheStatus_andNotTooOften() throws Exception {
+        Case c = prepare();
+        publish(c, paid(c));
+
+        sync(c, registerCustomer()).andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/payments/order/" + c.order() + "/mercadopago/sync"))
+                .andExpect(status().isUnauthorized());
+        GETS.clear();
+        // Recien creada: no se vuelve a consultar todavia.
+        sync(c, c.token()).andExpect(status().isOk());
+
+        assertThat(GETS).isEmpty();
+        assertThat(stored(c.order()).getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+    }
+
+    private ResultActions sync(Case c, String token) throws Exception {
+        return mockMvc.perform(post("/api/payments/order/" + c.order() + "/mercadopago/sync")
+                .header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    }
+
+    private void age(Case c) {
+        transaction().executeWithoutResult(s -> checkouts.findByMpOrderId(c.mpId()).orElseThrow()
+                .setUpdatedAt(AppTime.now().minusMinutes(1)));
+    }
+
+    private String review(Case c) throws Exception {
+        String body = mockMvc.perform(get("/api/orders/" + c.order())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(c.token())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.paymentReview");
+    }
+
+    private List<String> reviewNotifications(UUID order) {
+        return transaction().execute(s -> notifications.findAll().stream()
+                .filter(n -> n.getType() == NotificationType.ORDER_PREPARING && n.getOrder() != null
+                        && n.getOrder().getExternalId().equals(order))
+                .map(NotificationEntity::getMessage)
+                .toList());
+    }
+
+    /** Vence con Mercado Pago confirmando que no hubo cobro: el pedido se cancela y el stock se libera. */
+    private void expireAsClosedAtMercadoPago(Case c) {
+        update(c.order(), o -> o.setExpiresAt(AppTime.now().minusMinutes(1)));
+        publish(c, remote(c).state("failed", "expired"));
+        assertThat(guard.mayCancel(c.order())).isTrue();
+        assertThat(lifecycle.expireIfDue(c.order(), AppTime.now())).isTrue();
+    }
+
+    private static Remote wrong(Case c, String problem, String state, String detail) {
+        Remote remote = remote(c).state(state, detail);
+        BigDecimal paid = c.total();
+        switch (problem) {
+            case "moneda" -> remote.currency = "USD";
+            case "importe" -> remote.total = c.total().add(BigDecimal.TEN);
+            default -> paid = c.total().subtract(BigDecimal.ONE);
+        }
+        return remote.payment("PAY" + c.mpId(), state, detail, paid);
+    }
+
+    private List<java.util.Map<String, Object>> casesOf(UUID order) throws Exception {
+        String body = mockMvc.perform(get("/api/payment-management/mercadopago-cases")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$[?(@.orderId=='" + order + "')]");
+    }
+
+    private ResultActions accept(Case c, String token) throws Exception {
+        return accept(c, "PAY" + c.mpId(), token);
+    }
+
+    private ResultActions accept(Case c, String paymentId, String token) throws Exception {
+        return mockMvc.perform(post("/api/payment-management/mercadopago-cases/" + paymentId + "/accept")
+                .header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    }
+
+    private ResultActions verify(Case c) throws Exception {
+        return verify(c, "PAY" + c.mpId());
+    }
+
+    private ResultActions verify(Case c, String paymentId) throws Exception {
+        return mockMvc.perform(post("/api/payment-management/mercadopago-cases/" + paymentId + "/verify")
+                .header(HttpHeaders.AUTHORIZATION, bearer(adminToken())));
+    }
+
+    private void setStock(ProductVariantEntity variant, int units) {
+        transaction().executeWithoutResult(s -> variants.findByExternalId(variant.getExternalId()).orElseThrow()
+                .setStock(units));
     }
 
     // ------------------------------------------------------------ conciliacion
@@ -849,7 +1395,7 @@ class MercadoPagoWebhookIntegrationTest extends AbstractHttpIntegrationTest {
     @Test
     void theReconciliation_closesAnOpenOrderAtMercadoPago_ofACancelledPurchase() throws Exception {
         Case c = prepare();
-        lifecycle.cancelPendingOrder(c.order(), com.utn.vinoteca.features.order.enums.CancellationReason.USER_CANCELLED, null);
+        update(c.order(), o -> o.setStatus(OrderStatus.CANCELLED));
         publish(c, remote(c));
 
         assertThat(processor.process(c.mpId())).isEqualTo(MercadoPagoVerdict.CLOSED);

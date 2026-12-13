@@ -22,4 +22,8 @@ public class OrderSummaryDTO {
 
     // Hasta cuando se puede pagar, si el pedido esta pendiente.
     private LocalDateTime expiresAt;
+
+    // Cobro de Mercado Pago en revision, o null. Mientras este, la cancelacion no es definitiva ni se paga de nuevo.
+    private PaymentReviewState paymentReview;
+
 }

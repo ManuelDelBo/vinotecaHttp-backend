@@ -45,4 +45,7 @@ public class OrderAdminResponseDTO {
     private BigDecimal deliveryLatitude;
     private BigDecimal deliveryLongitude;
 
+    // Cobro de Mercado Pago en revision, o null.
+    private PaymentReviewState paymentReview;
+
 }

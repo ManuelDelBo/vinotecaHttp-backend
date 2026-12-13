@@ -86,7 +86,7 @@ class MercadoPagoOrderProcessorTest {
             return saved;
         });
         when(transactions.findByPayment_IdOrderById(1L)).thenAnswer(call -> stored);
-        when(payments.approve(orderId)).thenAnswer(call -> {
+        when(payments.approveMercadoPago(orderId)).thenAnswer(call -> {
             paymentStatus = PaymentStatus.APPROVED;
             return PaymentResolution.APPLIED;
         });
@@ -94,7 +94,8 @@ class MercadoPagoOrderProcessorTest {
 
     private MercadoPagoOrderProcessor processor(MercadoPagoProperties properties) {
         return new MercadoPagoOrderProcessor(properties, client, checkouts, transactions, adjustments, orders,
-                payments, alerts, mock(EntityManager.class), mock(PlatformTransactionManager.class));
+                payments, alerts, mock(com.utn.vinoteca.features.notifications.service.CustomerNotifier.class),
+                mock(EntityManager.class), mock(PlatformTransactionManager.class));
     }
 
     private MercadoPagoOrderProcessor sandbox() {
@@ -122,7 +123,18 @@ class MercadoPagoOrderProcessorTest {
     @Test
     void aMatchingPayment_isApprovedThroughThePaymentService() {
         assertThat(process(good())).isEqualTo(MercadoPagoVerdict.PAID);
-        verify(payments).approve(order.getExternalId());
+        verify(payments).approveMercadoPago(order.getExternalId());
+    }
+
+    @Test
+    void aMismatchedChargeOnAnOrderPaidByTransfer_isStillListedForReview() {
+        paymentStatus = PaymentStatus.APPROVED;
+        when(payment.getPaymentMethod()).thenReturn(PaymentMethod.TRANSFER);
+        when(order.getStatus()).thenReturn(OrderStatus.PAID);
+
+        process(remote("referencia", "100.00", "100.00", "ARS", "999999", UPDATED, null));
+
+        assertThat(stored).singleElement().matches(MercadoPagoTransactionEntity::isRequiresReview);
     }
 
     @Test
@@ -139,7 +151,7 @@ class MercadoPagoOrderProcessorTest {
                 remote("referencia", "100.00", "100.00", "ARS", null, UPDATED, null)}) {
             assertThat(process(wrong)).isEqualTo(MercadoPagoVerdict.REVIEW);
         }
-        verify(payments, never()).approve(any());
+        verify(payments, never()).approveMercadoPago(any());
     }
 
     @Test
@@ -148,7 +160,7 @@ class MercadoPagoOrderProcessorTest {
 
         assertThat(processor(of("production", test(), production())).process("ORD1"))
                 .isEqualTo(MercadoPagoVerdict.REVIEW);
-        verify(payments, never()).approve(any());
+        verify(payments, never()).approveMercadoPago(any());
     }
 
     @Test
@@ -159,7 +171,7 @@ class MercadoPagoOrderProcessorTest {
                 MercadoPagoTestProperties.credentials("t", "s", "123456", "88"), production());
 
         assertThat(processor(properties).process("ORD1")).isEqualTo(MercadoPagoVerdict.REVIEW);
-        verify(payments, never()).approve(any());
+        verify(payments, never()).approveMercadoPago(any());
     }
 
     @Test
@@ -167,7 +179,7 @@ class MercadoPagoOrderProcessorTest {
         assertThat(process(good())).isEqualTo(MercadoPagoVerdict.PAID);
         assertThat(process(good())).isEqualTo(MercadoPagoVerdict.PAID);
 
-        verify(payments, times(1)).approve(any());
+        verify(payments, times(1)).approveMercadoPago(any());
     }
 
     @Test
@@ -183,7 +195,7 @@ class MercadoPagoOrderProcessorTest {
     @Test
     void aLatePayment_isNotAppliedAndIsFlaggedForReview() {
         UUID orderId = order.getExternalId();
-        doReturn(PaymentResolution.TOO_LATE).when(payments).approve(orderId);
+        doReturn(PaymentResolution.TOO_LATE).when(payments).approveMercadoPago(orderId);
 
         assertThat(process(good())).isEqualTo(MercadoPagoVerdict.PAID_NOT_APPLIED);
         assertThat(stored).allMatch(MercadoPagoTransactionEntity::isRequiresReview);
@@ -200,10 +212,10 @@ class MercadoPagoOrderProcessorTest {
                 new MercadoPagoReconciliationScheduler(properties, checkouts, processor(properties));
 
         assertThat(reconciliation.run()).isZero();
-        verify(payments, never()).approve(any());
+        verify(payments, never()).approveMercadoPago(any());
 
         assertThat(reconciliation.run()).isEqualTo(1);
-        verify(payments).approve(order.getExternalId());
+        verify(payments).approveMercadoPago(order.getExternalId());
     }
 
     @Test
@@ -211,6 +223,6 @@ class MercadoPagoOrderProcessorTest {
         when(client.getOrder("ORD1")).thenThrow(new MercadoPagoUnavailableException(Reason.NOT_AVAILABLE));
 
         assertThatThrownBy(() -> sandbox().process("ORD1")).isInstanceOf(MercadoPagoUnavailableException.class);
-        verify(payments, never()).approve(any());
+        verify(payments, never()).approveMercadoPago(any());
     }
 }

@@ -18,6 +18,10 @@ public interface MercadoPagoOrderRepository extends JpaRepository<MercadoPagoOrd
 
     Optional<MercadoPagoOrderEntity> findByMpOrderId(String mpOrderId);
 
+    /** Todos los intentos de un pedido, incluidos los reemplazados y los que no llegaron a Mercado Pago. */
+    @Query("SELECT m FROM MercadoPagoOrderEntity m WHERE m.payment.order.externalId = :orderId ORDER BY m.id")
+    List<MercadoPagoOrderEntity> findByOrder(@Param("orderId") java.util.UUID orderId);
+
     /** Las orders de un pedido que Mercado Pago ya conoce. */
     @Query("SELECT m FROM MercadoPagoOrderEntity m WHERE m.payment.order.externalId = :orderId AND m.mpOrderId IS NOT NULL "
             + "ORDER BY m.id")

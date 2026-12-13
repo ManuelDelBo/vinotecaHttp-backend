@@ -8,6 +8,7 @@ import com.utn.vinoteca.features.user.repository.UserRepository;
 import com.utn.vinoteca.features.user.entity.UserEntity;
 import com.utn.vinoteca.features.payment.entity.PaymentEntity;
 import com.utn.vinoteca.features.payment.entity.PaymentStatus;
+import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAttemptGate;
 import com.utn.vinoteca.features.payment.repository.PaymentRepository;
 import com.utn.vinoteca.config.AppTime;
 import com.utn.vinoteca.exception.BadRequestException;
@@ -24,6 +25,7 @@ import com.utn.vinoteca.features.orderItem.entity.OrderItemEntity;
 import com.utn.vinoteca.features.stockMovement.service.IStockService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -42,9 +44,10 @@ public class OrderLifecycleService implements IOrderLifecycleService {
     private final PaymentReviewRepository reviewRepository;
     private final UserRepository userRepository;
     private final CustomerNotifier customerNotifier;
+    private final MercadoPagoAttemptGate mercadoPagoGate;
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrderEntity cancelPendingOrder(UUID externalId,
                                           CancellationReason reason,
                                           Long actorUserId) {
@@ -53,7 +56,7 @@ public class OrderLifecycleService implements IOrderLifecycleService {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrderEntity cancelPendingOrder(UUID externalId,
                                           CancellationReason reason,
                                           Long actorUserId,
@@ -66,7 +69,7 @@ public class OrderLifecycleService implements IOrderLifecycleService {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean expireIfDue(UUID externalId, LocalDateTime referenceTime) {
 
         OrderEntity order = lockOrder(externalId);
@@ -87,12 +90,17 @@ public class OrderLifecycleService implements IOrderLifecycleService {
             return false;
         }
 
+        // Con un intento de Mercado Pago sin resolver el dinero puede haber llegado: no vence.
+        if (!mercadoPagoGate.isResolved(externalId)) {
+            return false;
+        }
+
         applyCancellation(order, CancellationReason.EXPIRED, null, referenceTime, null);
         return true;
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void cancelLockedOrder(OrderEntity order,
                                   CancellationReason reason,
                                   Long actorUserId) {
@@ -147,20 +155,20 @@ public class OrderLifecycleService implements IOrderLifecycleService {
     private OrderEntity lockOrder(UUID externalId) {
         return orderRepository.findByExternalIdForUpdate(externalId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Order not found with ID: ", externalId));
+                        "No encontramos el pedido: ", externalId));
     }
 
     private void ensureCancellable(OrderEntity order) {
         if (order.getStatus() == OrderStatus.CANCELLED) {
-            throw new BadRequestException("Order is already cancelled");
+            throw new BadRequestException("El pedido ya está cancelado.");
         }
 
         if (order.getStatus() == OrderStatus.PAID) {
-            throw new BusinessRuleException("Paid orders cannot be cancelled");
+            throw new BusinessRuleException("Un pedido pagado no se puede cancelar.");
         }
 
         if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
-            throw new BusinessRuleException("Order is not pending payment");
+            throw new BusinessRuleException("Este pedido ya no está pendiente de pago.");
         }
     }
 
@@ -171,7 +179,7 @@ public class OrderLifecycleService implements IOrderLifecycleService {
                                    String note) {
 
         if (reason == null) {
-            throw new BusinessRuleException("Cancellation reason is required");
+            throw new BusinessRuleException("Indicá el motivo de la cancelación.");
         }
 
         // Con dinero posiblemente en camino, el cliente no puede cancelar por su cuenta; el personal si.
@@ -179,6 +187,9 @@ public class OrderLifecycleService implements IOrderLifecycleService {
             throw new BusinessRuleException(
                     "Informaste la transferencia de este pedido. Para cancelarlo, comunicate con la vinoteca.");
         }
+
+        // Ni el cliente ni el personal cancelan un pedido que Mercado Pago cobro o puede estar cobrando.
+        mercadoPagoGate.requireResolved(order.getExternalId());
 
         // Antes de tocar el stock: si falta el motivo, no cambia nada.
         if (reason == CancellationReason.ADMIN_CANCELLED) {

@@ -14,19 +14,19 @@ public final class CheckoutCanonicalPayload {
 
     public static String buildCanonicalJson(DeliveryType deliveryType, UUID addressId) {
         if (deliveryType == null) {
-            throw new BusinessRuleException("Delivery type is required");
+            throw new BusinessRuleException("Elegí cómo querés recibir el pedido.");
         }
         String normalizedDeliveryType = deliveryType.name().trim().toUpperCase();
 
         if (deliveryType == DeliveryType.DELIVERY) {
             if (addressId == null) {
-                throw new BusinessRuleException("Address is required for DELIVERY orders");
+                throw new BusinessRuleException("Elegí una dirección para el envío.");
             }
             return String.format("{\"deliveryType\":\"%s\",\"addressId\":\"%s\"}",
                     normalizedDeliveryType, addressId.toString().toLowerCase());
         } else if (deliveryType == DeliveryType.PICKUP) {
             if (addressId != null) {
-                throw new BusinessRuleException("Address must be null for PICKUP orders");
+                throw new BusinessRuleException("El retiro en tienda no lleva dirección.");
             }
             return String.format("{\"deliveryType\":\"%s\",\"addressId\":null}",
                     normalizedDeliveryType);

@@ -60,6 +60,17 @@ public class CustomerNotifier {
                 "Tu pago del pedido " + number(order) + " fue aprobado correctamente. ¡Gracias por tu compra!");
     }
 
+    /**
+     * Un cobro de Mercado Pago quedo esperando una decision. Usa ORDER_PREPARING, sin otro uso y con titulo neutro
+     * ("Novedades de tu pedido"): un tipo propio exigiria cambiar la columna en la base. Un solo aviso por pedido.
+     */
+    public void paymentUnderReview(OrderEntity order, boolean verified) {
+        send(order, NotificationType.ORDER_PREPARING, 0, (verified
+                ? "Recibimos un pago de tu pedido " + number(order) + " y lo estamos revisando."
+                : "Mercado Pago nos informó un cobro de tu pedido " + number(order) + " y lo estamos verificando.")
+                + " No vuelvas a pagarlo: nos vamos a comunicar con vos cuando esté resuelto.");
+    }
+
     /** {@code reason} es el texto publico de la cancelacion, nunca la nota interna del personal. */
     public void orderCancelled(OrderEntity order, String reason) {
         send(order, NotificationType.ORDER_CANCELLED, 0,

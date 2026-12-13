@@ -22,11 +22,13 @@ import com.utn.vinoteca.features.payment.dto.PaymentResponseDTO;
 import com.utn.vinoteca.features.payment.entity.PaymentEntity;
 import com.utn.vinoteca.features.payment.entity.PaymentStatus;
 import com.utn.vinoteca.features.payment.mapper.PaymentMapper;
+import com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAttemptGate;
 import com.utn.vinoteca.features.payment.repository.PaymentRepository;
 import com.utn.vinoteca.features.payment.repository.PaymentReviewRepository;
 import com.utn.vinoteca.features.payment.entity.ReviewDecision;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -47,19 +49,21 @@ public class PaymentService implements IPaymentService {
     private final PurchaseNotifier purchaseNotifier;
     private final PaymentReviewRepository reviewRepository;
     private final CustomerNotifier customerNotifier;
+    private final MercadoPagoAttemptGate mercadoPagoGate;
 
     /**
      * Registra con que medio quiere pagar el cliente. NUNCA aprueba: el pedido sigue pendiente hasta una confirmacion
      * valida ({@link #approve}). Repetirlo, o cambiar de medio, reutiliza el mismo pago.
      */
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PaymentResponseDTO pay(
             PaymentRequestDTO request,
             String username,
             boolean isAdmin) {
 
         if (!request.getPaymentMethod().isAvailableForNewPayments()) {
-            throw new BusinessRuleException("Payment method is not available");
+            throw new BusinessRuleException("Ese medio de pago no está disponible.");
         }
 
         // El lock serializa pago, cancelacion manual y vencimiento. La
@@ -68,19 +72,22 @@ public class PaymentService implements IPaymentService {
 
         // Verificar que la orden pertenezca al usuario autenticado
         if (!isAdmin && !order.getUser().getEmail().equals(username)) {
-            throw new UnauthorizedException("You are not authorized to pay this order");
+            throw new UnauthorizedException("No tenés permiso para pagar este pedido.");
         }
 
         // Verificar que la orden esté pendiente de pago
         if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
-            throw new BusinessRuleException("Order is not pending payment");
+            throw new BusinessRuleException("Este pedido ya no está pendiente de pago.");
         }
 
         // Un pedido vencido no debe aceptar pagos. Se deja que el scheduler
         // lo cancele para no cancelar dentro de una transaccion que falla.
         if (isExpired(order, AppTime.now())) {
-            throw new BusinessRuleException("Order has expired");
+            throw new BusinessRuleException("El plazo para pagar este pedido venció.");
         }
+
+        // Con un intento de Mercado Pago sin resolver no se cambia de medio: se podria pagar dos veces.
+        mercadoPagoGate.requireResolved(order.getExternalId());
 
         boolean transfer = request.getPaymentMethod() == PaymentMethod.TRANSFER;
 
@@ -91,7 +98,7 @@ public class PaymentService implements IPaymentService {
                         .build());
 
         if (payment.getPaymentStatus() == PaymentStatus.APPROVED) {
-            throw new BusinessRuleException("Order is already paid");
+            throw new BusinessRuleException("Este pedido ya está pagado. No hace falta que vuelvas a pagarlo.");
         }
 
         // Quien ya declaro la transferencia no cambia de medio: puede haber dinero en camino.
@@ -137,15 +144,17 @@ public class PaymentService implements IPaymentService {
         OrderEntity order = payment.getOrder();
 
         if (!canReadAny && !order.getUser().getEmail().equals(username)) {
-            throw new UnauthorizedException("You are not authorized to access this payment");
+            throw new UnauthorizedException("No tenés permiso para ver este pago.");
         }
 
         if (payment.getPaymentMethod() != PaymentMethod.TRANSFER
                 || payment.getPaymentStatus() != PaymentStatus.PENDING
                 || order.getStatus() != OrderStatus.PENDING_PAYMENT
                 || (isExpired(order, AppTime.now()) && !payment.isAwaitingReview())) {
-            throw new BusinessRuleException("Order has no pending bank transfer");
+            throw new BusinessRuleException("Este pedido no tiene una transferencia pendiente.");
         }
+
+        mercadoPagoGate.requireNoCharge(orderId);
 
         TransferAccount account = payment.getTransferAccount();
         // El WhatsApp es el vigente: los comprobantes tienen que llegar al numero que se atiende hoy.
@@ -176,8 +185,10 @@ public class PaymentService implements IPaymentService {
         PaymentEntity payment = lockTransfer(orderId, username, isAdmin);
 
         if (payment.getPaymentStatus() != PaymentStatus.PENDING) {
-            throw new BusinessRuleException("Order has no pending bank transfer");
+            throw new BusinessRuleException("Este pedido no tiene una transferencia pendiente.");
         }
+
+        mercadoPagoGate.requireNoCharge(orderId);
 
         // Repetirlo (doble clic, reintento) conserva la primera fecha. El pedido y su plazo no cambian.
         if (payment.getTransferDeclaredAt() == null) {
@@ -200,7 +211,7 @@ public class PaymentService implements IPaymentService {
         }
 
         if (payment.getPaymentStatus() == PaymentStatus.APPROVED) {
-            throw new BusinessRuleException("Order is already paid");
+            throw new BusinessRuleException("Este pedido ya está pagado. No hace falta que vuelvas a pagarlo.");
         }
 
         // Solo cae el intento de pago: el pedido sigue pendiente, con su stock reservado y el mismo plazo.
@@ -219,21 +230,21 @@ public class PaymentService implements IPaymentService {
         OrderEntity order = lockOrder(orderId);
 
         if (!isAdmin && !order.getUser().getEmail().equals(username)) {
-            throw new UnauthorizedException("You are not authorized to pay this order");
+            throw new UnauthorizedException("No tenés permiso para pagar este pedido.");
         }
 
         if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
-            throw new BusinessRuleException("Order is not pending payment");
+            throw new BusinessRuleException("Este pedido ya no está pendiente de pago.");
         }
 
         PaymentEntity payment = findPayment(orderId);
 
         if (isExpired(order, AppTime.now()) && !payment.isAwaitingReview()) {
-            throw new BusinessRuleException("Order has expired");
+            throw new BusinessRuleException("El plazo para pagar este pedido venció.");
         }
 
         if (payment.getPaymentMethod() != PaymentMethod.TRANSFER) {
-            throw new BusinessRuleException("Order has no pending bank transfer");
+            throw new BusinessRuleException("Este pedido no tiene una transferencia pendiente.");
         }
 
         return payment;
@@ -262,6 +273,49 @@ public class PaymentService implements IPaymentService {
             return PaymentResolution.TOO_LATE;
         }
 
+        applyApproval(order, payment);
+        return PaymentResolution.APPLIED;
+    }
+
+    @Override
+    public PaymentResolution approveMercadoPago(UUID orderId) {
+
+        OrderEntity order = lockOrder(orderId);
+        PaymentEntity payment = findPayment(orderId);
+
+        if (payment.getPaymentStatus() == PaymentStatus.APPROVED && order.getStatus() == OrderStatus.PAID) {
+            return PaymentResolution.ALREADY_APPLIED;
+        }
+
+        // Mientras el pedido siga pendiente su stock esta reservado: un cobro verificado vale aunque haya vencido.
+        if (order.getStatus() != OrderStatus.PENDING_PAYMENT
+                || payment.getPaymentStatus() == PaymentStatus.APPROVED
+                || payment.getPaymentMethod() != PaymentMethod.MERCADO_PAGO) {
+            return PaymentResolution.TOO_LATE;
+        }
+
+        applyApproval(order, payment);
+        return PaymentResolution.APPLIED;
+    }
+
+    @Override
+    public void acceptReviewedCharge(UUID orderId) {
+
+        OrderEntity order = lockOrder(orderId);
+        PaymentEntity payment = findPayment(orderId);
+
+        if (payment.getPaymentStatus() == PaymentStatus.APPROVED || order.getStatus() == OrderStatus.PAID) {
+            throw new BusinessRuleException("Este pedido ya está pagado. No hace falta que vuelvas a pagarlo.");
+        }
+
+        payment.setPaymentMethod(PaymentMethod.MERCADO_PAGO);
+        payment.setAmount(order.getTotal());
+        order.setCancellationReason(null);
+        order.setCancelledAt(null);
+        applyApproval(order, payment);
+    }
+
+    private void applyApproval(OrderEntity order, PaymentEntity payment) {
         payment.approve(AppTime.now());
         order.setStatus(OrderStatus.PAID);
         orderRepository.save(order);
@@ -277,8 +331,6 @@ public class PaymentService implements IPaymentService {
                 orderMapper.toResponseDTO(order),
                 payment.getApprovedAt()
         );
-
-        return PaymentResolution.APPLIED;
     }
 
     @Override
@@ -315,7 +367,7 @@ public class PaymentService implements IPaymentService {
         return orderRepository.findByExternalIdForUpdate(orderId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
-                                "Order not found with ID: ",
+                                "No encontramos el pedido: ",
                                 orderId
                         ));
     }
@@ -324,7 +376,7 @@ public class PaymentService implements IPaymentService {
         return paymentRepository.findByOrder_ExternalId(orderId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
-                                "Payment not found for order ID: ",
+                                "No encontramos el pago del pedido: ",
                                 orderId
                         ));
     }
@@ -343,7 +395,7 @@ public class PaymentService implements IPaymentService {
         PaymentEntity payment = paymentRepository.findByOrder_ExternalId(orderId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
-                                "Payment not found for order ID: ",
+                                "No encontramos el pago del pedido: ",
                                 orderId
                         ));
 

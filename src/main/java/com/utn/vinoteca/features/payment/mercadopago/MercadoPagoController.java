@@ -19,6 +19,7 @@ import java.util.UUID;
 public class MercadoPagoController {
 
     private final MercadoPagoCheckoutService checkoutService;
+    private final MercadoPagoAttemptResolver resolver;
 
     /** Sin cuerpo: importe, moneda y referencia salen del pedido. Solo el dueño, tampoco el administrador. */
     @PostMapping("/order/{orderId}/mercadopago/checkout")
@@ -26,5 +27,13 @@ public class MercadoPagoController {
     @Operation(summary = "Iniciar Checkout Pro", description = "Devuelve el enlace de pago. No aprueba nada.")
     public MercadoPagoCheckoutDTO checkout(@PathVariable UUID orderId, Authentication authentication) {
         return checkoutService.checkout(orderId, authentication.getName());
+    }
+
+    /** Mientras el cliente espera: trae de Mercado Pago lo que haya cambiado. Solo el dueño; no recibe datos del pago. */
+    @PostMapping("/order/{orderId}/mercadopago/sync")
+    @PreAuthorize("hasAuthority('PAYMENT_CREATE')")
+    @Operation(summary = "Actualizar el estado del pago", description = "Consulta a Mercado Pago. El estado se lee del pedido.")
+    public MercadoPagoSyncDTO sync(@PathVariable UUID orderId, Authentication authentication) {
+        return new MercadoPagoSyncDTO(resolver.refresh(orderId, authentication.getName()));
     }
 }

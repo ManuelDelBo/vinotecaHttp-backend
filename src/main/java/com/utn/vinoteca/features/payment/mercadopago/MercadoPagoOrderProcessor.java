@@ -1,5 +1,6 @@
 package com.utn.vinoteca.features.payment.mercadopago;
 
+import com.utn.vinoteca.features.notifications.service.CustomerNotifier;
 import com.utn.vinoteca.config.AppTime;
 import com.utn.vinoteca.features.order.entity.OrderEntity;
 import com.utn.vinoteca.features.order.enums.OrderStatus;
@@ -25,6 +26,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -46,6 +48,8 @@ import static com.utn.vinoteca.features.payment.mercadopago.MercadoPagoOrderStat
 @Service
 public class MercadoPagoOrderProcessor {
 
+    private static final Set<String> ENDED = Set.of("failed", "canceled", "expired", "refunded");
+
     /** Identificadores de Mercado Pago: se validan antes de usarlos en una URL. */
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
@@ -64,13 +68,15 @@ public class MercadoPagoOrderProcessor {
     private final OrderRepository orders;
     private final IPaymentService paymentService;
     private final MercadoPagoAlerts alerts;
+    private final CustomerNotifier customerNotifier;
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
 
     public MercadoPagoOrderProcessor(MercadoPagoProperties properties, MercadoPagoClient client,
                                      MercadoPagoOrderRepository checkouts, MercadoPagoTransactionRepository transactions,
                                      MercadoPagoAdjustmentRepository adjustments, OrderRepository orders,
-                                     IPaymentService paymentService, MercadoPagoAlerts alerts, EntityManager entityManager,
+                                     IPaymentService paymentService, MercadoPagoAlerts alerts,
+                                     CustomerNotifier customerNotifier, EntityManager entityManager,
                                      PlatformTransactionManager transactionManager) {
         this.properties = properties;
         this.client = client;
@@ -80,6 +86,7 @@ public class MercadoPagoOrderProcessor {
         this.orders = orders;
         this.paymentService = paymentService;
         this.alerts = alerts;
+        this.customerNotifier = customerNotifier;
         this.entityManager = entityManager;
         this.transaction = new TransactionTemplate(transactionManager);
         this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -125,12 +132,53 @@ public class MercadoPagoOrderProcessor {
      * que ya no se puede cancelar (alguien esta pagando), el resultado lo decide la nueva consulta.
      */
     public MercadoPagoVerdict cancelRemoteIfOpen(String mpOrderId) {
+        requestCancel(mpOrderId);
+        return refresh(mpOrderId);
+    }
+
+    /**
+     * Cancela y confirma: true solo si Mercado Pago acepto la cancelacion y la consulta posterior la da por cerrada sin
+     * cobro. Con un 409, o si sigue abierta, no hay certeza y quien pregunta no debe cambiar nada.
+     */
+    public boolean cancelAndConfirm(String mpOrderId) {
+        MercadoPagoClient.CancelResult result = requestCancel(mpOrderId);
+        MercadoPagoVerdict verdict = refresh(mpOrderId);
+        return result == MercadoPagoClient.CancelResult.CANCELED && verdict == MercadoPagoVerdict.CLOSED;
+    }
+
+    private MercadoPagoClient.CancelResult requestCancel(String mpOrderId) {
         // Clave fija por order: repetir la cancelacion es idempotente.
         UUID key = UUID.nameUUIDFromBytes(("cancel:" + mpOrderId).getBytes(StandardCharsets.UTF_8));
-        client.cancelOrder(mpOrderId, key);
+        return client.cancelOrder(mpOrderId, key);
+    }
 
+    private MercadoPagoVerdict refresh(String mpOrderId) {
         RemoteOrder remote = client.getOrder(mpOrderId);
         return transaction.execute(status -> apply(remote)).verdict();
+    }
+
+    /**
+     * Consulta ahora, aplica lo que informe y dice por que ese cobro no se puede aceptar. Vacio si sigue aprobado y
+     * coincide con el pedido en cuenta, referencia, moneda e importe.
+     */
+    Optional<String> chargeProblem(String mpOrderId, String mpPaymentId) {
+        process(mpOrderId);
+        RemoteOrder remote = client.getOrder(mpOrderId);
+        return transaction.execute(status -> {
+            MercadoPagoOrderEntity local = checkouts.findByMpOrderId(mpOrderId).orElseThrow();
+            String mismatch = mismatch(remote, local, local.getPayment().getOrder());
+            if (mismatch != null) {
+                return Optional.of("El cobro no coincide con el pedido (" + mismatch + "): no se puede aceptar. "
+                        + "Devolvelo desde el panel de Mercado Pago.");
+            }
+            boolean stillCharged = "processed".equals(remote.status())
+                    && !MercadoPagoReturns.returnedOrDisputed(remote, mpPaymentId)
+                    && remote.payments().stream().anyMatch(p -> mpPaymentId.equals(p.id())
+                    && "processed".equals(p.status())
+                    && p.paidAmount() != null && p.paidAmount().compareTo(local.getAmount()) == 0);
+            return stillCharged ? Optional.<String>empty() : Optional.of("Mercado Pago no confirma este cobro por el "
+                    + "importe completo y sin devoluciones: no se puede aceptar.");
+        });
     }
 
     /** Para que el lote de conciliacion no vuelva siempre a la misma order que no se encuentra. */
@@ -157,14 +205,6 @@ public class MercadoPagoOrderProcessor {
         PaymentEntity payment = local.getPayment();
         LocalDateTime now = AppTime.now();
 
-        String mismatch = mismatch(remote, local, order);
-        if (mismatch != null) {
-            log.warn("La order {} no coincide con el pedido: {}", remote.id(), mismatch);
-            alerts.alert(order, "MISMATCH:" + remote.id(), "Mercado Pago informó una order que no coincide con el pedido ("
-                    + mismatch + "). No se aplicó ningún cambio: revisala en el panel de Mercado Pago.");
-            return new Applied(MercadoPagoVerdict.REVIEW, false);
-        }
-
         LocalDateTime remoteUpdated = remote.lastUpdated() == null ? null
                 : LocalDateTime.ofInstant(remote.lastUpdated(), AppTime.ARGENTINA).truncatedTo(ChronoUnit.MICROS);
         // Sin fecha no se puede saber si es mas vieja que la guardada: tampoco se aplica.
@@ -172,6 +212,36 @@ public class MercadoPagoOrderProcessor {
                 && (remoteUpdated == null || remoteUpdated.isBefore(local.getMpUpdatedAt()))) {
             local.setUpdatedAt(now);
             return new Applied(MercadoPagoVerdict.STALE, false);
+        }
+
+        String mismatch = mismatch(remote, local, order);
+        if (mismatch != null) {
+            log.warn("La order {} no coincide con el pedido: {}", remote.id(), mismatch);
+            alerts.alert(order, "MISMATCH:" + remote.id(), "Mercado Pago informó una order que no coincide con el pedido ("
+                    + mismatch + "). No se aplicó ningún cambio: revisalo en Gestión de pagos o en Mercado Pago.");
+            // La order es una de las nuestras: lo cobrado se registra para que el personal lo vea, sin aplicarlo.
+            local.setMpStatusDetail(MercadoPagoMismatch.detail(mismatch));
+            if (remoteUpdated != null) {
+                local.setMpUpdatedAt(remoteUpdated);
+            }
+            boolean verified = !MercadoPagoMismatch.isUnverified(local.getMpStatusDetail());
+            // Solo el cobro que ya habia pagado el pedido queda fuera; si se pago por otro medio, es un cobro de mas.
+            String approving = payment.getPaymentStatus() == PaymentStatus.APPROVED
+                    && payment.getPaymentMethod() == PaymentMethod.MERCADO_PAGO ? approvingPayment(payment) : null;
+            recordPayments(remote, local, payment, order, now).stream()
+                    .filter(t -> "processed".equals(t.getStatus()))
+                    .filter(t -> !t.getMpPaymentId().equals(approving))
+                    .forEach(t -> flagForReview(order, t, verified));
+            recordAdjustments(remote.refunds(), MercadoPagoAdjustmentEntity.Kind.REFUND, order, payment, now);
+            recordAdjustments(remote.chargebacks(), MercadoPagoAdjustmentEntity.Kind.CHARGEBACK, order, payment, now);
+            // Devuelta o terminada sin cobro: el intento se cierra, para no dejar el pedido trabado.
+            boolean charged = remote.payments().stream().anyMatch(rp -> "processed".equals(rp.status()));
+            if (!charged && remote.status() != null && ENDED.contains(remote.status())) {
+                local.setMpStatus(remote.status());
+                local.setUpdatedAt(now);
+                return new Applied(close(local, payment), false);
+            }
+            return new Applied(MercadoPagoVerdict.REVIEW, false);
         }
 
         local.setMpStatus(cut(remote.status(), 32));
@@ -335,49 +405,72 @@ public class MercadoPagoOrderProcessor {
 
         if (payment.getPaymentStatus() == PaymentStatus.APPROVED) {
             // Ya estaba aprobado. Si lo aprobo otro medio, o hay otro cobro de Mercado Pago, el cliente pago dos veces.
-            long processed = transactions.findByPayment_IdOrderById(payment.getId()).stream()
-                    .filter(t -> "processed".equals(t.getStatus())).count();
-            if (payment.getPaymentMethod() != PaymentMethod.MERCADO_PAGO || processed > 1) {
-                // Se marca el cobro mas reciente de los informados: es el que sobra.
-                MercadoPagoTransactionEntity extra = recorded.stream()
-                        .filter(t -> "processed".equals(t.getStatus()))
-                        .reduce((first, last) -> last).orElse(paid);
-                flagForReview(extra);
-                alerts.alert(order, "DOUBLE:" + extra.getMpPaymentId(),
-                        "El pedido ya estaba pagado y Mercado Pago informó otro cobro. Devolvelo desde el panel de Mercado Pago.");
-                return MercadoPagoVerdict.PAID_NOT_APPLIED;
-            }
-            return MercadoPagoVerdict.PAID;
+            // Si lo pago Mercado Pago, sobran los cobros que no sean el que lo aprobo; si lo pago otro medio, todos.
+            // Reprocesar el aviso del cobro que lo aprobo no lo marca como sobrante.
+            String approving = payment.getPaymentMethod() == PaymentMethod.MERCADO_PAGO
+                    ? approvingPayment(payment) : null;
+            List<MercadoPagoTransactionEntity> extras = recorded.stream()
+                    .filter(t -> "processed".equals(t.getStatus()) && !t.getMpPaymentId().equals(approving))
+                    .toList();
+            extras.forEach(extra -> {
+                flagForReview(order, extra, true);
+                alerts.alert(order, "DOUBLE:" + extra.getMpPaymentId(), "El pedido ya estaba pagado y Mercado Pago "
+                        + "informó otro cobro. Resolvelo en Gestión de pagos, pestaña Cobros a revisar.");
+            });
+            return extras.isEmpty() ? MercadoPagoVerdict.PAID : MercadoPagoVerdict.PAID_NOT_APPLIED;
         }
 
         if (payment.getPaymentMethod() != PaymentMethod.MERCADO_PAGO) {
-            flagForReview(paid);
+            flagForReview(order, paid, true);
             alerts.alert(order, "OTHER-METHOD:" + paid.getMpPaymentId(),
                     "El cliente pagó con Mercado Pago pero el pedido tiene otro medio de pago. No se aplicó el pago: "
                             + "revisalo y, si corresponde, devolvelo desde el panel de Mercado Pago.");
             return MercadoPagoVerdict.PAID_NOT_APPLIED;
         }
 
+        // Con una devolucion, aunque sea parcial, o un contracargo, no se da el pedido por pagado.
+        if (order.getStatus() == OrderStatus.PENDING_PAYMENT
+                && MercadoPagoReturns.returnedOrDisputed(remote, paid.getMpPaymentId())) {
+            flagForReview(order, paid, true);
+            alerts.alert(order, "RETURNED:" + paid.getMpPaymentId(), "Mercado Pago cobró el pedido pero informa una "
+                    + "devolución. No se aplicó el pago: resolvelo en Gestión de pagos, pestaña Cobros a revisar.");
+            return MercadoPagoVerdict.REVIEW;
+        }
+
         if (paid.getPaidAmount() == null || paid.getPaidAmount().compareTo(local.getAmount()) != 0) {
-            flagForReview(paid);
+            flagForReview(order, paid, true);
             alerts.alert(order, "AMOUNT:" + paid.getMpPaymentId(),
                     "El importe cobrado por Mercado Pago no coincide con el del pedido. No se aplicó el pago: revisalo.");
             return MercadoPagoVerdict.REVIEW;
         }
 
-        PaymentResolution resolution = paymentService.approve(order.getExternalId());
+        // El vencimiento del plazo no descarta el cobro: solo un pedido que ya no esta pendiente.
+        PaymentResolution resolution = paymentService.approveMercadoPago(order.getExternalId());
         if (resolution == PaymentResolution.TOO_LATE) {
-            flagForReview(paid);
+            flagForReview(order, paid, true);
             alerts.alert(order, "LATE:" + paid.getMpPaymentId(),
-                    "Mercado Pago cobró un pedido que ya estaba cancelado, vencido o sin pago pendiente. No se aplicó el pago: "
-                            + "devolvelo desde el panel de Mercado Pago.");
+                    "Mercado Pago cobró un pedido que ya estaba cancelado. El pedido no se reactivó: resolvelo en "
+                            + "Gestión de pagos, pestaña Cobros a revisar.");
             return MercadoPagoVerdict.PAID_NOT_APPLIED;
         }
+        // Si antes habia quedado en revision (datos que despues coincidieron), aplicarlo cierra el caso.
+        paid.setRequiresReview(false);
         return MercadoPagoVerdict.PAID;
     }
 
-    private void flagForReview(MercadoPagoTransactionEntity transactionEntity) {
-        transactionEntity.setRequiresReview(true);
+    /** El cobro que aprobo el pedido: el primero procesado que no quedo en revision. */
+    private String approvingPayment(PaymentEntity payment) {
+        return transactions.findByPayment_IdOrderById(payment.getId()).stream()
+                .filter(t -> "processed".equals(t.getStatus()) && !t.isRequiresReview())
+                .map(MercadoPagoTransactionEntity::getMpPaymentId)
+                .findFirst().orElse(null);
+    }
+
+    private void flagForReview(OrderEntity order, MercadoPagoTransactionEntity transactionEntity, boolean verified) {
+        if (!transactionEntity.isRequiresReview()) {
+            transactionEntity.setRequiresReview(true);
+            customerNotifier.paymentUnderReview(order, verified);
+        }
     }
 
     /** Termino sin cobrar: el intento cae y el pedido sigue pendiente, para que el cliente pueda reintentar. */

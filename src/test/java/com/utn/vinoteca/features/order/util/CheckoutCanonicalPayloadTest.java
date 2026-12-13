@@ -56,20 +56,20 @@ class CheckoutCanonicalPayloadTest {
     void buildCanonicalJson_whenDeliveryHasNoAddress_shouldThrowBusinessRuleException() {
         assertThatThrownBy(() -> CheckoutCanonicalPayload.buildCanonicalJson(DeliveryType.DELIVERY, null))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("Address is required");
+                .hasMessageContaining("Elegí una dirección");
     }
 
     @Test
     void buildCanonicalJson_whenPickupHasAddress_shouldThrowBusinessRuleException() {
         assertThatThrownBy(() -> CheckoutCanonicalPayload.buildCanonicalJson(DeliveryType.PICKUP, ADDRESS_ID))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("Address must be null");
+                .hasMessageContaining("no lleva dirección");
     }
 
     @Test
     void buildCanonicalJson_whenDeliveryTypeIsNull_shouldThrowBusinessRuleException() {
         assertThatThrownBy(() -> CheckoutCanonicalPayload.buildCanonicalJson(null, null))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("Delivery type is required");
+                .hasMessageContaining("Elegí cómo querés recibir el pedido.");
     }
 }

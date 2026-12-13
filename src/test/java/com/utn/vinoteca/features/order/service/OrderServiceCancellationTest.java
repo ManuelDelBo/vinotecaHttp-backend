@@ -78,9 +78,6 @@ class OrderServiceCancellationTest {
     @Mock
     private com.utn.vinoteca.features.notifications.service.CustomerNotifier customerNotifier;
 
-    @Mock
-    private com.utn.vinoteca.features.payment.mercadopago.MercadoPagoExpiryGuard mercadoPagoGuard;
-
     @InjectMocks
     private OrderService orderService;
 
@@ -150,20 +147,6 @@ class OrderServiceCancellationTest {
     }
 
     @Test
-    void cancelOrder_whenMercadoPagoIsProcessingThePayment_shouldNotCancel() {
-        when(orderRepository.findOwnerEmailByExternalId(orderExternalId))
-                .thenReturn(Optional.of("customer@test.com"));
-        when(credentialsRepository.findByUsername(USERNAME))
-                .thenReturn(Optional.of(credentials(Roles.ROLE_EMPLOYEE)));
-        when(mercadoPagoGuard.paymentInFlight(orderExternalId)).thenReturn(true);
-
-        assertThatThrownBy(() -> orderService.cancelOrder(orderExternalId, USERNAME))
-                .isInstanceOf(com.utn.vinoteca.exception.BusinessRuleException.class);
-
-        verifyNoInteractions(orderLifecycleService);
-    }
-
-    @Test
     void cancelOrder_whenCustomerCancelsAnotherUsersOrder_shouldRejectWithoutDelegating() {
         when(orderRepository.findOwnerEmailByExternalId(orderExternalId))
                 .thenReturn(Optional.of("other@test.com"));
@@ -172,7 +155,7 @@ class OrderServiceCancellationTest {
 
         assertThatThrownBy(() -> orderService.cancelOrder(orderExternalId, USERNAME))
                 .isInstanceOf(UnauthorizedException.class)
-                .hasMessage("You can only cancel your own orders");
+                .hasMessage("Solo podés cancelar tus propios pedidos.");
 
         verifyNoInteractions(orderLifecycleService);
     }
@@ -186,7 +169,7 @@ class OrderServiceCancellationTest {
 
         assertThatThrownBy(() -> orderService.cancelOrder(orderExternalId, USERNAME))
                 .isInstanceOf(UnauthorizedException.class)
-                .hasMessage("You are not allowed to cancel orders");
+                .hasMessage("No tenés permiso para cancelar pedidos.");
 
         verifyNoInteractions(orderLifecycleService);
     }

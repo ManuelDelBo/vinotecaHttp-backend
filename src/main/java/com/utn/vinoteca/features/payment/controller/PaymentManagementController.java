@@ -23,6 +23,26 @@ import java.util.UUID;
 public class PaymentManagementController {
 
     private final PaymentManagementService service;
+    private final com.utn.vinoteca.features.payment.mercadopago.MercadoPagoCaseService cases;
+
+    /** Cobros de Mercado Pago que no se pudieron aplicar solos y esperan una decision. */
+    @GetMapping("/mercadopago-cases")
+    public java.util.List<com.utn.vinoteca.features.payment.dto.MercadoPagoCaseDTO> mercadoPagoCases() {
+        return cases.open();
+    }
+
+    /** Vuelve a consultar a Mercado Pago: si el dinero ya se devolvio, el caso se cierra. */
+    @PostMapping("/mercadopago-cases/{mpPaymentId}/verify")
+    public ResponseEntity<Void> verifyCase(@PathVariable String mpPaymentId) {
+        cases.verify(mpPaymentId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/mercadopago-cases/{mpPaymentId}/accept")
+    public ResponseEntity<Void> acceptCase(@PathVariable String mpPaymentId, Authentication authentication) {
+        cases.accept(mpPaymentId, authentication.getName());
+        return ResponseEntity.noContent().build();
+    }
 
     @GetMapping("/bell")
     public PaymentBellDTO bell(Authentication authentication) {

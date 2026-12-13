@@ -38,4 +38,16 @@ public interface IPaymentService {
     TransferInstructionsDTO getTransferInstructions(UUID orderId, String username, boolean canReadAny);
 
     PaymentResolution reject(UUID orderId);
+
+    /**
+     * Cobro de Mercado Pago ya verificado contra el pedido. Se aplica aunque el plazo haya vencido, mientras el pedido
+     * siga pendiente (conserva su stock). Un pedido cancelado no revive.
+     */
+    PaymentResolution approveMercadoPago(UUID orderId);
+
+    /**
+     * Aceptacion por el personal de un cobro que no se aplico solo. Quien llama ya bloqueo el pedido y, si estaba
+     * cancelado, volvio a reservar su stock.
+     */
+    void acceptReviewedCharge(UUID orderId);
 }

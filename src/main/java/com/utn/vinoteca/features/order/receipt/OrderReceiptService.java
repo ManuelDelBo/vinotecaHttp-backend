@@ -54,7 +54,7 @@ public class OrderReceiptService {
         // La propiedad se comprueba antes que el estado, para no informar nada de un pedido ajeno.
         OrderEntity order = orderRepository.findByExternalId(orderId)
                 .filter(found -> canReadAll || found.getUser().getEmail().equals(username))
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found with ID: ", orderId));
+                .orElseThrow(() -> new ResourceNotFoundException("No encontramos el pedido: ", orderId));
 
         PaymentEntity payment = paymentRepository.findByOrder_ExternalId(orderId).orElse(null);
 

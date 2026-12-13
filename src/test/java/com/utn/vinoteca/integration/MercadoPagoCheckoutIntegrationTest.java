@@ -57,6 +57,7 @@ class MercadoPagoCheckoutIntegrationTest extends AbstractHttpIntegrationTest {
     private static final List<String> AUTHORIZATIONS = new CopyOnWriteArrayList<>();
     private static final List<String> KEYS = new CopyOnWriteArrayList<>();
     private static final AtomicInteger CREATED = new AtomicInteger();
+    private static final java.util.Map<String, String> REMOTE = new java.util.concurrent.ConcurrentHashMap<>();
     private static volatile int replyStatus = 201;
     private static volatile java.util.function.UnaryOperator<String> replyBody;
     private static volatile Runnable beforeReply;
@@ -65,6 +66,11 @@ class MercadoPagoCheckoutIntegrationTest extends AbstractHttpIntegrationTest {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/v1/orders", exchange -> {
+                // Antes de crear otra order se consulta y se cierra la anterior.
+                if (!exchange.getRequestURI().getPath().equals("/v1/orders") || exchange.getRequestMethod().equals("GET")) {
+                    existingOrder(exchange);
+                    return;
+                }
                 String sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 REQUESTS.add(sent);
                 AUTHORIZATIONS.add(exchange.getRequestHeaders().getFirst("Authorization"));
@@ -73,6 +79,9 @@ class MercadoPagoCheckoutIntegrationTest extends AbstractHttpIntegrationTest {
                     beforeReply.run();
                 }
                 String body = replyBody != null ? replyBody.apply(sent) : reply(sent);
+                if (replyStatus == 201 && replyBody == null) {
+                    REMOTE.put(JsonPath.read(body, "$.id"), body);
+                }
                 byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(replyStatus, bytes.length);
                 exchange.getResponseBody().write(bytes);
@@ -91,6 +100,18 @@ class MercadoPagoCheckoutIntegrationTest extends AbstractHttpIntegrationTest {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static void existingOrder(com.sun.net.httpserver.HttpExchange exchange) throws IOException {
+        String[] path = exchange.getRequestURI().getPath().split("/");
+        String id = path[3];
+        if (path.length > 4) {
+            REMOTE.computeIfPresent(id, (key, json) -> json.replace("\"created\"", "\"canceled\""));
+        }
+        byte[] bytes = REMOTE.getOrDefault(id, "{}").getBytes(StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(REMOTE.containsKey(id) ? 200 : 404, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
     }
 
     /** Lo minimo que el cliente lee de la respuesta documentada de Orders API. */
