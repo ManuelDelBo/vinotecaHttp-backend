@@ -28,6 +28,11 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<!-- Correcciones de seguridad (CVE-2026-64607, CVE-2026-54399, CVE-2026-54428): Spring Boot 4.0.10
+		     administra versiones anteriores. Son las que declara cloudinary-http5, unico que las usa.
+		     Quitar al actualizar a un Spring Boot que administre estas versiones o posteriores. -->
+		<httpclient5.version>5.6.4</httpclient5.version>
+		<httpcore5.version>5.4.3</httpcore5.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -110,7 +115,7 @@
 		<dependency>
 			<groupId>org.modelmapper</groupId>
 			<artifactId>modelmapper</artifactId>
-			<version>3.2.1</version>
+			<version>3.2.8</version>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -126,7 +131,7 @@
 		<dependency>
 			<groupId>com.icegreen</groupId>
 			<artifactId>greenmail-junit5</artifactId>
-			<version>2.1.8</version>
+			<version>2.1.17</version>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
@@ -137,13 +142,13 @@
 		<dependency>
 			<groupId>com.cloudinary</groupId>
 			<artifactId>cloudinary-http5</artifactId>
-			<version>2.6.0</version>
+			<version>2.7.0</version>
 		</dependency>
 		<!-- Comprobante de compra en PDF. No subir a 4.x: exige Java 25. -->
 		<dependency>
 			<groupId>com.github.librepdf</groupId>
 			<artifactId>openpdf</artifactId>
-			<version>3.0.6</version>
+			<version>3.0.7</version>
 		</dependency>
 	</dependencies>
 
