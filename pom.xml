@@ -9,7 +9,7 @@
 		<relativePath/>
 	</parent>
 	<groupId>com.utn</groupId>
-	<artifactId>corralon</artifactId>
+	<artifactId>vinoteca-backend</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name/>
 	<description/>
