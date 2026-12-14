@@ -75,9 +75,9 @@ jobs:
           # El servidor temporal de inicializacion no escucha por TCP: el ping solo responde con el definitivo.
           timeout 180 sh -c 'until docker exec ci-mysql mysqladmin ping --protocol=TCP --host=127.0.0.1 --port=3316 --silent >/dev/null 2>&1; do sleep 2; done'
           MYSQL_PWD="$root_password" docker exec -i -e MYSQL_PWD ci-mysql mysql -uroot --protocol=TCP --host=127.0.0.1 --port=3316 <<SQL
-          CREATE DATABASE corralon_it_test CHARACTER SET utf8mb4;
-          CREATE USER 'corralon_it'@'%' IDENTIFIED BY '$it_password';
-          GRANT ALL PRIVILEGES ON \`corralon\_it\_test\`.* TO 'corralon_it'@'%';
+          CREATE DATABASE vinoteca_it_test CHARACTER SET utf8mb4;
+          CREATE USER 'vinoteca_it'@'%' IDENTIFIED BY '$it_password';
+          GRANT ALL PRIVILEGES ON \`vinoteca\_it\_test\`.* TO 'vinoteca_it'@'%';
           SQL
           echo "IT_DB_PASSWORD=$it_password" >> "$GITHUB_ENV"
       - name: Pruebas de integracion
@@ -120,11 +120,11 @@ jobs:
             --port=3316 --datadir=/var/lib/mysql-it --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
           timeout 180 sh -c 'until docker exec ci-mysql mysqladmin ping --protocol=TCP --host=127.0.0.1 --port=3316 --silent >/dev/null 2>&1; do sleep 2; done'
           MYSQL_PWD="$root_password" docker exec -i -e MYSQL_PWD ci-mysql mysql -uroot --protocol=TCP --host=127.0.0.1 --port=3316 <<SQL
-          CREATE USER 'corralon_it'@'%' IDENTIFIED BY '$it_password';
+          CREATE USER 'vinoteca_it'@'%' IDENTIFIED BY '$it_password';
           SQL
           echo "IT_DB_ROOT_PASSWORD=$root_password" >> "$GITHUB_ENV"
           echo "IT_DB_PASSWORD=$it_password" >> "$GITHUB_ENV"
-      # El script crea el esquema corralon_it_migrations_test y da los permisos. Sin V13. Las reversas solo corren si
+      # El script crea el esquema vinoteca_it_migrations_test y da los permisos. Sin V13. Las reversas solo corren si
       # se lanza el workflow a mano y se marca la casilla.
       - name: Verificar migraciones
         shell: pwsh

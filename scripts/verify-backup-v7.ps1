@@ -81,7 +81,7 @@ $v799 = Join-Path $sqlDir 'V7_99__postvalidacion.sql'
 $v790 = Join-Path $sqlDir 'V7_90__rollback.sql'
 
 try {
-    SqlText $null "DROP DATABASE IF EXISTS $schema; CREATE DATABASE $schema CHARACTER SET utf8mb4; GRANT ALL PRIVILEGES ON $schema.* TO 'corralon_it'@'127.0.0.1'; GRANT ALL PRIVILEGES ON $schema.* TO 'corralon_it'@'localhost';" | Out-Null
+    SqlText $null "DROP DATABASE IF EXISTS $schema; CREATE DATABASE $schema CHARACTER SET utf8mb4; GRANT ALL PRIVILEGES ON $schema.* TO 'vinoteca_it'@'127.0.0.1'; GRANT ALL PRIVILEGES ON $schema.* TO 'vinoteca_it'@'localhost';" | Out-Null
     $restoreOut = Run $schema $Backup ''
     Check 'la restauracion termina sin errores' (-not ($restoreOut -match 'ERROR')) ($restoreOut.Trim() -replace '\s+', ' ')
 

@@ -1,3 +1,7 @@
+# Nombre fijo del proyecto: sin esto Compose lo toma del nombre de la carpeta, y al cambiarlo crearia un volumen
+# nuevo y vacio en lugar de usar el existente (corralon-api-utn_mysql_data).
+name: corralon-api-utn
+
 services:
   mysql:
     image: mysql:8.0
