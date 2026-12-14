@@ -37,27 +37,34 @@ services:
     networks:
       - corralon-network
 
+  # Backend en Docker. No se usa con IntelliJ ni a la vez que el: serian dos backends sobre la misma base.
+  # Solo se levanta con el perfil "app". Sin container_name: otros servicios lo alcanzan como app:8081.
   app:
     build: .
-    container_name: corralon-app
-    # Solo se levanta con: docker compose --profile app up (copia del backend en Docker; no se usa con IntelliJ).
+    # Nombre propio para no pisar la imagen anterior (corralon-api-utn-app).
+    image: vinoteca-backend:local
     profiles: ["app"]
+    # Solo el equipo local; desde los demas contenedores se usa la red interna.
     ports:
-      - "8080:8081"
+      - "127.0.0.1:8080:8081"
+    # Por defecto no vuelve solo al reiniciar Docker: podria quedar andando junto al backend de IntelliJ.
+    restart: "${DOCKER_RESTART_POLICY:-on-failure:5}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     environment:
-      # Entorno local: documentacion de la API habilitada. En produccion, usar prod.
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SPRING_PROFILES_ACTIVE: prod
       DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-vinoteca_bd}
       DB_USER: ${DB_USER:-user}
       DB_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en el .env}
-      # Correo: por defecto MailHog (servicio "mailhog" de este compose; bandeja en
-      # http://localhost:8025). Para usar Brevo, definir en el .env MAIL_HOST,
-      # MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD y MAIL_FROM (ver docs/configuracion-correo.md).
-      # Con MailHog desde el IDE el .env lleva MAIL_HOST=localhost; para este compose
-      # dejar MAIL_HOST sin definir (o poner mailhog).
-      MAIL_ENABLED: ${MAIL_ENABLED:-true}
+      # Correo: apagado salvo DOCKER_MAIL_ENABLED=true en el .env (MAIL_ENABLED es la de desarrollo). Apagado, no
+      # se envia nada aunque haya un servidor SMTP definido.
+      MAIL_ENABLED: ${DOCKER_MAIL_ENABLED:-false}
       MAIL_HOST: ${MAIL_HOST:-mailhog}
       MAIL_PORT: ${MAIL_PORT:-1025}
       MAIL_USERNAME: ${MAIL_USERNAME:-}
@@ -66,18 +73,21 @@ services:
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Vinoteca}
       MAIL_AUTH: ${MAIL_AUTH:-}
       MAIL_STARTTLS: ${MAIL_STARTTLS:-}
-      MAIL_PROMOTIONS_ENABLED: ${MAIL_PROMOTIONS_ENABLED:-false}
-      # Recuperacion de contrasena por correo (requiere el correo funcionando).
-      PASSWORD_RECOVERY_ENABLED: ${PASSWORD_RECOVERY_ENABLED:-false}
-      APP_FRONTEND_URL: ${APP_FRONTEND_URL:-http://localhost:4200}
-      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:4200}
-      APP_BASE_URL: http://localhost:8080
-      # "none" ignora X-Forwarded-For (no se puede falsificar). "framework" solo detras de un proxy de confianza.
-      FORWARD_HEADERS_STRATEGY: ${FORWARD_HEADERS_STRATEGY:-none}
+      MAIL_PROMOTIONS_ENABLED: ${DOCKER_MAIL_PROMOTIONS_ENABLED:-false}
+      # Recuperacion de contrasena por correo: necesita el correo funcionando.
+      PASSWORD_RECOVERY_ENABLED: ${DOCKER_PASSWORD_RECOVERY_ENABLED:-false}
+      # Direccion publica de la tienda (la del proxy). Variables propias: las APP_* del .env son las de desarrollo.
+      APP_FRONTEND_URL: ${DOCKER_PUBLIC_URL:-http://localhost:8088}
+      APP_CORS_ALLOWED_ORIGINS: ${DOCKER_PUBLIC_URL:-http://localhost:8088}
+      APP_BASE_URL: ${DOCKER_PUBLIC_URL:-http://localhost:8088}
+      # Cabeceras X-Forwarded-*: se aceptan solo de direcciones privadas (el proxy), para no falsear la IP que limita
+      # los intentos de inicio de sesion.
+      FORWARD_HEADERS_STRATEGY: native
       # Mercado Pago: solo Sandbox. El modo queda fijo en "test" y no se pasan las variables *_PRODUCTION, asi que
       # este compose no puede cobrar de verdad. Apagado por defecto. Los nombres sin sufijo (COLLECTOR_ID,
       # RETURN_URL) son los anteriores: se aceptan porque el .env de algunos equipos todavia los usa.
-      MERCADOPAGO_ENABLED: ${MERCADOPAGO_ENABLED:-false}
+      # Se enciende con su propia variable: MERCADOPAGO_ENABLED del .env es la de desarrollo.
+      MERCADOPAGO_ENABLED: ${DOCKER_MERCADOPAGO_ENABLED:-false}
       MERCADOPAGO_MODE: test
       MERCADOPAGO_ACCESS_TOKEN_TEST: ${MERCADOPAGO_ACCESS_TOKEN_TEST:-}
       MERCADOPAGO_WEBHOOK_SECRET_TEST: ${MERCADOPAGO_WEBHOOK_SECRET_TEST:-}
@@ -99,6 +109,37 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+    networks:
+      - corralon-network
+
+  # Unica entrada web: Angular servido por Caddy, que reenvia /api/ al backend. Se construye desde el repositorio del
+  # frontend, que tiene que estar en la carpeta de al lado.
+  web:
+    build:
+      context: ../vinotecaHttp-frontend
+      args:
+        # La misma variable que enciende Mercado Pago en el backend (solo Sandbox). Cambiarla exige reconstruir.
+        MERCADOPAGO_SANDBOX: ${DOCKER_MERCADOPAGO_ENABLED:-false}
+    image: vinoteca-web:local
+    profiles: ["app"]
+    # Solo el equipo local: desde internet se entra por el tunel.
+    ports:
+      - "127.0.0.1:8088:80"
+    restart: "${DOCKER_RESTART_POLICY:-on-failure:5}"
+    environment:
+      TRUSTED_PROXIES: ${DOCKER_TRUSTED_PROXIES:-private_ranges}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      app:
+        condition: service_healthy
+    cap_drop: ["ALL"]
+    # El binario de Caddy trae esta capacidad: sin permitirla no se puede ejecutar.
+    cap_add: ["NET_BIND_SERVICE"]
     networks:
       - corralon-network
 
