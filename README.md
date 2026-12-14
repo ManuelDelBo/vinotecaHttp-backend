@@ -1,12 +1,12 @@
 # Vinoteca HTTP — backend
 
 ![Java](https://img.shields.io/badge/Java-21-orange)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0.6-green)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0.10-green)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-blue)
 
 API REST de **Vinoteca HTTP**, una tienda online de vinos: catálogo con variantes y stock, carrito, pedidos con plazo de pago, cobro por transferencia o por Mercado Pago (**solo Sandbox**) y una gestión interna para el personal de la vinoteca. Es un proyecto académico de la UTN.
 
-El frontend es una aplicación Angular que vive en otro repositorio (carpeta local `vinoteca-api`). Este repositorio conserva su nombre original, `corralon-api-utn`, y el paquete Java `com.utn.corralon`: son nombres heredados, no una referencia al negocio.
+El frontend es una aplicación Angular que vive en otro repositorio, `vinotecaHttp-frontend`. El proyecto de Docker Compose y algunos contenedores conservan el nombre heredado `corralon` (`corralon-api-utn`, `corralon-mysql`): se mantiene para seguir usando el mismo volumen de datos y no es una referencia al negocio.
 
 ## Qué resuelve
 
@@ -20,7 +20,7 @@ Una vinoteca necesita vender por internet sin perder el control del stock ni de 
 
 ## Funcionalidades
 
-Estado verificado contra el código el 2026-12-11. La referencia detallada de cada una está en [`docs/`](docs/README.md).
+Estado verificado contra el código el 2026-12-14. La referencia detallada de cada una está en [`docs/`](docs/README.md).
 
 | Área | Qué hay | Documento |
 |---|---|---|
@@ -30,7 +30,7 @@ Estado verificado contra el código el 2026-12-11. La referencia detallada de ca
 | Stock y costos | Movimientos trazables (`ENTRY`, `SALE`, `CANCELLATION`, `ADJUSTMENT`), costo promedio ponderado, umbral de stock bajo, captura diaria del inventario | [estadísticas](docs/estadisticas.md) |
 | Precios | Un único motor de precios (minorista, mayorista, promociones) para carrito, checkout y catálogo | [precios](docs/precios-en-pedidos.md), [campañas y promociones](docs/campanas-y-promociones.md) |
 | Carrito y pedidos | Carrito de invitado con vista previa y fusión al ingresar, checkout idempotente, vencimiento, cancelación, comprobante PDF | [carrito de invitado](docs/carrito-invitado.md) |
-| Pagos | **Transferencia bancaria** (aviso del cliente y confirmación o rechazo del personal) y **Mercado Pago Checkout Pro en Sandbox** | [Mercado Pago](docs/configuracion-mercadopago.md) |
+| Pagos | **Transferencia bancaria** (aviso del cliente y confirmación o rechazo del personal) y **Mercado Pago Checkout Pro en Sandbox**. No hay pago en efectivo | [Mercado Pago](docs/configuracion-mercadopago.md) |
 | Notificaciones | Avisos internos para clientes y para el personal; correos transaccionales por SMTP | [correo](docs/configuracion-correo.md) |
 | Direcciones | Direcciones con ubicación y búsqueda asistida por Geoapify (opcional) | [geocodificación](docs/geocodificacion.md) |
 | Estadísticas | Panel operativo (administradores y empleados) y financiero (solo administradores) | [estadísticas](docs/estadisticas.md) |
@@ -43,17 +43,17 @@ Limitaciones y pendientes vigentes: [guía final, sección 8](docs/guia-final.md
 
 | | |
 |---|---|
-| Lenguaje y framework | Java 21, Spring Boot 4.0.6 (Web MVC, Data JPA, Security, Validation, Mail) |
+| Lenguaje y framework | Java 21, Spring Boot 4.0.10 (Web MVC, Data JPA, Security, Validation, Mail) |
 | Base de datos | MySQL 8.0; el esquema lo administran scripts SQL, no Hibernate |
 | Seguridad | Spring Security, JWT con jjwt 0.13.0, BCrypt |
-| Otras bibliotecas | ModelMapper 3.2.1, SpringDoc OpenAPI 2.8.10 (Swagger UI), Thymeleaf (plantillas de correo), OpenPDF 3.0.6 (comprobantes), Lombok |
+| Otras bibliotecas | ModelMapper 3.2.8, SpringDoc OpenAPI 3.0.3 (Swagger UI), Thymeleaf (plantillas de correo), OpenPDF 3.0.7 (comprobantes), Lombok |
 | Servicios externos | Cloudinary (imágenes, obligatorio), Mercado Pago (Sandbox), Geoapify (opcional), un servidor SMTP (Brevo o MailHog) |
 | Pruebas | JUnit 5, Mockito, Spring Test, GreenMail |
 
 ## Estructura
 
 ```
-src/main/java/com/utn/corralon/
+src/main/java/com/utn/vinoteca/
 ├── config/        # OpenAPI, ModelMapper, hora de Argentina, ejecución asíncrona, paginación
 ├── exception/     # excepciones de negocio y GlobalExceptionHandler
 ├── validation/    # validadores propios
@@ -72,7 +72,7 @@ Cómo se organiza el código y cómo viaja una compra: [`docs/arquitectura.md`](
 ### Requisitos
 
 - **JDK 21 o superior** (el `pom.xml` declara Java 21).
-- **Maven 3.9+** instalado, o el Maven que trae IntelliJ. *El `mvnw` del repositorio no funciona hoy: falta la carpeta `.mvn/wrapper`; usá `mvn`.*
+- **Maven 3.9+** instalado, o el Maven que trae IntelliJ.
 - **MySQL 8.0** con una base y un usuario propios. Con Docker, `docker compose up -d mysql mailhog` levanta el MySQL y el MailHog del proyecto (MySQL queda en `localhost:3307`).
 - Una cuenta gratuita de **Cloudinary**: sin sus tres credenciales el backend no arranca.
 
@@ -103,7 +103,7 @@ La aplicación **no crea ni modifica el esquema** (`ddl-auto=validate`): si la b
 
 ### 3. Ejecutar
 
-**Desde IntelliJ:** abrí el proyecto como proyecto Maven, ejecutá la clase `CorralonApplication` y dejá el directorio de trabajo en la raíz del repositorio (ahí se lee el `.env`).
+**Desde IntelliJ:** abrí el proyecto como proyecto Maven, ejecutá la clase `VinotecaApplication` y dejá el directorio de trabajo en la raíz del repositorio (ahí se lee el `.env`).
 
 **Desde Maven:**
 
@@ -114,6 +114,36 @@ mvn spring-boot:run
 La API queda en `http://localhost:8081`. En desarrollo, Swagger UI está en `http://localhost:8081/swagger-ui.html` (con `SPRING_PROFILES_ACTIVE=prod` no existe).
 
 Al primer arranque se cargan los permisos y los roles. **No se crea ningún administrador:** hay que asignarlo en la base (pendiente de documentar como procedimiento; ver la guía final).
+
+## Despliegue con Docker
+
+`compose.yaml` levanta la tienda completa: MySQL, el backend (`app`) y el frontend servido por Caddy (`web`). El repositorio `vinotecaHttp-frontend` tiene que estar en la carpeta de al lado. La base tiene que estar preparada antes (paso 2).
+
+```powershell
+docker compose --profile app up -d --build
+```
+
+La tienda queda en `http://localhost:8088`. No ejecutes a la vez el backend desde IntelliJ: serían dos backends sobre la misma base.
+
+Docker usa sus propias variables del `.env`, para no mezclarse con las de desarrollo:
+
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `MYSQL_ROOT_PASSWORD`, `DB_PASSWORD` | Contraseñas de MySQL (obligatorias) | — |
+| `DOCKER_PUBLIC_URL` | Dirección pública de la tienda (enlaces de correo y CORS) | `http://localhost:8088` |
+| `DOCKER_MAIL_ENABLED` | Correo transaccional | `false` |
+| `DOCKER_PASSWORD_RECOVERY_ENABLED` | Recuperación de contraseña | `false` |
+| `DOCKER_MAIL_PROMOTIONS_ENABLED` | Correos promocionales | `false` |
+| `DOCKER_MERCADOPAGO_ENABLED` | Mercado Pago Sandbox (cambiarla exige reconstruir `web`) | `false` |
+| `DOCKER_RESTART_POLICY` | Con `unless-stopped`, la tienda vuelve sola al reiniciar Docker | `on-failure:5` |
+
+Las variables `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` y `MAIL_FROM` se comparten con el desarrollo.
+
+### Publicación en internet
+
+La tienda se publica en [vinoteca-http.website](https://vinoteca-http.website) desde un equipo propio, con un túnel de Cloudflare (`cloudflared` como servicio de Windows) que apunta a `http://localhost:8088`. El sitio está disponible mientras ese equipo y Docker estén encendidos.
+
+Con `DOCKER_PUBLIC_URL` definida, el inicio de sesión funciona desde esa dirección y no desde `localhost:8088`. El backend no arranca si el correo está activado y la URL pública apunta a `localhost`.
 
 ## Pruebas
 
@@ -136,7 +166,7 @@ El token JWT lleva el rol y los permisos de la cuenta, y el backend vuelve a val
 | `ROLE_EMPLOYEE` | Gestión de catálogo, variantes, stock y costos; campañas y promociones; ver y cancelar pedidos; revisar transferencias; estadísticas operativas (sin importes de rentabilidad) |
 | `ROLE_ADMIN` | Todos los permisos: además, usuarios, rentabilidad y estadísticas financieras, modificar los datos de cobro por transferencia y el umbral de stock bajo, y el envío de correo al publicar campañas |
 
-La tabla exacta de permisos por rol está en el código, en [`SecurityDataInitializer`](src/main/java/com/utn/corralon/features/auth/SecurityDataInitializer.java). Limitaciones conocidas: cambiar la contraseña no cierra otras sesiones, el token vive en `localStorage` del navegador y no hay refresh token.
+La tabla exacta de permisos por rol está en el código, en [`SecurityDataInitializer`](src/main/java/com/utn/vinoteca/features/auth/SecurityDataInitializer.java). Limitaciones conocidas: cambiar la contraseña no cierra otras sesiones, el token vive en `localStorage` del navegador y no hay refresh token.
 
 ## Reglas de negocio clave
 
@@ -144,7 +174,7 @@ La tabla exacta de permisos por rol está en el código, en [`SecurityDataInitia
 - El checkout descuenta el stock y crea un pedido `PENDING_PAYMENT` que vence a los **60 minutos**; si el cliente elige transferencia, el plazo se extiende a **24 horas desde la creación**. Al vencer o cancelarse, el stock vuelve una sola vez.
 - Máximo **2 pedidos pendientes** por cliente. Un pedido pagado no se cancela desde la tienda.
 - Un pedido solo pasa a `PAID` con una confirmación válida: la transferencia la confirma el personal y Mercado Pago, un aviso firmado verificado contra su API. Elegir un medio nunca aprueba un pago.
-- Las bajas son lógicas: nada se borra físicamente.
+- Las bajas de catálogo y de cuentas son lógicas. La única eliminación definitiva de cuentas es la que un administrador hace sobre un cliente, confirmando su correo.
 - El último administrador activo no puede deshabilitarse ni perder el rol.
 
 ## Errores HTTP
