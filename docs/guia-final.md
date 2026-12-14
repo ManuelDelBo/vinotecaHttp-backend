@@ -25,7 +25,7 @@ Cubre el backend (`corralon-api-utn`) y, en lo necesario, el frontend (`vinoteca
 | MySQL | 8.0 | Base de la aplicación y, aparte, la de pruebas de integración |
 | Node.js y npm | los que pide Angular 22 | Frontend |
 | PowerShell | 5.1+ (Windows) | Scripts de `scripts/` |
-| Docker | opcional | `compose.yaml` levanta MySQL y MailHog para desarrollo; las pruebas **no** lo usan |
+| Docker | opcional | `compose.yaml` levanta MySQL y MailHog para desarrollo y, con el perfil `app`, el backend y la web; las pruebas **no** lo usan |
 
 También hace falta una cuenta de **Cloudinary** (gratuita alcanza): las imágenes no se guardan en disco.
 
@@ -33,17 +33,19 @@ También hace falta una cuenta de **Cloudinary** (gratuita alcanza): las imágen
 
 ```powershell
 # Backend
-git clone <repositorio-backend> corralon-api-utn
-cd corralon-api-utn
+git clone <repositorio-backend> vinotecaHttp-backend
+cd vinotecaHttp-backend
 copy .env.example .env      # completar valores (ver sección 3)
 
 # Frontend
-git clone <repositorio-frontend> vinoteca-api
-cd vinoteca-api
+git clone <repositorio-frontend> vinotecaHttp-frontend   # al lado del backend: Docker lo busca ahí
+cd vinotecaHttp-frontend
 npm install
 ```
 
-Con Docker, `docker compose up -d mysql mailhog` levanta MySQL (en `localhost:3307`) y MailHog (SMTP en `1025`, bandeja en `http://localhost:8025`). El servicio `app` de `compose.yaml` solo se levanta con `docker compose --profile app up`.
+Con Docker, `docker compose up -d mysql mailhog` levanta MySQL (en `localhost:3307`) y MailHog (SMTP en `1025`, bandeja en `http://localhost:8025`). Los servicios `app` (backend) y `web` (Angular servido por Caddy) solo se levantan con `docker compose --profile app up`.
+
+**Tienda completa en Docker.** La única entrada es <http://localhost:8088>: Caddy sirve Angular y reenvía `/api/*` al backend, que corre con perfil `prod` y `FORWARD_HEADERS_STRATEGY=native`. El frontend pide rutas relativas (`/api/...`), sin URL del backend configurada. El correo está deshabilitado. Hay que entrar por `localhost`: por `127.0.0.1:8088` las páginas cargan, pero las escrituras (como iniciar sesión) dan 403 porque ese origen no está autorizado. La dirección pública se cambia con `DOCKER_PUBLIC_URL` y Mercado Pago (solo Sandbox) se enciende con `DOCKER_MERCADOPAGO_ENABLED=true`, que obliga a reconstruir la web. **Atención:** ese perfil usa la base y la cuenta de Cloudinary del `.env`; no levantarlo mientras la API corre desde el IDE, porque serían dos backends sobre la misma base.
 
 **Puertos y credenciales de Docker.** MySQL (`3307`) y MailHog (`1025` y `8025`) se publican solo en `127.0.0.1`: IntelliJ y Workbench llegan, otros equipos de la red no. Dentro de Compose, `app` usa la red interna (`mysql:3306`). `compose.yaml` exige `DB_PASSWORD` y `MYSQL_ROOT_PASSWORD` en el `.env`: sin ellas se detiene en vez de crear una base con `root`/`password`. Ese valor solo se aplica al crear el volumen; uno existente conserva las suyas. Por usuarios: MySQL ejecuta `mysqld` como `mysql`, MailHog como `mailhog` y la imagen de la app como `app`, ninguno como root.
 
@@ -66,7 +68,7 @@ Las variables se leen del `.env` de la raíz del backend (ignorado por Git, carg
 | `APP_CORS_ALLOWED_ORIGINS` | Orígenes del frontend, separados por coma | `http://localhost:4200` |
 | `APP_FRONTEND_URL` | URL base del frontend (enlaces de los correos) | `http://localhost:4200` |
 | `APP_BASE_URL` | URL pública de la API | `http://localhost:8080` |
-| `FORWARD_HEADERS_STRATEGY` | `framework` solo detrás de un proxy inverso de confianza | `none` |
+| `FORWARD_HEADERS_STRATEGY` | `native` solo detrás de un proxy inverso de confianza (Docker ya lo fija) | `none` |
 
 El servidor escucha en el puerto **8081**.
 
@@ -122,7 +124,7 @@ En modo `test` siguen valiendo, como alternativa, los nombres sin sufijo `MERCAD
 
 ### Frontend
 
-La URL del backend sale de `src/environments/`: `environment.ts` (desarrollo, `apiUrl: 'http://localhost:8081'`) y `environment.production.ts` (build de producción, donde **hay que cambiar `apiUrl`** antes de desplegar). Ver el README del repositorio del frontend.
+La URL del backend sale de `src/environments/`. En desarrollo, `environment.ts` usa `apiUrl: 'http://localhost:8081'`. En producción y en Docker (`environment.production.ts`, `environment.docker.ts` y `environment.docker-sandbox.ts`) `apiUrl` va **vacía**: el frontend pide rutas relativas `/api/...` al mismo origen que lo sirve, detrás de un proxy, y **no se configura ninguna URL absoluta del backend**.
 
 ## 4. Base de datos
 
@@ -137,7 +139,7 @@ Para verificar los scripts y las entidades en una base descartable (etapas 2 a 1
 
 ## 5. Ejecución
 
-**Backend**, desde IntelliJ (ejecutar `CorralonApplication` con el directorio de trabajo en la raíz del repositorio) o desde Maven:
+**Backend**, desde IntelliJ (ejecutar `VinotecaApplication` con el directorio de trabajo en la raíz del repositorio) o desde Maven:
 
 ```powershell
 mvn spring-boot:run          # http://localhost:8081
@@ -179,7 +181,7 @@ Las pruebas **fallan** (no se saltean) si la base no está disponible y se niega
 ### Frontend
 
 ```powershell
-cd vinoteca-api
+cd vinotecaHttp-frontend
 npx ng test --watch=false    # Vitest
 npx ng build                 # compila y valida; avisa si se superan los presupuestos de tamaño
 ```
@@ -196,14 +198,14 @@ No hay un despliegue de producción documentado ni verificado, y Mercado Pago es
 1. `SPRING_PROFILES_ACTIVE=prod` (la imagen del `Dockerfile` ya lo trae): desactiva Swagger y OpenAPI.
 2. `JWT_SECRET` propio, largo y aleatorio; nunca el de desarrollo.
 3. `APP_CORS_ALLOWED_ORIGINS` con la URL real del frontend, sin comodines.
-4. Detrás de un proxy inverso: `FORWARD_HEADERS_STRATEGY=framework`. Sin proxy, dejar `none`: de lo contrario cualquiera podría falsificar `X-Forwarded-For` y esquivar el límite de intentos.
+4. Detrás de un proxy inverso: `FORWARD_HEADERS_STRATEGY=native`, que solo cree las cabeceras que llegan desde direcciones privadas. Sin proxy, dejar `none`: de lo contrario cualquiera podría falsificar `X-Forwarded-For` y esquivar el límite de intentos.
 5. Aplicar el esquema con los scripts, con respaldo previo ([base-de-datos.md](base-de-datos.md)).
 6. Servir todo por HTTPS.
-7. Frontend: editar `src/environments/environment.production.ts` (`apiUrl`) y compilar con `ng build`.
+7. Frontend: compilar con `ng build` y servirlo detrás de un proxy que reenvíe `/api/*` al backend en el mismo origen (como el `Caddyfile` del repositorio del frontend); `apiUrl` queda vacía.
 8. Credenciales de Cloudinary y un `CLOUDINARY_FOLDER` propios del entorno, y respaldar las imágenes junto con la base.
 9. Mercado Pago, solo si se decide habilitarlo: seguir [«Pasar a producción»](configuracion-mercadopago.md#pasar-a-produccion) y resolver antes lo que ese documento deja pendiente.
 
-El servicio `app` de `compose.yaml` pasa al contenedor `APP_CORS_ALLOWED_ORIGINS`, `FORWARD_HEADERS_STRATEGY` y las variables `MERCADOPAGO_*_TEST`. El modo de Mercado Pago queda fijo en `test` y no se pasan las variables `*_PRODUCTION`: ese Compose no puede cobrar de verdad.
+El servicio `app` de `compose.yaml` toma `APP_CORS_ALLOWED_ORIGINS` de `DOCKER_PUBLIC_URL`, fija `FORWARD_HEADERS_STRATEGY=native` y recibe las variables `MERCADOPAGO_*_TEST`. El modo de Mercado Pago queda fijo en `test` y no se pasan las variables `*_PRODUCTION`: ese Compose no puede cobrar de verdad.
 
 ## 8. Estado y pendientes
 

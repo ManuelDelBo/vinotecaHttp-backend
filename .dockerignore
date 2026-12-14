@@ -8,6 +8,13 @@ uploads/
 .env
 .env.*
 !.env.example
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.log
+**/*.sql
+**/*.dump
 migration-reports/
 backups*/
 *.sql
