@@ -25,6 +25,23 @@ public class PaymentManagementController {
     private final PaymentManagementService service;
     private final com.utn.vinoteca.features.payment.mercadopago.MercadoPagoCaseService cases;
 
+    private final com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAlertService alerts;
+
+    /** Alertas de pago propias, primero las pendientes. Se marcan como leidas con el endpoint de la campanita. */
+    @GetMapping("/alerts")
+    public com.utn.vinoteca.features.payment.dto.PaymentAlertPageDTO alerts(
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+            Authentication authentication) {
+        return alerts.page(authentication.getName(), page, size);
+    }
+
+    /** Vuelve a consultar a Mercado Pago los pagos de un pedido. */
+    @PostMapping("/orders/{orderId}/mercadopago/verify")
+    public ResponseEntity<Void> verifyMercadoPago(@PathVariable UUID orderId) {
+        cases.verifyOrder(orderId);
+        return ResponseEntity.noContent().build();
+    }
+
     /** Cobros de Mercado Pago que no se pudieron aplicar solos y esperan una decision. */
     @GetMapping("/mercadopago-cases")
     public java.util.List<com.utn.vinoteca.features.payment.dto.MercadoPagoCaseDTO> mercadoPagoCases() {

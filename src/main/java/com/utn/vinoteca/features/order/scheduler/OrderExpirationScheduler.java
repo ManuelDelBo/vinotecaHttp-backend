@@ -50,6 +50,7 @@ public class OrderExpirationScheduler {
             try {
                 // Con un pago de Mercado Pago cobrado, en proceso o sin confirmar, el pedido y su stock se conservan.
                 if (!mercadoPagoAttempts.mayCancel(orderId)) {
+                    mercadoPagoAttempts.reportRetained(orderId);
                     continue;
                 }
                 // Cada llamada abre su propia transaccion. Un fallo aislado

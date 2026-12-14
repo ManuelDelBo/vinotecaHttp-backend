@@ -71,7 +71,7 @@ class MercadoPagoOrderProcessorTest {
         when(payment.getPaymentStatus()).thenAnswer(call -> paymentStatus);
 
         local = MercadoPagoOrderEntity.builder().payment(payment).status(MercadoPagoOrderStatus.READY).amount(TOTAL)
-                .externalReference("referencia").mpOrderId("ORD1").build();
+                .externalReference("referencia").mpOrderId("ORD1").createdAt(AppTime.now()).build();
 
         when(checkouts.findByMpOrderId("ORD1")).thenReturn(Optional.of(local));
         when(checkouts.findById(any())).thenReturn(Optional.of(local));
@@ -204,7 +204,7 @@ class MercadoPagoOrderProcessorTest {
     @Test
     void aFailedQuery_changesNothing_andTheReconciliationAppliesItLater() {
         MercadoPagoProperties properties = of("test", test(), production());
-        when(checkouts.findOpen(any(), any(), any())).thenReturn(List.of(local));
+        when(checkouts.findDue(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(List.of(local));
         when(client.getOrder("ORD1"))
                 .thenThrow(new MercadoPagoUnavailableException(Reason.COMMUNICATION))
                 .thenReturn(good());

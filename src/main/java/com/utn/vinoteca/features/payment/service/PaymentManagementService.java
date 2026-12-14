@@ -50,6 +50,7 @@ public class PaymentManagementService {
     private final CustomerNotifier customerNotifier;
     private final MercadoPagoAttemptGate mercadoPagoGate;
     private final MercadoPagoCaseService mercadoPagoCases;
+    private final com.utn.vinoteca.features.payment.mercadopago.MercadoPagoAlertService mercadoPagoAlerts;
 
     @Transactional(readOnly = true)
     public PaymentBellDTO bell(String email) {
@@ -74,7 +75,8 @@ public class PaymentManagementService {
         return new PaymentBellDTO(paymentRepository.countDeclaredTransfers(), pending,
                 notificationRepository.countByUser_EmailAndTypeAndReadFalseAndOrderNotNull(
                         email, NotificationType.ORDER_CONFIRMED),
-                purchases, cases.size(), cases.stream().limit(BELL_SIZE).toList());
+                purchases, cases.size(), cases.stream().limit(BELL_SIZE).toList(),
+                mercadoPagoAlerts.unreadCount(email), mercadoPagoAlerts.unread(email, BELL_SIZE));
     }
 
     public void markRead(UUID notificationId, String email) {

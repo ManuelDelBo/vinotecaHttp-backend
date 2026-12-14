@@ -20,7 +20,9 @@ class MercadoPagoCaseServiceTest {
     private final MercadoPagoCaseService service = new MercadoPagoCaseService(
             mock(MercadoPagoTransactionRepository.class), processor, mock(MercadoPagoAdjustmentRepository.class),
             mock(OrderRepository.class), mock(PaymentReviewRepository.class), mock(UserRepository.class),
-            mock(IPaymentService.class), mock(IStockService.class), mock(EntityManager.class),
+            mock(IPaymentService.class), mock(IStockService.class), mock(MercadoPagoOrderRepository.class),
+            mock(MercadoPagoAlerts.class), mock(com.utn.vinoteca.features.notifications.service.CustomerNotifier.class),
+            mock(EntityManager.class),
             mock(PlatformTransactionManager.class));
 
     @Test

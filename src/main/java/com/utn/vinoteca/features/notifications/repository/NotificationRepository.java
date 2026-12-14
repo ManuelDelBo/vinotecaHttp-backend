@@ -36,6 +36,25 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     int markCustomerNotificationsRead(
             String email, java.util.Collection<com.utn.vinoteca.features.notifications.enums.NotificationType> excluded);
 
+    /** Alertas de pago de una persona del personal: primero las pendientes, de la mas nueva a la mas vieja. */
+    org.springframework.data.domain.Page<com.utn.vinoteca.features.notifications.entity.NotificationEntity>
+    findByUser_EmailAndTypeOrderByReadAscCreatedAtDescIdDesc(
+            String email, com.utn.vinoteca.features.notifications.enums.NotificationType type,
+            org.springframework.data.domain.Pageable pageable);
+
+    long countByUser_EmailAndTypeAndReadFalse(
+            String email, com.utn.vinoteca.features.notifications.enums.NotificationType type);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("UPDATE NotificationEntity n SET n.read = true WHERE n.read = false "
+            + "AND n.type = :type AND n.order.id = :orderId AND n.eventSeq IN :sequences")
+    int markAlertsRead(com.utn.vinoteca.features.notifications.enums.NotificationType type, Long orderId,
+                       java.util.Collection<Integer> sequences);
+
+    /** Los avisos de un pedido de ciertos tipos, de cualquier usuario. */
+    java.util.List<com.utn.vinoteca.features.notifications.entity.NotificationEntity> findByOrder_IdAndTypeIn(
+            Long orderId, java.util.Collection<com.utn.vinoteca.features.notifications.enums.NotificationType> types);
+
     void deleteAllByUser_ExternalId(UUID userExternalId); // Para marcar todas como leidas o eliminarlas
 
     @org.springframework.data.jpa.repository.Query("SELECT n FROM NotificationEntity n JOIN FETCH n.order "

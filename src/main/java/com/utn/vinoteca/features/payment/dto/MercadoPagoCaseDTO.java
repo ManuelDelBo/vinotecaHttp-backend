@@ -10,7 +10,8 @@ import java.util.UUID;
 /**
  * Un cobro de Mercado Pago que no se aplico solo. {@code paymentId} es el numero de la operacion en Mercado Pago.
  * {@code canAccept}: se puede aceptar como pago del pedido; si no, {@code resolution} dice como se resuelve. {@code stock} viene cuando el
- * pedido esta cancelado y hay que volver a reservar.
+ * pedido esta cancelado y hay que volver a reservar. {@code currency}, {@code mpStatus} y {@code mpStatusDetail} son lo que
+ * informa Mercado Pago; {@code refundedAmount}, lo ya devuelto de este cobro.
  */
 public record MercadoPagoCaseDTO(
         String paymentId,
@@ -26,7 +27,11 @@ public record MercadoPagoCaseDTO(
         String resolution,
         boolean canAccept,
         boolean stockAvailable,
-        List<Item> stock
+        List<Item> stock,
+        String currency,
+        String mpStatus,
+        String mpStatusDetail,
+        BigDecimal refundedAmount
 ) {
     public record Item(String product, int required, int available) {
     }

@@ -16,13 +16,25 @@ final class MercadoPagoMismatch {
     private MercadoPagoMismatch() {
     }
 
-    static String detail(String mismatch) {
-        return PREFIX + mismatch;
+    /** {@code informed}: lo que informo Mercado Pago, si hace falta mostrarlo (la moneda). */
+    static String detail(String mismatch, String informed) {
+        return PREFIX + mismatch + (informed == null || informed.isBlank() ? "" : ":" + informed);
     }
 
     /** "referencia", "cuenta", "aplicacion", "moneda" o "importe"; vacio si coincidio. */
     static String of(String detail) {
-        return detail != null && detail.startsWith(PREFIX) ? detail.substring(PREFIX.length()) : "";
+        if (detail == null || !detail.startsWith(PREFIX)) {
+            return "";
+        }
+        String mismatch = detail.substring(PREFIX.length());
+        int end = mismatch.indexOf(':');
+        return end < 0 ? mismatch : mismatch.substring(0, end);
+    }
+
+    /** Lo que informo Mercado Pago, o null. */
+    static String informed(String detail) {
+        int end = of(detail).isEmpty() ? -1 : detail.indexOf(':');
+        return end < 0 ? null : detail.substring(end + 1);
     }
 
     static boolean isUnverified(String detail) {

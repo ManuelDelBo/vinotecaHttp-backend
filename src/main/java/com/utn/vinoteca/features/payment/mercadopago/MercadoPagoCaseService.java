@@ -1,5 +1,7 @@
 package com.utn.vinoteca.features.payment.mercadopago;
 
+import java.math.BigDecimal;
+import com.utn.vinoteca.features.notifications.service.CustomerNotifier;
 import com.utn.vinoteca.config.AppTime;
 import com.utn.vinoteca.exception.BusinessRuleException;
 import com.utn.vinoteca.exception.ResourceNotFoundException;
@@ -51,6 +53,9 @@ public class MercadoPagoCaseService {
     private final UserRepository users;
     private final IPaymentService payments;
     private final IStockService stock;
+    private final MercadoPagoOrderRepository checkouts;
+    private final MercadoPagoAlerts alerts;
+    private final CustomerNotifier customerNotifier;
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
     private final TransactionTemplate readOnly;
@@ -58,7 +63,9 @@ public class MercadoPagoCaseService {
     public MercadoPagoCaseService(MercadoPagoTransactionRepository transactions, MercadoPagoOrderProcessor processor,
                                   MercadoPagoAdjustmentRepository adjustments, OrderRepository orders,
                                   PaymentReviewRepository reviews, UserRepository users,
-                                  IPaymentService payments, IStockService stock, EntityManager entityManager,
+                                  IPaymentService payments, IStockService stock, MercadoPagoOrderRepository checkouts,
+                                  MercadoPagoAlerts alerts, CustomerNotifier customerNotifier,
+                                  EntityManager entityManager,
                                   PlatformTransactionManager transactionManager) {
         this.transactions = transactions;
         this.processor = processor;
@@ -68,6 +75,9 @@ public class MercadoPagoCaseService {
         this.users = users;
         this.payments = payments;
         this.stock = stock;
+        this.checkouts = checkouts;
+        this.alerts = alerts;
+        this.customerNotifier = customerNotifier;
         this.entityManager = entityManager;
         this.transaction = new TransactionTemplate(transactionManager);
         this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -86,6 +96,33 @@ public class MercadoPagoCaseService {
         String mpOrderId = openCase(mpPaymentId);
         processor.process(mpOrderId);
         entityManager.clear();
+    }
+
+    /**
+     * Vuelve a consultar los pagos de Mercado Pago de un pedido. Aplica solo lo que Mercado Pago confirme, por el mismo
+     * camino que un aviso.
+     */
+    public void verifyOrder(UUID orderId) {
+        List<String> known = readOnly.execute(status -> checkouts.findKnownByOrder(orderId).stream()
+                .map(MercadoPagoOrderEntity::getMpOrderId)
+                .toList());
+        if (known.isEmpty()) {
+            throw new BusinessRuleException("Este pedido no tiene pagos de Mercado Pago para verificar.");
+        }
+        entityManager.clear();
+        boolean failed = false;
+        for (String mpOrderId : known) {
+            try {
+                processor.process(mpOrderId);
+            } catch (MercadoPagoUnavailableException e) {
+                failed = true;
+            }
+        }
+        entityManager.clear();
+        if (failed) {
+            throw new BusinessRuleException("No pudimos consultar todos los pagos en Mercado Pago. Lo que no se "
+                    + "confirmó quedó como estaba: probá de nuevo en unos minutos.");
+        }
     }
 
     /** Acepta el cobro como pago del pedido. Si estaba cancelado, primero vuelve a reservar el stock. */
@@ -126,6 +163,10 @@ public class MercadoPagoCaseService {
             charge.setRequiresReview(false);
             charge.setUpdatedAt(AppTime.now());
             payments.acceptReviewedCharge(orderId);
+            alerts.resolveCharge(order, mpPaymentId);
+            if (cancelled) {
+                customerNotifier.orderReactivated(order);
+            }
 
             reviews.save(PaymentReviewEntity.builder()
                     .payment(charge.getPayment())
@@ -196,7 +237,7 @@ public class MercadoPagoCaseService {
     }
 
     /** Lo devuelto o disputado de un cobro, segun lo ultimo que informo Mercado Pago. */
-    private record Returned(boolean chargeback, boolean refund, boolean inProgress) {
+    private record Returned(boolean chargeback, boolean refund, boolean inProgress, BigDecimal refunded) {
         boolean any() {
             return chargeback || refund;
         }
@@ -213,7 +254,12 @@ public class MercadoPagoCaseService {
                 || MercadoPagoReturns.partiallyRefunded(charge.getStatusDetail())
                 || MercadoPagoReturns.partiallyRefunded(charge.getOrder().getMpStatusDetail());
         boolean inProgress = own.stream().anyMatch(a -> MercadoPagoReturns.IN_PROGRESS.contains(a.getStatus()));
-        return new Returned(chargeback, refund, inProgress);
+        BigDecimal refunded = own.stream()
+                .filter(a -> a.getKind() == MercadoPagoAdjustmentEntity.Kind.REFUND && a.getAmount() != null
+                        && (a.getStatus() == null || !MercadoPagoReturns.IN_PROGRESS.contains(a.getStatus())))
+                .map(MercadoPagoAdjustmentEntity::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new Returned(chargeback, refund, inProgress, refunded);
     }
 
     private static boolean acceptable(OrderEntity order, MercadoPagoTransactionEntity charge, Returned returned) {
@@ -237,7 +283,15 @@ public class MercadoPagoCaseService {
                 charge.getPaidAmount() != null ? charge.getPaidAmount() : charge.getAmount(), order.getTotal(),
                 charge.getCreatedAt(), order.getStatus(), reason(order, payment, charge, returned),
                 canAccept ? null : resolution(charge, returned), canAccept,
-                items.stream().allMatch(item -> item.available() >= item.required()), items);
+                items.stream().allMatch(item -> item.available() >= item.required()), items,
+                currency(charge), charge.getStatus(), charge.getStatusDetail(), returned.refunded());
+    }
+
+    /** La del intento, salvo que Mercado Pago haya informado otra. */
+    private static String currency(MercadoPagoTransactionEntity charge) {
+        String detail = charge.getOrder().getMpStatusDetail();
+        return "moneda".equals(MercadoPagoMismatch.of(detail))
+                ? MercadoPagoMismatch.informed(detail) : charge.getOrder().getCurrency();
     }
 
     /** Lo que no coincidio en la ultima consulta (ver {@link MercadoPagoMismatch}); vacio si coincidio. */
@@ -293,8 +347,12 @@ public class MercadoPagoCaseService {
             return "No se puede aceptar: hay una devolución en proceso en Mercado Pago. Tocá Verificar cuando termine.";
         }
         if (returned.refund()) {
-            return "No se puede aceptar: ya se devolvió una parte. Devolvé el resto desde Mercado Pago y después "
-                    + "tocá Verificar.";
+            BigDecimal charged = charge.getPaidAmount() != null ? charge.getPaidAmount() : charge.getAmount();
+            BigDecimal remaining = charged.subtract(returned.refunded());
+            boolean known = returned.refunded().signum() > 0 && remaining.signum() > 0;
+            return "No se puede aceptar: ya se devolvió una parte"
+                    + (known ? " ($" + returned.refunded() + " de $" + charged + ")" : "") + ". Devolvé el resto"
+                    + (known ? " ($" + remaining + ")" : "") + " desde Mercado Pago y después tocá Verificar.";
         }
         return "No se puede aceptar. Devolvelo desde Mercado Pago y después tocá Verificar.";
     }

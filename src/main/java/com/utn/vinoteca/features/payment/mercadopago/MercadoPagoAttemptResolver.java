@@ -141,6 +141,11 @@ public class MercadoPagoAttemptResolver {
         }
     }
 
+    /** El vencimiento no pudo cancelar: pasado un tiempo, el personal tiene que enterarse. */
+    public void reportRetained(UUID orderId) {
+        processor.reportRetained(orderId);
+    }
+
     private void resolve(UUID orderId, Predicate<MercadoPagoOrderEntity> reusable) {
         // Un pedido pagado o cancelado ya no admite cambios: el servicio responde sin consultar a nadie.
         boolean pending = orders.findByExternalId(orderId)

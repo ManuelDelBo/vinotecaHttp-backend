@@ -50,6 +50,15 @@ public class MercadoPagoOrderProcessor {
 
     private static final Set<String> ENDED = Set.of("failed", "canceled", "expired", "refunded");
 
+    /** Desde cuando se avisa que una order sin estado final no se puede verificar. */
+    static final Duration UNVERIFIABLE_AFTER = Duration.ofHours(2);
+
+    /** Cuanto despues de vencido se avisa que un pedido se sigue reteniendo. */
+    static final Duration RETAINED_AFTER = Duration.ofHours(24);
+
+    /** Las alertas sin pedido no tienen en la base nada que impida repetirlas. */
+    private final Object unassociatedAlerts = new Object();
+
     /** Identificadores de Mercado Pago: se validan antes de usarlos en una URL. */
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
@@ -121,6 +130,9 @@ public class MercadoPagoOrderProcessor {
         }
 
         Applied applied = transaction.execute(status -> apply(remote));
+        if (applied.verdict() == MercadoPagoVerdict.UNKNOWN_ORDER) {
+            reportUnassociated(remote);
+        }
         if (applied.verdict() == MercadoPagoVerdict.OPEN && applied.shouldBeClosed()) {
             return cancelRemoteIfOpen(mpOrderId);
         }
@@ -181,6 +193,72 @@ public class MercadoPagoOrderProcessor {
         });
     }
 
+    /**
+     * Mercado Pago tiene un pago en una order que no es de ningun pedido. No se asocia por parecido ni se toca nada: se
+     * avisa una vez (y otra si despues figura cobrada).
+     */
+    private void reportUnassociated(RemoteOrder remote) {
+        // Una order recien creada puede avisar antes de que se guarde: sin intentos de pago no hay dinero en juego.
+        if (remote.payments().isEmpty()) {
+            return;
+        }
+        boolean charged = remote.payments().stream().anyMatch(p -> "processed".equals(p.status()));
+        String text = "Mercado Pago informó una order que no está asociada a ningún pedido (order " + remote.id()
+                + ", referencia " + cut(remote.externalReference(), 64) + ", importe " + remote.totalAmount() + " "
+                + cut(remote.currency(), 8) + ", estado " + cut(remote.status(), 32) + "). No se modificó ningún pedido: "
+                + "revisala en el panel de Mercado Pago" + (charged ? " y, si corresponde, devolvé el cobro." : ".");
+        synchronized (unassociatedAlerts) {
+            transaction.executeWithoutResult(status ->
+                    alerts.unassociated("UNASSOCIATED:" + remote.id() + ":" + charged, text));
+        }
+    }
+
+    /**
+     * La conciliacion no pudo verificar la order: pasa al final de la cola y, si ya es vieja y no tiene estado final, se
+     * avisa al personal una sola vez.
+     */
+    void verificationFailed(String mpOrderId) {
+        onLockedAttempt(mpOrderId, (local, order) -> {
+            local.setUpdatedAt(AppTime.now());
+            String status = local.getMpStatus();
+            boolean open = status == null || !(ENDED.contains(status) || "processed".equals(status)
+                    || "charged_back".equals(status));
+            if (open && local.getCreatedAt().isBefore(AppTime.now().minus(UNVERIFIABLE_AFTER))) {
+                alerts.alert(order, "UNVERIFIABLE:" + mpOrderId, "No se pudo verificar en Mercado Pago un pago de "
+                        + local.getAmount() + " " + local.getCurrency() + " (order " + mpOrderId + "). Se va a volver a "
+                        + "intentar. El pedido y su stock se conservan: si sigue así, revisalo en Mercado Pago.");
+            }
+        });
+    }
+
+    void reportGivenUp(String mpOrderId) {
+        onLockedAttempt(mpOrderId, (local, order) -> alerts.alert(order, "GIVEN-UP:" + mpOrderId,
+                "El pago en Mercado Pago (order " + mpOrderId + ") sigue sin estado final y ya no se consulta solo. "
+                        + "Revisalo en Mercado Pago y usá Verificar."));
+    }
+
+    /** El pedido vencio hace rato y no se cancela porque no se sabe que paso con el dinero. */
+    void reportRetained(UUID orderId) {
+        transaction.executeWithoutResult(status -> orders.findByExternalIdForUpdate(orderId).ifPresent(order -> {
+            if (order.getStatus() == OrderStatus.PENDING_PAYMENT && order.getExpiresAt() != null
+                    && order.getExpiresAt().isBefore(AppTime.now().minus(RETAINED_AFTER))) {
+                alerts.alert(order, "RETAINED", "Venció hace más de 24 horas y sigue reteniendo stock porque su pago en "
+                        + "Mercado Pago no está resuelto. Verificalo o devolvé el cobro desde Mercado Pago.");
+            }
+        }));
+    }
+
+    private void onLockedAttempt(String mpOrderId,
+                                 java.util.function.BiConsumer<MercadoPagoOrderEntity, OrderEntity> action) {
+        transaction.executeWithoutResult(status -> checkouts.findByMpOrderId(mpOrderId).ifPresent(found -> {
+            Long checkoutId = found.getId();
+            UUID orderId = found.getPayment().getOrder().getExternalId();
+            entityManager.clear();
+            OrderEntity order = orders.findByExternalIdForUpdate(orderId).orElseThrow();
+            action.accept(checkouts.findById(checkoutId).orElseThrow(), order);
+        }));
+    }
+
     /** Para que el lote de conciliacion no vuelva siempre a la misma order que no se encuentra. */
     private void touch(String mpOrderId) {
         transaction.executeWithoutResult(status ->
@@ -218,12 +296,17 @@ public class MercadoPagoOrderProcessor {
         if (mismatch != null) {
             log.warn("La order {} no coincide con el pedido: {}", remote.id(), mismatch);
             alerts.alert(order, "MISMATCH:" + remote.id(), "Mercado Pago informó una order que no coincide con el pedido ("
-                    + mismatch + "). No se aplicó ningún cambio: revisalo en Gestión de pagos o en Mercado Pago.");
+                    + mismatch + "). Esperado: " + local.getAmount() + " " + local.getCurrency() + "; informado: "
+                    + remote.totalAmount() + " " + cut(remote.currency(), 8) + ". No se aplicó ningún cambio: revisalo en "
+                    + "Gestión de pagos o en Mercado Pago.");
             // La order es una de las nuestras: lo cobrado se registra para que el personal lo vea, sin aplicarlo.
-            local.setMpStatusDetail(MercadoPagoMismatch.detail(mismatch));
+            local.setMpStatusDetail(cut(MercadoPagoMismatch.detail(mismatch,
+                    "moneda".equals(mismatch) ? remote.currency() : null), 64));
             if (remoteUpdated != null) {
                 local.setMpUpdatedAt(remoteUpdated);
             }
+            // Se consulto aunque no se aplique: si no, quedaria siempre primera en la cola de la conciliacion.
+            local.setUpdatedAt(now);
             boolean verified = !MercadoPagoMismatch.isUnverified(local.getMpStatusDetail());
             // Solo el cobro que ya habia pagado el pedido queda fuera; si se pago por otro medio, es un cobro de mas.
             String approving = payment.getPaymentStatus() == PaymentStatus.APPROVED
@@ -232,13 +315,13 @@ public class MercadoPagoOrderProcessor {
                     .filter(t -> "processed".equals(t.getStatus()))
                     .filter(t -> !t.getMpPaymentId().equals(approving))
                     .forEach(t -> flagForReview(order, t, verified));
+            resolveReturned(order, payment);
             recordAdjustments(remote.refunds(), MercadoPagoAdjustmentEntity.Kind.REFUND, order, payment, now);
             recordAdjustments(remote.chargebacks(), MercadoPagoAdjustmentEntity.Kind.CHARGEBACK, order, payment, now);
             // Devuelta o terminada sin cobro: el intento se cierra, para no dejar el pedido trabado.
             boolean charged = remote.payments().stream().anyMatch(rp -> "processed".equals(rp.status()));
             if (!charged && remote.status() != null && ENDED.contains(remote.status())) {
                 local.setMpStatus(remote.status());
-                local.setUpdatedAt(now);
                 return new Applied(close(local, payment), false);
             }
             return new Applied(MercadoPagoVerdict.REVIEW, false);
@@ -254,6 +337,8 @@ public class MercadoPagoOrderProcessor {
         List<MercadoPagoTransactionEntity> recorded = recordPayments(remote, local, payment, order, now);
         recordAdjustments(remote.refunds(), MercadoPagoAdjustmentEntity.Kind.REFUND, order, payment, now);
         recordAdjustments(remote.chargebacks(), MercadoPagoAdjustmentEntity.Kind.CHARGEBACK, order, payment, now);
+        resolveReturned(order, payment);
+        reportLostCharge(remote, order, payment, recorded);
 
         MercadoPagoVerdict verdict = decide(remote, local, payment, order, recorded, now);
 
@@ -321,6 +406,31 @@ public class MercadoPagoOrderProcessor {
         return recorded;
     }
 
+    /** Un cobro en revision que Mercado Pago ya devolvio: sus alertas dejan de estar pendientes. */
+    private void resolveReturned(OrderEntity order, PaymentEntity payment) {
+        transactions.findByPayment_IdOrderById(payment.getId()).stream()
+                .filter(t -> t.isRequiresReview() && !"processed".equals(t.getStatus()))
+                .forEach(t -> alerts.resolveCharge(order, t.getMpPaymentId()));
+    }
+
+    /**
+     * El pedido figura pagado con Mercado Pago pero ya no queda ningun cobro aprobado y no lo explica un reembolso ni un
+     * contracargo (esos se avisan aparte).
+     */
+    private void reportLostCharge(RemoteOrder remote, OrderEntity order, PaymentEntity payment,
+                                  List<MercadoPagoTransactionEntity> recorded) {
+        if (payment.getPaymentStatus() != PaymentStatus.APPROVED
+                || payment.getPaymentMethod() != PaymentMethod.MERCADO_PAGO
+                || recorded.isEmpty() || !remote.refunds().isEmpty() || !remote.chargebacks().isEmpty()
+                || transactions.findByPayment_IdOrderById(payment.getId()).stream()
+                .anyMatch(t -> "processed".equals(t.getStatus()))) {
+            return;
+        }
+        alerts.alert(order, "DIFF:" + remote.id(), "El pedido figura pagado, pero Mercado Pago ahora informa el cobro como "
+                + cut(recorded.get(0).getStatus(), 32) + " (order " + remote.id() + "). El pedido y el stock no cambiaron: "
+                + "revisalo en el panel de Mercado Pago.");
+    }
+
     /** Reembolsos y contracargos: se registran y se avisa al personal. Nunca tocan el stock ni el pedido. */
     private void recordAdjustments(List<RemoteAdjustment> remoteAdjustments, MercadoPagoAdjustmentEntity.Kind kind,
                                    OrderEntity order, PaymentEntity payment, LocalDateTime now) {
@@ -351,14 +461,27 @@ public class MercadoPagoOrderProcessor {
             adjustments.save(stored);
 
             if (changed) {
-                String what = kind == MercadoPagoAdjustmentEntity.Kind.REFUND ? "un reembolso" : "un contracargo";
                 alerts.alert(order, kind + ":" + remoteAdjustment.id() + ":" + status,
-                        "Mercado Pago informó " + what + " (estado " + status + ")"
-                                + (remoteAdjustment.amount() == null ? "" : " por $" + remoteAdjustment.amount())
-                                + ". El stock y el pedido no cambiaron: revisalo en el panel de Mercado Pago.");
+                        describe(kind, status, remoteAdjustment.amount(), order.getTotal())
+                                + " El stock y el pedido no cambiaron: revisalo en el panel de Mercado Pago.");
             }
         }
         adjustments.flush();
+    }
+
+    private static String describe(MercadoPagoAdjustmentEntity.Kind kind, String status, java.math.BigDecimal amount,
+                                   java.math.BigDecimal total) {
+        String money = amount == null ? "" : " por $" + amount;
+        if (kind == MercadoPagoAdjustmentEntity.Kind.CHARGEBACK) {
+            return "Mercado Pago informó un contracargo (estado " + status + ")" + money + ".";
+        }
+        if (!MercadoPagoReturns.counts(status)) {
+            return "Falló un reembolso en Mercado Pago (estado " + status + ")" + money
+                    + ": ese dinero no se devolvió.";
+        }
+        String size = amount != null && total != null && amount.compareTo(total) < 0 ? " parcial" : "";
+        return "Mercado Pago informó un reembolso" + size + " (estado " + status + ")" + money
+                + (size.isEmpty() ? "." : " de un pedido de $" + total + ".");
     }
 
     private MercadoPagoVerdict decide(RemoteOrder remote, MercadoPagoOrderEntity local, PaymentEntity payment,

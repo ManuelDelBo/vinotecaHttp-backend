@@ -82,6 +82,20 @@ public class CustomerNotifier {
                 + " venció. Podés consultar su estado desde tu cuenta.");
     }
 
+    /**
+     * El pedido cancelado volvio a estar vigente: el aviso de cancelacion o vencimiento queda como leido y aclarado, para
+     * que no parezca actual. Debe llamarse dentro de la transaccion que lo reactiva.
+     */
+    public void orderReactivated(OrderEntity order) {
+        notifications.findByOrder_IdAndTypeIn(order.getId(),
+                        java.util.List.of(NotificationType.ORDER_CANCELLED, NotificationType.ORDER_EXPIRED))
+                .forEach(notice -> {
+                    String message = "Sin efecto: el pedido se reactivó. " + notice.getMessage();
+                    notice.setMessage(message.length() > 600 ? message.substring(0, 600) : message);
+                    notice.setRead(true);
+                });
+    }
+
     /** {@code attempt}: rechazos previos del pago. */
     public void transferDeclared(OrderEntity order, int attempt) {
         send(order, NotificationType.TRANSFER_DECLARED, attempt, "Recibimos tu aviso de pago del pedido " + number(order)
