@@ -47,8 +47,8 @@ services:
     # Solo el equipo local; desde los demas contenedores se usa la red interna.
     ports:
       - "127.0.0.1:8080:8081"
-    # No vuelve solo al reiniciar Docker: podria quedar andando junto al backend de IntelliJ.
-    restart: on-failure:5
+    # Por defecto no vuelve solo al reiniciar Docker: podria quedar andando junto al backend de IntelliJ.
+    restart: "${DOCKER_RESTART_POLICY:-on-failure:5}"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
       interval: 10s
@@ -62,19 +62,20 @@ services:
       DB_NAME: ${DB_NAME:-vinoteca_bd}
       DB_USER: ${DB_USER:-user}
       DB_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en el .env}
-      # Correo real desactivado y valores fijos: el .env no los cambia, para no enviar correos desde este entorno.
-      MAIL_ENABLED: "false"
-      MAIL_HOST: mailhog
-      MAIL_PORT: 1025
-      MAIL_USERNAME: ""
-      MAIL_PASSWORD: ""
-      MAIL_FROM: tienda@vinoteca.local
+      # Correo: apagado salvo DOCKER_MAIL_ENABLED=true en el .env (MAIL_ENABLED es la de desarrollo). Apagado, no
+      # se envia nada aunque haya un servidor SMTP definido.
+      MAIL_ENABLED: ${DOCKER_MAIL_ENABLED:-false}
+      MAIL_HOST: ${MAIL_HOST:-mailhog}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-tienda@vinoteca.local}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Vinoteca}
-      MAIL_AUTH: ""
-      MAIL_STARTTLS: ""
-      MAIL_PROMOTIONS_ENABLED: "false"
+      MAIL_AUTH: ${MAIL_AUTH:-}
+      MAIL_STARTTLS: ${MAIL_STARTTLS:-}
+      MAIL_PROMOTIONS_ENABLED: ${DOCKER_MAIL_PROMOTIONS_ENABLED:-false}
       # Recuperacion de contrasena por correo: necesita el correo funcionando.
-      PASSWORD_RECOVERY_ENABLED: "false"
+      PASSWORD_RECOVERY_ENABLED: ${DOCKER_PASSWORD_RECOVERY_ENABLED:-false}
       # Direccion publica de la tienda (la del proxy). Variables propias: las APP_* del .env son las de desarrollo.
       APP_FRONTEND_URL: ${DOCKER_PUBLIC_URL:-http://localhost:8088}
       APP_CORS_ALLOWED_ORIGINS: ${DOCKER_PUBLIC_URL:-http://localhost:8088}
@@ -124,7 +125,7 @@ services:
     # Solo el equipo local: desde internet se entra por el tunel.
     ports:
       - "127.0.0.1:8088:80"
-    restart: on-failure:5
+    restart: "${DOCKER_RESTART_POLICY:-on-failure:5}"
     environment:
       TRUSTED_PROXIES: ${DOCKER_TRUSTED_PROXIES:-private_ranges}
     healthcheck:
