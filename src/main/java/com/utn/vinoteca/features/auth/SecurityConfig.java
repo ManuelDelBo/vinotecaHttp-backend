@@ -53,6 +53,9 @@ public class SecurityConfig {
             Exception {
         http.authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**").permitAll()
+                        // Estado para Docker: publico y sin detalles. El resto de Actuator no se usa.
+                        .requestMatchers(HttpMethod.GET, "/actuator/health/readiness").permitAll()
+                        .requestMatchers("/actuator/**").denyAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll()
                         // Vista previa del carrito de invitado: solo consulta, sin sesion.
                         .requestMatchers(HttpMethod.POST, "/api/carts/guest/preview").permitAll()

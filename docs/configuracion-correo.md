@@ -63,7 +63,9 @@ MAIL_FROM=tienda@vinoteca.local
 MAIL_FROM_NAME=Vinoteca
 ```
 
-La bandeja de MailHog se ve en <http://localhost:8025>. Con `docker compose`, el servicio `mailhog` ya está incluido: dejar `MAIL_HOST` sin definir (o `mailhog`) y `compose.yaml` usa MailHog por defecto.
+La bandeja de MailHog se ve en <http://localhost:8025>. El servicio `mailhog` de `compose.yaml` sirve al backend que corre en el equipo (IDE o Maven), con `MAIL_HOST=localhost`.
+
+**Backend en Docker (perfil `app`):** el correo está **deshabilitado** y el `.env` no lo cambia (`compose.yaml` fija `MAIL_ENABLED=false` y la recuperación de contraseña apagada). Su configuración se abordará en la etapa correspondiente.
 
 **Sin correo:** `MAIL_ENABLED=false` (o no definirla). La aplicación arranca igual y solo registra «correo omitido».
 
@@ -72,7 +74,7 @@ La bandeja de MailHog se ve en <http://localhost:8025>. Con `docker compose`, el
 | Dónde corre | Cómo llegan las variables |
 |---|---|
 | IDE / `./mvnw spring-boot:run` | `application.yaml` importa el `.env` de la carpeta de trabajo (`spring.config.import`). Las variables del sistema tienen prioridad sobre el archivo. |
-| `docker compose up` | Compose lee el `.env` para sustituir `${...}` en `compose.yaml`, que las pasa al contenedor `app`. Los valores no definidos usan MailHog. |
+| `docker compose --profile app up` | El contenedor `app` recibe valores fijos de `compose.yaml` con el correo deshabilitado: las variables `MAIL_*` del `.env` no se aplican (salvo `MAIL_FROM_NAME`). |
 | Producción | Variables de entorno o gestor de secretos del servidor. No se despliega el `.env`. |
 
 Correspondencia de nombres (sin duplicados):
@@ -212,7 +214,7 @@ Nada de esto usa Docker ni red externa, salvo las pruebas manuales: la de Brevo 
 | El servidor acepta el correo pero no llega | Remitente no verificado en Brevo, o cayó en spam (ver sección 5) |
 | `ConnectException` / `SocketTimeoutException` | Host o puerto incorrectos, o el puerto 587 bloqueado por la red |
 | No llega nada y el log dice «Correo omitido (desactivado)» | `MAIL_ENABLED` no está en `true` |
-| Con Docker Compose los correos no llegan a MailHog | El `.env` tiene `MAIL_HOST=localhost`: dentro del contenedor hay que dejarlo sin definir (o `mailhog`) |
+| El backend en Docker no envía correos | Es lo esperado: allí el correo está deshabilitado (sección 2) |
 | Los botones llevan a `localhost:4200` en producción | Falta `APP_FRONTEND_URL` |
 
 ## 12. Pendiente

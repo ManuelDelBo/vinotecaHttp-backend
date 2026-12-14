@@ -137,10 +137,31 @@ jwt:
 
 server:
   port: 8081
-  # Detras de un proxy inverso, poner FORWARD_HEADERS_STRATEGY=framework para que
-  # la IP del cliente (limite de intentos) sea la real y no la del proxy.
+  # Detras de un proxy inverso de confianza, FORWARD_HEADERS_STRATEGY=native (compose.yaml lo fija para Docker) para
+  # que la IP del cliente (limite de intentos) sea la real: solo se creen las cabeceras de direcciones privadas.
   # Por defecto "none": sin proxy confiable, X-Forwarded-For se ignora y no se puede falsificar.
   forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+
+# Estado de salud para Docker. De Actuator solo se publica /actuator/health/readiness, sin detalles (SecurityConfig
+# cierra todo lo demas). Incluye la base: sin MySQL la aplicacion no se considera saludable.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  health:
+    # El correo no hace a la disponibilidad de la tienda: sin servidor SMTP no debe figurar caida.
+    mail:
+      enabled: false
 
 # Documentacion de la API (Swagger UI / OpenAPI): habilitada por defecto para
 # desarrollo local; el perfil "prod" (application-prod.yaml) la desactiva.
