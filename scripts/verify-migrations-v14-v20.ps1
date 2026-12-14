@@ -1,7 +1,7 @@
 <#
   Verifica las migraciones V14 a V20 en una base DESCARTABLE. Corre en Windows (PowerShell 5.1) y en Linux (pwsh).
 
-  Solo usa un servidor de pruebas en 127.0.0.1:3316 y el esquema corralon_it_migrations_test, que BORRA y recrea.
+  Solo usa un servidor de pruebas en 127.0.0.1:3316 y el esquema vinoteca_it_migrations_test, que BORRA y recrea.
   No modifica los scripts SQL. V13 queda fuera: es una regularizacion de datos de desarrollo.
 
   Por defecto NO ejecuta ninguna reversa. Con -IncludeRollbacks ademas revierte de V20 a V14 (con datos ficticios),
@@ -22,7 +22,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $port   = 3316
-$schema = 'corralon_it_migrations_test'
+$schema = 'vinoteca_it_migrations_test'
 $onWindows = $env:OS -eq 'Windows_NT'
 $root   = Join-Path $HOME 'mysql-it'
 $repo   = Split-Path $PSScriptRoot -Parent
@@ -112,14 +112,14 @@ function Invoke-File([string]$relative) {
         if (-not $IncludeRollbacks) { throw "Las reversas estan desactivadas (-IncludeRollbacks): $relative" }
         Assert-RollbackAllowed $relative
     }
-    try { Invoke-Client 'corralon_it' $itPw "--batch -D $schema" ([IO.File]::ReadAllBytes($file)) }
+    try { Invoke-Client 'vinoteca_it' $itPw "--batch -D $schema" ([IO.File]::ReadAllBytes($file)) }
     catch { throw "[$relative] $_" }
 }
 
 # Ejecuta SQL suelto (tambien por la entrada estandar: evita problemas de comillas).
 function Invoke-Sql([string]$sql) {
     $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($sql)
-    Invoke-Client 'corralon_it' $itPw "--batch --skip-column-names -D $schema" $bytes
+    Invoke-Client 'vinoteca_it' $itPw "--batch --skip-column-names -D $schema" $bytes
 }
 
 function Step([string]$text) { Write-Host "`n== $text" }
@@ -236,9 +236,9 @@ if ($uncovered.Count) { throw "Hay migraciones sin cubrir: $(($uncovered | ForEa
 Ok 'no hay etapas posteriores a V20'
 
 # Permisos para el usuario de pruebas en las direcciones desde las que ya existe.
-$userHosts = @((Invoke-Client 'root' $rootPw '--batch --skip-column-names -e "SELECT host FROM mysql.user WHERE user=''corralon_it''"') -split "`n" | Where-Object { $_.Trim() })
-if (-not $userHosts.Count) { throw "No existe el usuario de pruebas 'corralon_it' en el servidor." }
-$grants = ($userHosts | ForEach-Object { "GRANT ALL PRIVILEGES ON $schema.* TO 'corralon_it'@'$($_.Trim())';" }) -join ' '
+$userHosts = @((Invoke-Client 'root' $rootPw '--batch --skip-column-names -e "SELECT host FROM mysql.user WHERE user=''vinoteca_it''"') -split "`n" | Where-Object { $_.Trim() })
+if (-not $userHosts.Count) { throw "No existe el usuario de pruebas 'vinoteca_it' en el servidor." }
+$grants = ($userHosts | ForEach-Object { "GRANT ALL PRIVILEGES ON $schema.* TO 'vinoteca_it'@'$($_.Trim())';" }) -join ' '
 $setup = "DROP DATABASE IF EXISTS $schema; CREATE DATABASE $schema CHARACTER SET utf8mb4; $grants"
 Invoke-Client 'root' $rootPw '--batch' ([Text.Encoding]::ASCII.GetBytes($setup)) | Out-Null
 Ok "esquema $schema recreado vacio"
@@ -375,7 +375,7 @@ $structureV20 = Get-Structure
 if ($StructureDump) {
     $env:MYSQL_PWD = $itPw
     try {
-        & (Find-Client 'mysqldump') --no-defaults --protocol=TCP --host=127.0.0.1 --port=$port --user=corralon_it `
+        & (Find-Client 'mysqldump') --no-defaults --protocol=TCP --host=127.0.0.1 --port=$port --user=vinoteca_it `
             --default-character-set=utf8mb4 --no-data --skip-comments --no-tablespaces "--result-file=$StructureDump" $schema
         if ($LASTEXITCODE -ne 0) { throw 'mysqldump fallo.' }
     } finally { $env:MYSQL_PWD = $null }

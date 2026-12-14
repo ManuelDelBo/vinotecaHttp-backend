@@ -30,7 +30,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $java = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\java.exe' } else { 'java' }
-$jar  = Join-Path $repo 'target\corralon-0.0.1-SNAPSHOT.jar'
+$jar  = Join-Path $repo 'target\vinoteca-backend-0.0.1-SNAPSHOT.jar'
 
 if ($Mode -eq 'execute' -and $Confirm -cne 'MIGRAR') {
     throw 'La migracion real requiere -Confirm MIGRAR.'
@@ -51,7 +51,7 @@ try {
     }
 
     $arguments = @(
-        '-Dloader.main=com.utn.corralon.features.imageStorage.migration.ImageMigrationApplication',
+        '-Dloader.main=com.utn.vinoteca.features.imageStorage.migration.ImageMigrationApplication',
         '-cp', $jar,
         'org.springframework.boot.loader.launch.PropertiesLauncher',
         "--app.image-migration.mode=$Mode",
